@@ -19,6 +19,7 @@ import tempfile
 from datetime import datetime, timezone
 
 from .queues import Enricher, build_queues
+from .sessions import combine_history, load_history
 
 
 def utcnow():
@@ -212,6 +213,7 @@ class Poller:
         self.limit = limit
         self.profiles = ProfileCache(gh, cfg.display_names)
         self.enricher = Enricher(gh, cfg.repo, cfg.required_checks)
+        self.past_history = load_history(cfg.session_log_dir)
         self.baseline_count = None
         self.prev_open = None
         self.freed = []       # accumulated freed-PR records
@@ -241,4 +243,5 @@ class Poller:
         )
         entries = self.enricher.classify_all(current, self.cfg.thresholds, now)
         state["queues"] = build_queues(entries)
+        state["history"] = combine_history(self.past_history, state)
         return state, current

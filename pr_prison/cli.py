@@ -10,29 +10,41 @@ from .config import load_config
 from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .poller import Poller, parse_time, write_state_atomic
 from .server import start_server
+from .sessions import make_session_log, next_session_number, write_session_log
 
 
 def _poll_loop(poller, cfg, state_file, once=False):
-    while True:
-        try:
-            state, _ = poller.poll_once()
-        except GitHubError as e:
-            print(f"pr-prison: poll failed: {e}", file=sys.stderr)
+    last_state = None
+    try:
+        while True:
+            try:
+                state, _ = poller.poll_once()
+            except GitHubError as e:
+                print(f"pr-prison: poll failed: {e}", file=sys.stderr)
+                if once:
+                    return 1
+                time.sleep(cfg.poll_seconds)
+                continue
+            last_state = state
+            write_state_atomic(state, state_file)
+            backlog = state["backlog"]
+            print(
+                f"pr-prison: open={backlog['open_count']} (Δ{backlog['session_delta']:+d}) "
+                f"freed={state['freed']['merged']}m/{state['freed']['closed']}c "
+                f"comments={state['comments']['count']} -> {state_file}",
+                file=sys.stderr,
+            )
             if once:
-                return 1
+                return 0
             time.sleep(cfg.poll_seconds)
-            continue
-        write_state_atomic(state, state_file)
-        backlog = state["backlog"]
-        print(
-            f"pr-prison: open={backlog['open_count']} (Δ{backlog['session_delta']:+d}) "
-            f"freed={state['freed']['merged']}m/{state['freed']['closed']}c "
-            f"comments={state['comments']['count']} -> {state_file}",
-            file=sys.stderr,
-        )
-        if once:
-            return 0
-        time.sleep(cfg.poll_seconds)
+    except KeyboardInterrupt:
+        if last_state is not None:
+            number = next_session_number(cfg.session_log_dir)
+            path = write_session_log(make_session_log(last_state, number), cfg.session_log_dir)
+            print(f"\npr-prison: session #{number} logged to {path} — commit it to keep history.", file=sys.stderr)
+        else:
+            print("\npr-prison: session ended (nothing polled, no log written).", file=sys.stderr)
+        return 0
 
 
 def main(argv=None):
@@ -60,13 +72,9 @@ def main(argv=None):
 
     if args.command == "serve":
         _, url = start_server(args.state_file, args.port)
-        print(f"pr-prison: dashboard at {url}  (Ctrl-C to end the session)", file=sys.stderr)
+        print(f"pr-prison: dashboard at {url}  (Ctrl-C to end the session and write the log)", file=sys.stderr)
 
-    try:
-        return _poll_loop(poller, cfg, args.state_file, once=args.once)
-    except KeyboardInterrupt:
-        print("pr-prison: session ended.", file=sys.stderr)
-        return 0
+    return _poll_loop(poller, cfg, args.state_file, once=args.once)
 
 
 if __name__ == "__main__":
