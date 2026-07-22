@@ -9,15 +9,41 @@ import time
 from .config import load_config
 from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .poller import Poller, parse_time, write_state_atomic
+from .server import start_server
+
+
+def _poll_loop(poller, cfg, state_file, once=False):
+    while True:
+        try:
+            state, _ = poller.poll_once()
+        except GitHubError as e:
+            print(f"pr-prison: poll failed: {e}", file=sys.stderr)
+            if once:
+                return 1
+            time.sleep(cfg.poll_seconds)
+            continue
+        write_state_atomic(state, state_file)
+        backlog = state["backlog"]
+        print(
+            f"pr-prison: open={backlog['open_count']} (Δ{backlog['session_delta']:+d}) "
+            f"freed={state['freed']['merged']}m/{state['freed']['closed']}c "
+            f"comments={state['comments']['count']} -> {state_file}",
+            file=sys.stderr,
+        )
+        if once:
+            return 0
+        time.sleep(cfg.poll_seconds)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pr-prison", description="Mission control for group PR-review sessions.")
-    ap.add_argument("command", choices=["poll"], help="poll: run the session poller, writing state.json")
+    ap.add_argument("command", choices=["poll", "serve"],
+                    help="poll: write state.json only; serve: poll + dashboard on 127.0.0.1")
     ap.add_argument("--config", default="config.yaml", help="path to config.yaml")
     ap.add_argument("--start", default="now", help="meeting start: 'now' or '2026-07-24 12:00 -0700'")
     ap.add_argument("--state-file", default="state.json", help="where to write dashboard state")
-    ap.add_argument("--once", action="store_true", help="poll a single time and exit")
+    ap.add_argument("--port", type=int, default=8321, help="dashboard port (serve mode, loopback only)")
+    ap.add_argument("--once", action="store_true", help="poll a single time and exit (poll mode)")
     ap.add_argument("--limit", type=int, default=None, help="cap PRs fetched (dev / unauthenticated testing)")
     args = ap.parse_args(argv)
 
@@ -32,26 +58,15 @@ def main(argv=None):
     start = parse_time(args.start)
     poller = Poller(gh, cfg, start, limit=args.limit)
 
-    while True:
-        try:
-            state, _ = poller.poll_once()
-        except GitHubError as e:
-            print(f"pr-prison: poll failed: {e}", file=sys.stderr)
-            if args.once:
-                return 1
-            time.sleep(cfg.poll_seconds)
-            continue
-        write_state_atomic(state, args.state_file)
-        backlog = state["backlog"]
-        print(
-            f"pr-prison: open={backlog['open_count']} (Δ{backlog['session_delta']:+d}) "
-            f"freed={state['freed']['merged']}m/{state['freed']['closed']}c "
-            f"comments={state['comments']['count']} -> {args.state_file}",
-            file=sys.stderr,
-        )
-        if args.once:
-            return 0
-        time.sleep(cfg.poll_seconds)
+    if args.command == "serve":
+        _, url = start_server(args.state_file, args.port)
+        print(f"pr-prison: dashboard at {url}  (Ctrl-C to end the session)", file=sys.stderr)
+
+    try:
+        return _poll_loop(poller, cfg, args.state_file, once=args.once)
+    except KeyboardInterrupt:
+        print("pr-prison: session ended.", file=sys.stderr)
+        return 0
 
 
 if __name__ == "__main__":

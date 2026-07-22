@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PR Prison</title>
+<style>
+  :root{color-scheme:dark}
+  body{background:#0a0e14;color:#c9d4e3;font-family:'SF Mono',SFMono-Regular,Consolas,Menlo,monospace;margin:0;padding:18px;min-height:100vh;box-sizing:border-box}
+  *{box-sizing:border-box}
+  a{color:#38bdf8;text-decoration:none}
+  .hdr{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #1c2636;padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap;gap:6px}
+  .hdr h1{margin:0;font-size:22px;letter-spacing:3px;color:#e8eef7}
+  .hdr h1 .lock{color:#f5a623}
+  .meta{font-size:12px;color:#5d7290;text-align:right}
+  .meta b{color:#7fd1b9}
+  .tiles{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:10px;margin-bottom:14px}
+  .tile{background:#101826;border:1px solid #1c2636;border-radius:8px;padding:12px 14px}
+  .tile .lbl{font-size:11px;letter-spacing:2px;color:#5d7290;margin-bottom:4px}
+  .tile .big{font-size:38px;font-weight:700;color:#e8eef7;line-height:1}
+  .tile .sub{font-size:12px;margin-top:6px}
+  .good{color:#4ade80}.warn{color:#f5a623}.accent{color:#38bdf8}.dim2{color:#5d7290}
+  .ticker{background:#0e1a12;border:1px solid #1f4029;border-radius:8px;padding:10px 14px;font-size:14px;margin-bottom:14px;color:#a7e8c3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:20px}
+  .ticker.idle{background:#101826;border-color:#1c2636;color:#5d7290}
+  .cols{display:grid;grid-template-columns:1.1fr 1fr;gap:10px;margin-bottom:14px}
+  .panel{background:#101826;border:1px solid #1c2636;border-radius:8px;padding:12px 14px}
+  .panel h2{margin:0 0 9px;font-size:12px;letter-spacing:2px;color:#5d7290;font-weight:600}
+  .panel h2 .who{color:#c084fc}
+  .panel h2 .who-r{color:#38bdf8}
+  .row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #16202f;font-size:13px;align-items:baseline}
+  .row:last-child{border-bottom:0}
+  .prn{color:#38bdf8;font-weight:700;flex-shrink:0}
+  .ttl{color:#c9d4e3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+  .badge{font-size:10px;letter-spacing:1px;padding:2px 7px;border-radius:99px;flex-shrink:0;white-space:nowrap}
+  .b-merge{background:#14301f;color:#4ade80;border:1px solid #1f4029}
+  .b-close{background:#2b1a1a;color:#f08080;border:1px solid #4a2525}
+  .b-appr{background:#132a3a;color:#38bdf8;border:1px solid #1d3d54}
+  .b-small{background:#2e2512;color:#f5a623;border:1px solid #4a3b1c}
+  .b-ready{background:#241a33;color:#c084fc;border:1px solid #3b2a52}
+  .b-ship{background:#123524;color:#5eead4;border:1px solid #1d5c3f;font-weight:700}
+  .b-final{background:#2e2512;color:#fbbf24;border:1px solid #4a3b1c}
+  .b-stale{background:#1c2636;color:#8aa0bb;border:1px solid #2a3850}
+  .dim{color:#5d7290;font-size:12px;flex-shrink:0}
+  .stack{display:flex;flex-direction:column;gap:10px}
+  .crew{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+  .card{background:#101826;border:1px solid #1c2636;border-radius:8px;padding:10px 12px}
+  .card .nmrow{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+  .card img{width:28px;height:28px;border-radius:50%;border:1px solid #2a3850}
+  .card .nm{font-size:14px;color:#e8eef7;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .card .mtag{font-size:9px;letter-spacing:1px;color:#c084fc;border:1px solid #3b2a52;border-radius:99px;padding:1px 6px;flex-shrink:0}
+  .card .st{display:flex;justify-content:space-between;font-size:12px;color:#8aa0bb;padding:1.5px 0}
+  .card .st b{color:#7fd1b9;font-weight:600}
+  .foot{margin-top:12px;font-size:11px;color:#3f5068;letter-spacing:1px;text-align:center}
+  .empty{color:#3f5068;font-size:12px;padding:8px 0}
+  .stalewarn{color:#f08080}
+</style>
+</head>
+<body>
+  <div class="hdr">
+    <h1><span class="lock">&#128274;</span> <span id="title">PR PRISON</span> &mdash; MISSION CONTROL</h1>
+    <div class="meta">TARGET <b id="repo">&mdash;</b> &nbsp;&middot;&nbsp; STARTED <b id="started">&mdash;</b> &nbsp;&middot;&nbsp; ELAPSED <b id="elapsed">&mdash;</b> &nbsp;&middot;&nbsp; <span id="fresh">&mdash;</span></div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile">
+      <div class="lbl">OPEN PRS &mdash; THE BACKLOG</div>
+      <div class="big" id="open-count">&mdash;</div>
+      <div class="sub" id="backlog-sub"></div>
+    </div>
+    <div class="tile">
+      <div class="lbl">FREED</div>
+      <div class="big good" id="freed-count">&mdash;</div>
+      <div class="sub" id="freed-sub"></div>
+    </div>
+    <div class="tile">
+      <div class="lbl">DIFF CLEARED (TEAM)</div>
+      <div class="big accent" id="diff-cleared">&mdash;</div>
+      <div class="sub" id="diff-sub"><span class="accent">this session</span></div>
+    </div>
+    <div class="tile">
+      <div class="lbl">REVIEW COMMENTS</div>
+      <div class="big" id="comment-count">&mdash;</div>
+      <div class="sub" id="comment-sub"></div>
+    </div>
+  </div>
+
+  <div class="ticker idle" id="ticker">Waiting for the first liberation&hellip;</div>
+
+  <div class="cols">
+    <div class="panel">
+      <h2>&#9613;RECENTLY FREED</h2>
+      <div id="freed-list"><div class="empty">Nothing freed yet &mdash; the session just started.</div></div>
+    </div>
+    <div class="stack">
+      <div class="panel">
+        <h2>&#9613;MERGE QUEUE &mdash; <span class="who">MAINTAINERS</span> &middot; closest to done</h2>
+        <div id="merge-queue"><div class="empty">No ship-ready PRs right now.</div></div>
+      </div>
+      <div class="panel">
+        <h2>&#9613;PICK UP NEXT &mdash; <span class="who-r">REVIEWERS</span> &middot; waiting on review</h2>
+        <div id="review-queue"><div class="empty">Loading&hellip;</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>&#9613;CREW &mdash; UNRANKED &middot; DEPTH OVER SPEED</h2>
+    <div class="crew" id="crew"><div class="empty">No session activity yet.</div></div>
+  </div>
+
+  <div class="foot" id="foot">PR PRISON</div>
+
+<script>
+"use strict";
+let state = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (n) => Number(n || 0).toLocaleString("en-US");
+
+function prLink(repo, n, cls) {
+  return `<a class="${cls}" href="https://github.com/${esc(repo)}/pull/${n}" target="_blank" rel="noopener noreferrer">${n}</a>`;
+}
+
+function badgeClass(entry) {
+  if (entry.tier === "ship") return "b-ship";
+  if (entry.tier === "near") return "b-final";
+  if (entry.tier === "small_stale") return "b-small";
+  if (entry.tier === "zero_reviews") return "b-appr";
+  if (entry.tier === "dense") return "b-ready";
+  return "b-stale";
+}
+
+function fmtElapsed(seconds) {
+  const h = String(Math.floor(seconds / 3600)).padStart(2, "0");
+  const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
+  const s = String(Math.floor(seconds % 60)).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+function render() {
+  if (!state) return;
+  const repo = state.repo;
+  const hist = state.history || null;  // present once session logs exist
+
+  $("title").textContent = state.title || "PR PRISON";
+  $("repo").textContent = repo;
+  $("started").textContent = new Date(state.session.start).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+
+  const b = state.backlog;
+  $("open-count").textContent = num(b.open_count);
+  const allDelta = hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">&#9660; ${num(hist.total_freed)} across all sessions</span>` : "";
+  const arrow = b.session_delta <= 0 ? "&#9660;" : "&#9650;";
+  $("backlog-sub").innerHTML = `<span class="good">${arrow} ${num(Math.abs(b.session_delta))} this session</span>${allDelta}`;
+
+  const f = state.freed;
+  $("freed-count").textContent = num(f.merged + f.closed);
+  const allFreed = hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">${num(hist.total_freed)} all sessions</span>` : "";
+  $("freed-sub").innerHTML = `<span class="good">${f.merged} merged</span> &middot; <span class="warn">${f.closed} closed</span>${allFreed}`;
+
+  $("diff-cleared").textContent = num(state.diff_cleared);
+  $("diff-sub").innerHTML = `<span class="accent">this session</span>` +
+    (hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">${num(hist.total_diff_cleared)} all sessions</span>` : "");
+
+  $("comment-count").textContent = num(state.comments.count);
+  $("comment-sub").innerHTML = `${num(state.comments.prs_touched)} PRs touched` +
+    (hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">${num(hist.total_comments)} all sessions</span>` : "");
+
+  // ticker: latest freed event
+  const events = f.events || [];
+  if (events.length) {
+    const e = events[0];
+    const verb = e.merged ? "MERGED" : "CLOSED";
+    $("ticker").className = "ticker";
+    $("ticker").innerHTML = `&#127881; <b>PR ${prLink(repo, e.number, "prn")} ${verb}</b> &mdash; ${esc(e.title)} (+${num(e.loc)} lines cleared)`;
+  }
+
+  $("freed-list").innerHTML = events.length ? events.slice(0, 10).map((e) => `
+    <div class="row"><span class="dim">${e.closed_at ? new Date(e.closed_at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : ""}</span>
+      ${prLink(repo, e.number, "prn")}<span class="ttl">${esc(e.title)}</span>
+      <span class="badge ${e.merged ? "b-merge" : "b-close"}">${e.merged ? "MERGED" : "CLOSED"}</span>
+      <span class="dim">+${num(e.loc)}</span></div>`).join("")
+    : '<div class="empty">Nothing freed yet &mdash; the session just started.</div>';
+
+  const q = state.queues || {merge: [], review: []};
+  $("merge-queue").innerHTML = q.merge.length ? q.merge.map((e) => `
+    <div class="row">${prLink(repo, e.number, "prn")}<span class="ttl">${esc(e.title)}</span>
+      <span class="badge ${badgeClass(e)}">${esc(e.badge)}</span><span class="dim">+${num(e.loc)}</span></div>`).join("")
+    : '<div class="empty">No ship-ready PRs right now.</div>';
+
+  $("review-queue").innerHTML = q.review.length ? q.review.map((e) => `
+    <div class="row">${prLink(repo, e.number, "prn")}<span class="ttl">${esc(e.title)}</span>
+      ${e.badge ? `<span class="badge ${badgeClass(e)}">${esc(e.badge)}</span>` : ""}
+      <span class="dim">${e.age_days}d</span></div>`).join("")
+    : '<div class="empty">Review queue is empty. Incredible.</div>';
+
+  const crew = Object.entries(state.crew || {});
+  $("crew").innerHTML = crew.length ? crew.map(([login, c]) => `
+    <div class="card">
+      <div class="nmrow">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ""}
+        <span class="nm" title="${esc(login)}">${esc(c.display || login)}</span>
+        ${c.merger ? '<span class="mtag">MERGER</span>' : ""}</div>
+      <div class="st"><span>comments</span><b>${num(c.comments)}</b></div>
+      <div class="st"><span>PRs touched</span><b>${num(c.prs_touched)}</b></div>
+      <div class="st"><span>merges</span><b>${num(c.merges)}</b></div>
+    </div>`).join("")
+    : '<div class="empty">No session activity yet.</div>';
+
+  $("foot").textContent = `${state.title} · CREW WALL IS UNRANKED — DEPTH OVER SPEED`;
+}
+
+function tick() {
+  if (!state) return;
+  const startMs = new Date(state.session.start).getTime();
+  $("elapsed").textContent = fmtElapsed(Math.max(0, (Date.now() - startMs) / 1000));
+  const ageS = (Date.now() - new Date(state.generated_at).getTime()) / 1000;
+  $("fresh").innerHTML = ageS > 120
+    ? `<span class="stalewarn">DATA ${Math.floor(ageS / 60)}m STALE</span>`
+    : `<span class="dim2">data ${Math.floor(ageS)}s ago</span>`;
+}
+
+async function refresh() {
+  try {
+    const resp = await fetch("state.json", {cache: "no-store"});
+    if (resp.ok) { state = await resp.json(); render(); }
+  } catch (err) { /* poller may be mid-write or down; keep last render */ }
+}
+
+refresh();
+setInterval(refresh, 5000);
+setInterval(tick, 1000);
+</script>
+</body>
+</html>

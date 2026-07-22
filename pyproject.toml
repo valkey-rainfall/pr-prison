@@ -24,5 +24,8 @@ pr-prison = "pr_prison.cli:main"
 [tool.setuptools.packages.find]
 include = ["pr_prison*"]
 
+[tool.setuptools.package-data]
+pr_prison = ["web/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
