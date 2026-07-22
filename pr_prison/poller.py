@@ -18,6 +18,8 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
+from .queues import Enricher, build_queues
+
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -209,6 +211,7 @@ class Poller:
         self.start = start
         self.limit = limit
         self.profiles = ProfileCache(gh, cfg.display_names)
+        self.enricher = Enricher(gh, cfg.repo, cfg.required_checks)
         self.baseline_count = None
         self.prev_open = None
         self.freed = []       # accumulated freed-PR records
@@ -231,8 +234,11 @@ class Poller:
         self.prev_open = current
         comments = fetch_session_comments(self.gh, self.cfg.repo, self.start)
         crew = crew_stats(comments, self.freed, self.cfg.mergers)
-        return build_state(
+        state = build_state(
             self.cfg, self.start, now,
             self.baseline_count, len(current),
             self.freed, comments, crew, self.profiles,
-        ), current
+        )
+        entries = self.enricher.classify_all(current, self.cfg.thresholds, now)
+        state["queues"] = build_queues(entries)
+        return state, current
