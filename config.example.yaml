@@ -1,0 +1,50 @@
+# PR Prison configuration
+# Copy to config.yaml and edit for your project.
+
+# GitHub repository to target, as owner/name.
+repo: valkey-io/valkey
+
+# Title shown on the big screen. Brand it however your team likes.
+title: "PR PRISON"
+
+# GitHub usernames with write (merge) permission. The dashboard shows a
+# separate "merge queue" of PRs that are one maintainer action from done,
+# and tags these users' crew cards. The GitHub API can't reveal who has
+# write access without admin scopes, so this list is maintained by hand.
+mergers: []
+#  - some-maintainer
+#  - another-maintainer
+
+# Display names. By default PR Prison fetches each participant's display
+# name and avatar from their GitHub profile; entries here override the
+# profile name. Users with no profile name and no entry here fall back to
+# their username.
+display_names: {}
+#  octocat: "Octo Cat"
+
+# Badge thresholds for the suggestion queues.
+thresholds:
+  small_loc: 100      # <= this many changed lines -> SMALL badge
+  stale_days: 30      # >= this many days since update -> STALE badge
+  dense_loc: 1000     # >= this many changed lines -> DENSE badge (bounty!)
+  approvals_to_ship: 2  # approvals needed for "SHIP" tier in the merge queue
+
+# Which CI check contexts must be green for a PR to count as "CI GREEN".
+# Empty list = all check runs on the head commit must succeed. If your repo
+# has optional or flaky checks, list only the ones that matter.
+required_checks: []
+#  - build-ubuntu
+#  - test-sanitizer-address
+
+# Seconds between GitHub polls while a session is live.
+poll_seconds: 30
+
+# Directory where end-of-session logs are written (JSON, one file per
+# session). Commit these to keep cross-session history and the burn-down
+# chart honest.
+session_log_dir: sessions
+
+# GitHub token is NOT configured here (don't commit secrets).
+# Set the PR_PRISON_TOKEN environment variable (or GITHUB_TOKEN).
+# A fine-grained read-only token for public repos is all you need --
+# it exists purely to raise the API rate limit.

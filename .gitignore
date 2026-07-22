@@ -1,0 +1,14 @@
+# local config (holds nothing secret, but is per-deployment)
+config.yaml
+
+# runtime state
+state.json
+
+# python
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
