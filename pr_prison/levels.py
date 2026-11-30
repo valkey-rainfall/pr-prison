@@ -24,14 +24,6 @@ def threshold(n, first_step, ratio):
     return first_step * (ratio ** n - 1) / (ratio - 1)
 
 
-def level_for(points, first_step, ratio):
-    """Highest level whose threshold is <= points."""
-    n = 0
-    while n < MAX_LEVEL and threshold(n + 1, first_step, ratio) <= points + EPS:
-        n += 1
-    return n
-
-
 def update_levels(spec, scored, reached, now):
     """Monotonic levels on cumulative points.
 

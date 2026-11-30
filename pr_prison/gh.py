@@ -57,17 +57,3 @@ class GitHub:
 
     def get_json(self, path, params=None):
         return self.get(path, params).json()
-
-    def paginate(self, path, params=None, max_pages=30):
-        """Follow Link headers, return the concatenated list."""
-        params = dict(params or {})
-        params.setdefault("per_page", 100)
-        url, results = path, []
-        for _ in range(max_pages):
-            resp = self.get(url, params)
-            params = None  # the 'next' URL carries the query string
-            results.extend(resp.json())
-            url = resp.links.get("next", {}).get("url")
-            if not url:
-                break
-        return results

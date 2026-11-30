@@ -7,6 +7,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from pr_prison.config import DEFAULT_BOTS
 from pr_prison.fetch import classify_threads, measure_comment, parse_pr
 from pr_prison.outcomes import counted_outcome, outcomes_in_window, review_rounds
@@ -115,6 +117,20 @@ def test_measure_comment_drops_quotes_and_finds_suggestions():
     assert measure_comment(None) == (0, False)
     assert measure_comment("> a long quoted line from the reviewer\n  > another\nok") == (2, False)
     assert measure_comment("```suggestion\nx = 1\n```") == (len("```suggestion\nx = 1\n```"), True)
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("```suggestion\nx = 1\n```", True),
+    ("```suggestion\n```", False),                 # empty block
+    ("```suggestion\n   \n\t\n```", False),          # only blank lines
+    ("```suggestion\n```\nlater text", False),     # text after the block does not count
+    ("text\n  ```suggestion\n  y = 2\n  ```", True),  # indented fence
+    ("```suggestion\nz = 3", True),                 # unclosed block runs to the end
+    ("```python\nx = 1\n```", False),              # other fences are not suggestions
+    ("> ```suggestion\n> x = 1\n> ```", False),     # quoted from another comment
+])
+def test_suggestion_needs_a_non_blank_line(body, expected):
+    assert measure_comment(body)[1] is expected
 
 
 def test_issue_comment_is_measured_and_empty_ones_dropped():

@@ -5,7 +5,6 @@ from helpers import T0
 
 from pr_prison.levels import (
     VICTORIES,
-    level_for,
     merge_scored,
     sample_points,
     scored_list,
@@ -35,14 +34,13 @@ class TestThresholds:
     def test_ratio_one_is_linear(self):
         assert [threshold(n, 4, 1) for n in range(4)] == [0.0, 4.0, 8.0, 12.0]
 
-    def test_level_for(self):
-        assert level_for(0, 10, 1.5) == 0
-        assert level_for(9.99, 10, 1.5) == 0
-        assert level_for(10, 10, 1.5) == 1
-        assert level_for(81.25, 10, 1.5) == 4
-
     def test_unbounded(self):
-        assert level_for(threshold(40, 10, 1.5), 10, 1.5) == 40
+        _, s = update_levels(ROOM, [(m(1), threshold(40, 10, 1.5))], {}, m(2))
+        assert s["level"] == 40
+
+    def test_just_below_a_threshold(self):
+        _, s = update_levels(ROOM, [(m(1), 9.99)], {}, m(2))
+        assert s["level"] == 0
 
 
 class TestUpdateLevels:

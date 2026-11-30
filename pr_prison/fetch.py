@@ -122,13 +122,28 @@ def is_merge_headline(headline):
 SUGGESTION_FENCE = "```suggestion"
 
 
+def _has_suggestion(lines):
+    """True when a suggestion block holds at least one non-blank line.
+    An unclosed block runs to the end of the text."""
+    inside = False
+    for line in lines:
+        stripped = line.strip()
+        if not inside:
+            inside = stripped.startswith(SUGGESTION_FENCE)
+        elif stripped.startswith("```"):
+            inside = False
+        elif stripped:
+            return True
+    return False
+
+
 def measure_comment(body):
-    """(length without quoted lines, has a suggestion block). Quoted lines
-    start with '>' (after leading spaces). Only these two facts are kept;
-    the text itself is dropped."""
-    text = body or ""
-    own = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">"))
-    return len(own.strip()), SUGGESTION_FENCE in text
+    """(length without quoted lines, has a non-empty suggestion block).
+    Quoted lines start with '>' (after leading spaces). Only these two
+    facts are kept; the text itself is dropped."""
+    lines = (body or "").splitlines()
+    own = "\n".join(line for line in lines if not line.lstrip().startswith(">"))
+    return len(own.strip()), _has_suggestion(lines)
 
 
 def _commit_login(commit):

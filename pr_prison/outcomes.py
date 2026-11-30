@@ -33,8 +33,12 @@ ROUND_KINDS = {"merged_after_review", "review_given", "comment_given", "closed_w
 DECISION_LABELS = {
     "major-decision-approved",
     "major-decision-deferred",
-    # Process labels. They record that the PR is blocked, which the owner
-    # counts as a clear next step ("blocked" in KR kd82b0da0).
+}
+# Process labels. They record that the PR is blocked, which the owner
+# counts as a clear next step ("blocked" in KR kd82b0da0). Like the
+# pending label, they count only with a reason: a non-author human
+# comment within EXPLAIN_WINDOW, and a labeler who is not the author.
+PROCESS_LABELS = {
     "stalled",
     "needs-doc-pr",
     "client-changes-needed",
@@ -118,7 +122,8 @@ def _closed_event(pr, policy):
 def _decision_events(pr, start, end, policy):
     """decision_recorded: a human adds a decision label; or adds the
     pending label with a non-author human comment within EXPLAIN_WINDOW
-    of the label event (N4)."""
+    of the label event (N4); or a human who is not the author adds a
+    process label with such a comment."""
     author, bots, out = pr.get("author", ""), policy.bots, []
     comments = [t for t, who, kind in _comment_items(pr) if is_human_other(who, kind, author, bots)]
     for e in pr.get("events") or []:
@@ -128,7 +133,8 @@ def _decision_events(pr, start, end, policy):
             continue
         label, t = e.get("label", ""), ts(e["at"])
         explained = any(abs(c - t) <= EXPLAIN_WINDOW for c in comments)
-        if label in DECISION_LABELS or (label == PENDING_LABEL and explained):
+        process = label in PROCESS_LABELS and explained and e.get("actor") != author
+        if label in DECISION_LABELS or process or (label == PENDING_LABEL and explained):
             out.append({"kind": "decision_recorded", "at": t, "label": label})
     return out
 

@@ -32,9 +32,9 @@ during that window:
 |------|------|
 | merged_after_review | merged, with a review (see review_given) before the merge. A merge whose approvals are all on an older head commit is flagged `approved_on_older_head` in the feed (shown, not counted) |
 | review_given | any submitted review by a human who is not the PR author: APPROVED, CHANGES_REQUESTED, DISMISSED, or COMMENTED with a body or a new inline thread. No length test |
-| comment_given | a substantial issue comment or review-thread reply (a COMMENTED review with no body whose inline comments are all replies) by a human non-author: at least `substantial_comment_min_chars` (80) characters without quoted (`>`) lines, or a ```` ```suggestion ```` block |
+| comment_given | a substantial issue comment or review-thread reply (a COMMENTED review with no body whose inline comments are all replies) by a human non-author: at least `substantial_comment_min_chars` (80) characters without quoted (`>`) lines, or a ```` ```suggestion ```` block with at least one non-blank line |
 | closed_with_reason | closed unmerged by a human, with a comment or review by the closer or by a non-author human within 24 h before the close, or closed as DUPLICATE |
-| decision_recorded | a human adds major-decision-approved, major-decision-deferred, stalled, needs-doc-pr or client-changes-needed; or adds major-decision-pending with a non-author human comment within 24 h of the label event |
+| decision_recorded | a human adds major-decision-approved or major-decision-deferred; or adds major-decision-pending with a non-author human comment within 24 h of the label event; or a human who is not the PR author adds stalled, needs-doc-pr or client-changes-needed with a non-author human comment within 24 h of the label event |
 | nudged | shown only, never counted: a short (not substantial) human comment or reply on an inactive PR (turn needs_nudge, or nothing happened on it for `author_stale_days`). Short comments on active PRs are ignored |
 
 Whose turn uses a narrower test than review_given: CHANGES_REQUESTED, or

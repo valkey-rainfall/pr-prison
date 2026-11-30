@@ -21,6 +21,7 @@ from .rules import (
     size_weight,
     ts,
     was_open_at,
+    window_status,
 )
 from .series import court_counts, sample_courts, sample_series
 
@@ -120,7 +121,7 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
     scored rounds are persisted, so neither ever drops.
     Returns (block, primary outcomes by number, events).
     """
-    status = "before" if now < start else ("during" if now < end else "after")
+    status = window_status(now, start, end)
     t0 = min(start, now)
     open_at_start = open_set_at(t0, open_prs, details)
 

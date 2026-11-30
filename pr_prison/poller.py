@@ -35,7 +35,6 @@ from datetime import datetime, timedelta, timezone
 
 from . import ci as ci_mod
 from .assignments import load_assignments
-from .config import parse_time  # noqa: F401  (re-exported for callers)
 from .fetch import (
     SEARCH_CAP,
     fetch_open_counts,

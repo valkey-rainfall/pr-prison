@@ -59,7 +59,8 @@ windows.<room|global|pre_meeting>:
                          thread). comment_given = a substantial issue
                          comment or review-thread reply (at least
                          substantial_comment_min_chars = 80 characters
-                         without quoted lines, or a suggestion block).
+                         without quoted lines, or a suggestion block
+                         with at least one non-blank line).
   by_repo               [{repo, prs_with_outcome, points}] for every
                         configured repo, primary first: secondary repos
                         (repos.secondary) earn points by the same rules
@@ -76,7 +77,9 @@ windows.<room|global|pre_meeting>:
   decisions             {pending_at_start: PRs labeled
                          major-decision-pending at window start,
                          decided: of those, PRs merged after review,
-                         closed with a reason, or given a decision label}
+                         closed with a reason, or given a decision label;
+                         a process label counts only with a reason, see
+                         README decision_recorded)}
   courts                (room and global only) reviewer-court burn-down
     scope               "assigned open PRs" (room) or "all open PRs in
                         the primary repo" (global)

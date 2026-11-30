@@ -279,7 +279,7 @@ class TestSizeWeight:
         assert sum(pts) <= 4.0 and abs(sum(pts) - (4.0 - 2.0 ** -10)) < 1e-9
 
     def test_decision_is_not_weighted_but_fits_the_weighted_cap(self):
-        p = pr(events=[event("labeled", 5, actor="tsc1", label="stalled")], size=2000)
+        p = pr(events=[event("labeled", 5, actor="tsc1", label="major-decision-approved")], size=2000)
         assert points(p, WEIGHTED) == [1.0]
 
 
@@ -302,6 +302,47 @@ class TestPendingDecision:
                events=[event("labeled", 30, actor="tsc1", label="major-decision-pending")])
         assert "decision_recorded" in kinds(p)
 
-    def test_process_labels_are_decisions(self):
-        for label in ("stalled", "needs-doc-pr", "client-changes-needed"):
+    def test_decision_labels_need_no_comment(self):
+        for label in ("major-decision-approved", "major-decision-deferred"):
             assert kinds(pr(events=[event("labeled", 5, actor="tsc1", label=label)])) == ["decision_recorded"]
+        # The author may record an approved decision (unchanged rule).
+        assert kinds(pr(events=[event("labeled", 5, actor="auth", label="major-decision-approved")])) == [
+            "decision_recorded"]
+
+
+PROCESS = ("stalled", "needs-doc-pr", "client-changes-needed")
+
+
+class TestProcessLabels:
+    def labeled(self, label, labeler="tsc1", commenter="tsc2", comment_min=40):
+        evs = [event("labeled", 30, actor=labeler, label=label)]
+        if commenter:
+            evs.append(event("comment", comment_min, actor=commenter))
+        return pr(events=evs)
+
+    @pytest.mark.parametrize("label", PROCESS)
+    def test_with_a_reason_is_a_decision(self, label):
+        assert kinds(self.labeled(label)) == ["decision_recorded"]
+
+    @pytest.mark.parametrize("label", PROCESS)
+    def test_labeler_may_give_the_reason(self, label):
+        assert kinds(self.labeled(label, commenter="tsc1")) == ["decision_recorded"]
+
+    @pytest.mark.parametrize("label", PROCESS)
+    def test_without_a_comment_is_nothing(self, label):
+        assert "decision_recorded" not in kinds(self.labeled(label, commenter=None))
+
+    @pytest.mark.parametrize("label", PROCESS)
+    def test_comment_more_than_a_day_away_is_nothing(self, label):
+        assert "decision_recorded" not in kinds(self.labeled(label, comment_min=30 + 24 * 60 + 1))
+
+    @pytest.mark.parametrize("label", PROCESS)
+    def test_author_comment_is_no_reason(self, label):
+        assert "decision_recorded" not in kinds(self.labeled(label, commenter="auth"))
+
+    @pytest.mark.parametrize("label", PROCESS)
+    def test_author_as_labeler_is_nothing(self, label):
+        assert "decision_recorded" not in kinds(self.labeled(label, labeler="auth"))
+
+    def test_bot_comment_is_no_reason(self):
+        assert "decision_recorded" not in kinds(self.labeled("stalled", commenter="coderabbitai"))

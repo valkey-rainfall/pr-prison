@@ -231,7 +231,7 @@ function legacyView(s) {
     backlog: {open_count: s.backlog.open, session_delta: s.backlog.delta_since_room_start || 0},
     freed: {merged: k.merged_after_review, closed: k.closed_with_reason, events: []},
     diff_cleared: 0,
-    comments: {count: k.feedback_given, prs_touched: room.prs_with_outcome},
+    comments: {count: (k.review_given || 0) + (k.comment_given || 0), prs_touched: room.prs_with_outcome},
     crew: {}, queues: {merge: [], review: []}, history: null,
   };
 }
