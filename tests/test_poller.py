@@ -159,7 +159,8 @@ def seed(gql):
 
 def breakdown(points, round_, base=None, version=1):
     """A feed breakdown with no bounty (effort 0: test PRs are small)."""
-    return {"points": points, "round": round_, "weight": 1.0, "window": "room", "base": points if base is None else base,
+    return {"points": points, "round": round_, "weight": 1.0, "window": "room",
+            "base": points if base is None else base,
             "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": version}
 
 

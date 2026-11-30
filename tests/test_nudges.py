@@ -109,5 +109,6 @@ class TestNudgeClock:
         assert counts["possibly_abandoned"] == 1 and counts["reviewer"] == 1
 
     def test_ci_failure_court_also_uses_the_nudge_clock(self):
-        p = pr(ci="FAILURE", last_commit_days=-40, created_days=-40, events=[comment("coderabbitai", days=-20, actor_type="Bot")])
+        bot = comment("coderabbitai", days=-20, actor_type="Bot")
+        p = pr(ci="FAILURE", last_commit_days=-40, created_days=-40, events=[bot])
         assert classify_turn(p, m(), ACCT)["turn"] == "abandoned_candidate"

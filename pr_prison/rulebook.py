@@ -254,6 +254,9 @@ def _mtime(path):
 
 # -- versions ----------------------------------------------------------------
 
+# What an invalid rules file raises (bad values, wrong types, bad YAML).
+INVALID = (ValueError, TypeError, yaml.YAMLError)
+
 class RuleBook:
     """Rule versions in force over time.
 
@@ -275,12 +278,17 @@ class RuleBook:
             self._append(self._read_or_base(), now, [])
         self.reload(now)
 
+    def _load(self):
+        """Validated raw rules: config.yaml keys, then the file's keys.
+        Raises ValueError, TypeError or yaml.YAMLError when invalid."""
+        raw = dict(self.base, **read_rules_file(self.path)) if self.path else dict(self.base)
+        build_rules(raw)
+        return raw
+
     def _read_or_base(self):
         try:
-            raw = dict(self.base, **read_rules_file(self.path)) if self.path else dict(self.base)
-            build_rules(raw)
-            return raw
-        except (ValueError, yaml.YAMLError) as e:
+            return self._load()
+        except INVALID as e:
             self.errors.append(f"rules file: {str(e)[:200]}")
             return dict(self.base)
 
@@ -298,9 +306,8 @@ class RuleBook:
             return False
         self.mtime = mtime
         try:
-            raw = dict(self.base, **read_rules_file(self.path)) if self.path else dict(self.base)
-            build_rules(raw)
-        except (ValueError, TypeError, yaml.YAMLError) as e:
+            raw = self._load()
+        except INVALID as e:
             self.errors.append(f"rules file invalid, kept version {self.current_version}: {str(e)[:200]}")
             return False
         last = self.store["versions"][-1]
