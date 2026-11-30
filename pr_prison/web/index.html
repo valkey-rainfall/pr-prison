@@ -541,15 +541,28 @@ function renderMain(vm, ph) {
   }
   $("biglabel").textContent = vm.bigLabel;
   setNum(big, num(cn.reviewer));
-  var atStart = null;
-  if (series.length && t(series[0].t) - t(w.start) < 30 * 60000) atStart = num(series[0].reviewer);
+  var atStart = reviewerAtStart(series, w);
   $("bigsub").textContent = ph === "before"
     ? "of " + total + " " + vm.totalWord + " now - counting starts " + startLabel(vm)
-    : "of " + total + " " + vm.totalWord + ", " + show(atStart) + " waiting " + vm.startWord;
+    : bigSubText(total, vm.totalWord, atStart, vm.startWord);
 
   renderCourtLegend(vm);
   drawCourtsChart(vm, ph);
   drawLevelChart(vm, ph);
+}
+
+// Reviewer's-court count at the window start: the first court sample, only
+// when it is within 30 minutes of the start (else null: not known).
+function reviewerAtStart(series, w) {
+  var p = (series || [])[0];
+  return p && t(p.t) - t(w.start) < 30 * 60000 ? num(p.reviewer) : null;
+}
+// Subtitle under the big number once the window has started: "of 118 assigned,
+// 92 waiting at 11:00". The waiting count at the start is known only when the
+// first court sample is near the window start (a collector started mid-week has
+// none); then the clause is left out instead of showing "-".
+function bigSubText(total, word, atStart, startWord) {
+  return "of " + total + " " + word + (atStart === null ? "" : ", " + atStart + " waiting " + startWord);
 }
 
 // Midnights Pacific time from start to end (both included), as epoch ms.
@@ -591,6 +604,22 @@ function padText(s, attrs, text) {
       rx: p * 0.6, fill: cssVar("--panel")}), tx);
   }
   return g;
+}
+
+// Width of a text in the chart, 0 when it cannot be measured.
+function textWidth(s, attrs, text) {
+  var tx = svg("text", attrs, text), wd = 0;
+  s.appendChild(tx);
+  try { wd = tx.getBBox().width || 0; } catch (e) { wd = 0; }
+  s.removeChild(tx);
+  return wd;
+}
+// Where the room-band label goes on the whose-turn chart, inside the plot
+// [left, right]: right of the band, else left of it, else at the right end.
+function bandLabelAt(bx0, bx1, width, left, right, gap) {
+  if (bx1 + gap + width <= right) return {x: bx1 + gap, anchor: "start"};
+  if (bx0 - gap - width >= left + gap) return {x: bx0 - gap, anchor: "end"};
+  return {x: right, anchor: "end"};
 }
 
 // Shared frame for the two charts in the main panel: same x scale (the whole
@@ -637,8 +666,10 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
   });
   s.appendChild(svg("text", {x: c.padL, y: fs * 0.95, fill: c.muted, "font-size": fs * 0.85}, title));
   if (band !== null && bandLabel) {   // labeled once, on the top chart; the band lines up below
-    padText(s, {x: band + fs * 0.4, y: fs * 0.95, fill: c.text, "font-size": fs * 0.85, "font-weight": 700},
-      "PR Prison room, " + roomLabel(vm.band));
+    var bl = {y: fs * 0.95, fill: c.text, "font-size": fs * 0.85, "font-weight": 700}, btxt = "PR Prison room, " + roomLabel(vm.band);
+    var at = bandLabelAt(bx0, band, textWidth(s, bl, btxt), c.padL + textWidth(s, {"font-size": fs * 0.85}, title), W - c.padR, fs * 0.4);
+    bl.x = at.x; bl["text-anchor"] = at.anchor;
+    padText(s, bl, btxt);
   }
   if (c.before) {
     // the room starts at a time of day; the world window at the first day of the worldwide week
@@ -1111,11 +1142,11 @@ function renderBottom(s, vm) {
   var w = vm.key === "room" ? g : room, lv = w.levels || {}, wc = w.courts || {}, ph = phaseOf(w);
   if (vm.key === "room") {
     $("otherh").textContent = "Worldwide, " + weekLabel(g);
-    var gs = (wc.series || [])[0];
+    var gStart = reviewerAtStart(wc.series, w);
     var gp = num(lv.points) === null ? null : Math.floor(lv.points);
     item("Level " + show(num(lv.level)), show(gp) + " " + pointsWord(gp) +
       (num(lv.next_threshold) !== null ? ", next level at " + trimNum(lv.next_threshold) : ""));
-    item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer (" + show(gs ? num(gs.reviewer) : null) + " at start)");
+    item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer" + (gStart === null ? "" : " (" + gStart + " at start)"));
   } else {
     $("otherh").textContent = "PR Prison room, " + day(t(room.start)) + " " + hm(t(room.start)) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
     if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()) + "; " + show(num((wc.now || {}).reviewer)) + " assigned PRs waiting on a reviewer now");
