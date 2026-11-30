@@ -248,7 +248,7 @@ feed                  last 20 outcome events of every configured repo,
                       newest first (every event, not only the first of
                       its kind): [{repo, number, title, kind, at,
                       windows, assigned, points, breakdown, score,
-                      approved_on_older_head}]
+                      approved_on_older_head, template}]
                       kind: a counted kind, or "nudged" (shown, never
                       counted)
                       windows: the windows the event is in
@@ -272,6 +272,10 @@ feed                  last 20 outcome events of every configured repo,
                       approved_on_older_head: present (true) only on a
                       merged_after_review event whose approvals were
                       all on an older head commit. Shown, not counted.
+                      template: present (true) only on a "nudged" event
+                      caused by a template comment (template_comments);
+                      absent on a nudge for a short comment on an
+                      inactive PR.
 
 victories             [{id, title, window, reached_at}]: always all three,
                       in this order; reached_at is null until reached,

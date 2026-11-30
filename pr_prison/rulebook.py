@@ -196,7 +196,7 @@ def _effort_repos(given):
     return tuple(out)
 
 
-def _bounty(given, requires_substance=True):
+def _bounty(given, requires_substance=False):
     b = merge_keys(DEFAULT_BOUNTY, given, "bounty")
     nums = {k: float(b[k]) for k in ("k", "neglect_cap", "core_bonus", "list_min")}
     if nums["k"] <= 0 or nums["neglect_cap"] < 0 or not 0 <= nums["core_bonus"] <= 1:

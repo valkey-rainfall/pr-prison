@@ -175,7 +175,8 @@ def _comment_events(pr, start, end, policy, shown):
     """comment_given for each substantial human non-author comment that
     is not a template; one "nudged" (shown, never counted) for the first
     template comment or the first short comment made while the PR was
-    inactive (rules.inactive_at). Other short comments are ignored."""
+    inactive (rules.inactive_at); it has template: True when a template
+    comment caused it. Other short comments are ignored."""
     out, nudged = [], not shown
     for t, substantial, template, text_hash in sorted(human_comments(pr, policy)):
         if not in_window(t, start, end):
@@ -183,7 +184,10 @@ def _comment_events(pr, start, end, policy, shown):
         if substantial and not template:
             out.append({"kind": "comment_given", "at": t, "substantive": True, "text_hash": text_hash})
         elif not nudged and (template or inactive_at(pr, t, policy)):
-            out.append({"kind": "nudged", "at": t})
+            nudge = {"kind": "nudged", "at": t}
+            if template:
+                nudge["template"] = True
+            out.append(nudge)
             nudged = True
     return out
 

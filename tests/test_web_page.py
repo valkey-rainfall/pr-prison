@@ -206,6 +206,48 @@ def test_feed_points_text(tmp_path):
     assert 'nudged: "nudged, not counted"' in PAGE
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_points_word_is_singular_only_for_one(tmp_path):
+    # "1 point", never "1 points"; every "N points" text goes through pointsWord.
+    fn = re.search(r"^function pointsWord\(.*$", _script(), re.M).group(0)
+    script = tmp_path / "pw.js"
+    script.write_text(fn + "\nconsole.log(JSON.stringify([1, 0, 2, 0.5, 1.5, null].map(pointsWord)));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    assert json.loads(out.stdout) == ["point", "points", "points", "points", "points", "points"]
+    assert '" points"' not in PAGE and '" point"' not in PAGE
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_fit_cards_keeps_three_pool_rows(tmp_path):
+    # The re-review list gives up rows before the shared pool goes below its
+    # data-keep floor of 3; only then does the pool go below 3.
+    fn = re.search(r"^function fitCards\(\) \{.*?\n\}", _script(), re.S | re.M).group(0)
+    assert 'id="pool" data-keep="3"' in PAGE
+    fake = """
+function list(n, keep) {
+  var ul = {children: [], dataset: keep ? {keep: String(keep)} : {},
+    removeChild: function (c) { this.children.splice(this.children.indexOf(c), 1); }};
+  for (var i = 0; i < n; i++) ul.children.push({classList: {contains: function () { return false; }}});
+  Object.defineProperty(ul, "lastElementChild", {get: function () { return this.children[this.children.length - 1]; }});
+  return ul;
+}
+function run(rows) {
+  var rr = list(3), pool = list(5, 3);
+  var card = {clientHeight: rows * 10, querySelector: function () { return null; },
+    querySelectorAll: function () { return [rr, pool]; }};
+  Object.defineProperty(card, "scrollHeight", {get: function () { return (rr.children.length + pool.children.length) * 10; }});   // rows of 10px
+  global.document = {querySelectorAll: function () { return [card]; }};
+  fitCards();
+  return [rr.children.length, pool.children.length];
+}
+console.log(JSON.stringify([run(8), run(6), run(4), run(3)]));
+"""
+    script = tmp_path / "fit.js"
+    script.write_text(fn + "\n" + fake)
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    assert json.loads(out.stdout) == [[3, 5], [3, 3], [1, 3], [1, 2]]
+
+
 def test_page_reads_only_schema_3_or_4():
     # The collector writes schema 4 (schema 3 plus optional keys, so a schema 3
     # state still renders); the page keeps no schema 2 or pre-2ea6dfd fallback.
@@ -324,7 +366,7 @@ def test_page_renders_a_state_built_by_the_collector(tmp_path):
     assert room["big"] == str(courts["reviewer"]) and not room["bigNote"]
     assert room["biglabel"] == "Assigned PRs waiting on a reviewer"
     assert room["lvl"] == "Level %d" % state["windows"]["room"]["levels"]["level"]
-    for label in ("ready to merge", "reviewer's court", "author's court", "TSC's court", "draft"):
+    for label in ("ready to merge", "reviewer", "author", "TSC", "possibly abandoned", "draft"):
         assert label in room["legend"]
     room_events = [e for e in state["feed"] if "room" in e["windows"]]
     assert room_events and len(room["feed"]) == len(room_events)
