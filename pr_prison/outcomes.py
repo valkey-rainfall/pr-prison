@@ -183,7 +183,7 @@ def outcomes_in_window(pr, start, end, policy):
 
 
 def _round_starts(pr, start, end, policy):
-    """Times of the events that open a new review round in the window."""
+    """The events that open a new review round in the window."""
     events = [o for o in outcome_events(pr, start, end, policy, shown=False) if o["kind"] in ROUND_KINDS]
     if not events:
         return []
@@ -193,7 +193,7 @@ def _round_starts(pr, start, end, policy):
     opened = []
     for e in events:
         if last is None or any(last < a < e["at"] for a in activity):
-            opened.append(e["at"])
+            opened.append(e)
         last = e["at"]
     return opened
 
@@ -211,15 +211,18 @@ def review_rounds(pr, start, end, policy):
     worth w / 2**(k-1), w = rules.size_weight (1 when off). The first
     decision_recorded event earns DECISION_POINTS on its own, outside the
     rounds. A PR's total in a window is capped at ROUND_CAP * w.
-    Returns [{kind: "round"|"decision", round, at, points}], time order,
-    points already capped.
+    Returns [{kind: "round"|"decision", round, at, event, weight, points}]
+    in time order; event is the outcome kind that earned the entry,
+    points are already capped.
     """
     w = size_weight(pr, policy)
-    entries = [{"kind": "round", "round": k + 1, "at": t, "value": w / (2 ** k)}
-               for k, t in enumerate(_round_starts(pr, start, end, policy))]
+    entries = [{"kind": "round", "round": k + 1, "at": e["at"], "event": e["kind"], "weight": w,
+                "value": w / (2 ** k)}
+               for k, e in enumerate(_round_starts(pr, start, end, policy))]
     decisions = [o for o in outcome_events(pr, start, end, policy, shown=False) if o["kind"] == "decision_recorded"]
     if decisions:
-        entries.append({"kind": "decision", "round": None, "at": decisions[0]["at"], "value": DECISION_POINTS})
+        entries.append({"kind": "decision", "round": None, "at": decisions[0]["at"], "event": "decision_recorded",
+                        "weight": 1.0, "value": DECISION_POINTS})
     total, cap = 0.0, ROUND_CAP * w
     for e in sorted(entries, key=lambda e: e["at"]):
         e["points"] = max(0.0, min(e.pop("value"), cap - total))

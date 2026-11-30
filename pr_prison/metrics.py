@@ -7,7 +7,7 @@ ever written to the state (tests check this).
 from __future__ import annotations
 
 from .levels import merge_scored, sample_points, scored_list, update_levels, update_victories, victory_checks
-from .outcomes import COUNTED_KINDS, counted_outcome, is_decision, outcomes_in_window, review_rounds
+from .outcomes import COUNTED_KINDS, counted_outcome, is_decision, outcome_events, outcomes_in_window, review_rounds
 from .rules import (
     AGE_BUCKETS,
     PENDING_LABEL,
@@ -18,6 +18,7 @@ from .rules import (
     in_window,
     iso,
     labels_at,
+    size_weight,
     ts,
     was_open_at,
 )
@@ -61,39 +62,81 @@ def _labels_at(n, t, open_prs, details):
     return set(open_prs.get(n, {}).get("labels") or [])
 
 
-def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns, persisted):
-    """Metrics for one window. persisted: {"series", "levels", "counted"} (mutated).
+def pr_key(repo, number, primary):
+    """Key of a PR in the persisted maps: the number for the primary repo
+    (as before), "owner/name#number" for a secondary repo."""
+    return str(number) if repo == primary else f"{repo}#{number}"
 
-    prs_with_outcome is cumulative and monotonic: a PR counts once per
-    window, the first time it reaches a clear next step, and stays counted
-    even when that is later undone. Levels use review-round points (see
-    outcomes.review_rounds) and are monotonic too.
+
+def score_repo(repo, details, start, end, cfg, counted, fresh, events):
+    """Outcomes and points of one repo's PRs in [start, end).
+
+    Adds first counted outcomes to `counted` and fresh point entries to
+    `fresh` (both keyed by pr_key), and every outcome event, with what it
+    earned, to `events`. Returns ({number: outcomes}, nudges, rereviews)."""
+    outcomes, nudges, rereviews = {}, 0, 0
+    for n, pr in details.items():
+        outs = outcomes_in_window(pr, start, end, cfg.policy)
+        if not outs:
+            continue
+        key = pr_key(repo, n, cfg.primary_repo)
+        outcomes[n] = outs
+        nudges += sum(1 for o in outs if o["kind"] == "nudged")
+        first = counted_outcome(outs)
+        if first and key not in counted:
+            counted[key] = {"kind": first["kind"], "at": first["at"]}
+        rounds = review_rounds(pr, start, end, cfg.policy)
+        rereviews += max(0, sum(1 for r in rounds if r["kind"] == "round") - 1)
+        if rounds:
+            fresh[key] = [{"at": iso(r["at"]), "points": r["points"]} for r in rounds]
+        earned = {(r["event"], r["at"]): r for r in rounds}
+        weight = size_weight(pr, cfg.policy)
+        for o in outcome_events(pr, start, end, cfg.policy):
+            r = earned.get((o["kind"], o["at"]))
+            events.append(dict(o, repo=repo, number=n, title=pr.get("title") or "", score={
+                "points": r["points"] if r else 0.0,
+                "round": r["round"] if r else None,
+                "weight": r["weight"] if r else (1.0 if o["kind"] == "decision_recorded" else weight)}))
+    return outcomes, nudges, rereviews
+
+
+def _repo_totals(cfg, counted, scored):
+    """[{repo, prs_with_outcome, points}] for every configured repo."""
+    out = []
+    for repo in cfg.all_repos:
+        mine = (lambda k: "#" not in k) if repo == cfg.primary_repo else (lambda k, r=repo: k.startswith(r + "#"))
+        out.append({"repo": repo, "prs_with_outcome": sum(1 for k in counted if mine(k)),
+                    "points": round(float(sum(e["points"] for k, rs in scored.items() if mine(k) for e in rs)), 4)})
+    return out
+
+
+def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns, persisted, secondary=None):
+    """Metrics for one window. persisted (mutated): series, levels,
+    counted, scored, points_series.
+
+    prs_with_outcome, by_kind and the assignment and decision numbers are
+    for the primary repo. Points and levels are summed over every
+    configured repo (owner decision); by_repo splits them. Counted PRs and
+    scored rounds are persisted, so neither ever drops.
+    Returns (block, primary outcomes by number, events).
     """
     status = "before" if now < start else ("during" if now < end else "after")
     t0 = min(start, now)
     open_at_start = open_set_at(t0, open_prs, details)
 
-    all_outcomes, fresh, nudges, rereviews = {}, {}, 0, 0
-    counted = {int(n): dict(o, at=ts(o["at"])) for n, o in (persisted["counted"].get(name) or {}).items()}
+    counted = {k: dict(o, at=ts(o["at"])) for k, o in (persisted["counted"].get(name) or {}).items()}
+    fresh, events, nudges, rereviews, all_outcomes = {}, [], 0, 0, {}
     if now >= start:
-        for n, pr in details.items():
-            outs = outcomes_in_window(pr, start, end, cfg.policy)
-            if not outs:
-                continue
-            all_outcomes[n] = outs
-            nudges += sum(1 for o in outs if o["kind"] == "nudged")
-            first = counted_outcome(outs)
-            if first and n not in counted:
-                counted[n] = {"kind": first["kind"], "at": first["at"]}
-            rounds = review_rounds(pr, start, end, cfg.policy)
-            rereviews += max(0, sum(1 for r in rounds if r["kind"] == "round") - 1)
-            if rounds:
-                fresh[str(n)] = [{"at": iso(r["at"]), "points": r["points"]} for r in rounds]
-    persisted["counted"][name] = {str(n): {"kind": o["kind"], "at": iso(o["at"])} for n, o in counted.items()}
+        all_outcomes, nudges, rereviews = score_repo(cfg.primary_repo, details, start, end, cfg,
+                                                     counted, fresh, events)
+        for repo, prs in (secondary or {}).items():
+            score_repo(repo, prs, start, end, cfg, counted, fresh, events)
+    persisted["counted"][name] = {k: {"kind": o["kind"], "at": iso(o["at"])} for k, o in counted.items()}
     persisted["scored"][name] = merge_scored(persisted["scored"].get(name), fresh)
 
+    primary = {int(k): o for k, o in counted.items() if "#" not in k}
     by_kind = {k: 0 for k in COUNTED_KINDS}
-    for o in counted.values():
+    for o in primary.values():
         by_kind[o["kind"]] += 1
 
     assigned_set = set(assigned)
@@ -106,13 +149,14 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
         "start": iso(start),
         "end": iso(end),
         "status": status,
-        "prs_with_outcome": len(counted),
+        "prs_with_outcome": len(primary),
         "by_kind": by_kind,
+        "by_repo": _repo_totals(cfg, counted, persisted["scored"][name]),
         "rereviews": rereviews,
         "nudges": nudges,
         "assigned_total": len(assigned_set),
         "assigned_open_at_start": len(assigned_scope),
-        "assigned_with_outcome": len(assigned_scope & set(counted)),
+        "assigned_with_outcome": len(assigned_scope & set(primary)),
         "open_at_start": len(open_at_start) if now >= start else None,
         "decisions": {"pending_at_start": len(pending), "decided": len(decided)},
     }
@@ -130,7 +174,7 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
             "series": persisted["series"][key]["series"],
         }
         block["levels"] = levels_block(name, start, end, now, cfg, persisted)
-    return block, all_outcomes
+    return block, all_outcomes, events
 
 
 def levels_block(name, start, end, now, cfg, persisted):
@@ -216,21 +260,28 @@ def backlog_block(now, cfg, open_prs, details, persisted):
     }
 
 
-def feed_block(window_outcomes, details, assigned):
-    """Last FEED_SIZE outcome events. PR number, title, kind, time; no actors."""
+def feed_block(window_events, primary, assigned):
+    """Last FEED_SIZE outcome events of every repo, newest first. Repo,
+    PR number, title, kind, time and what the event earned in each window
+    (score); no actors. points / breakdown repeat the score of the room
+    window when the event is in it, else of the first window it is in."""
     events = {}
-    for name, outs_by_pr in window_outcomes.items():
-        for n, outs in outs_by_pr.items():
-            for o in outs:
-                key = (n, o["kind"], iso(o["at"]))
-                e = events.setdefault(key, {
-                    "number": n, "title": details[n]["title"], "kind": o["kind"], "at": iso(o["at"]),
-                    "windows": [], "assigned": n in assigned,
-                })
-                if o.get("approved_on_older_head"):
-                    e["approved_on_older_head"] = True
-                e["windows"].append(name)
-    return sorted(events.values(), key=lambda e: (e["at"], e["number"]), reverse=True)[:FEED_SIZE]
+    for name, outs in window_events.items():
+        for o in outs:
+            at = iso(o["at"])
+            e = events.setdefault((o["repo"], o["number"], o["kind"], at), {
+                "repo": o["repo"], "number": o["number"], "title": o["title"], "kind": o["kind"], "at": at,
+                "windows": [], "assigned": o["repo"] == primary and o["number"] in assigned, "score": {},
+            })
+            if o.get("approved_on_older_head"):
+                e["approved_on_older_head"] = True
+            e["windows"].append(name)
+            e["score"][name] = o["score"]
+    for e in events.values():
+        main = "room" if "room" in e["score"] else e["windows"][0]
+        e["points"] = e["score"][main]["points"]
+        e["breakdown"] = dict(e["score"][main], window=main)
+    return sorted(events.values(), key=lambda e: (e["at"], e["repo"], e["number"]), reverse=True)[:FEED_SIZE]
 
 
 def pool_block(now, cfg, open_prs, pool, turns):
@@ -264,7 +315,7 @@ def secondary_block(now, cfg, counts, weekly, persisted):
 
 
 def build_state(cfg, now, open_prs, details, assignments, secondary_counts, weekly,
-                ci, rate, persisted, errors=()):
+                ci, rate, persisted, errors=(), secondary_details=None):
     persisted.setdefault("series", {})
     persisted.setdefault("levels", {})
     persisted.setdefault("counted", {})
@@ -273,11 +324,12 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
     assigned = assignments.get("assigned") or {}
 
     turns, turn_by_pr = turns_block(now, cfg, open_prs, assigned)
-    windows, window_outcomes = {}, {}
+    windows, window_events = {}, {}
     for name, start, end in windows_of(cfg):
-        block, outs = window_block(name, start, end, now, cfg, open_prs, details, assigned, turn_by_pr, persisted)
+        block, _, events = window_block(name, start, end, now, cfg, open_prs, details, assigned, turn_by_pr,
+                                        persisted, secondary_details)
         windows[name] = block
-        window_outcomes[name] = outs
+        window_events[name] = events
     if "pre_meeting" not in windows:
         windows["pre_meeting"] = None
 
@@ -299,8 +351,10 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
             "pool_total": len(pool),
             "warnings": list(assignments.get("warnings") or []),
         },
-        "backlog": backlog_block(now, cfg, open_prs, details, persisted),
-        "feed": feed_block(window_outcomes, details, assigned),
+        "backlog": dict(backlog_block(now, cfg, open_prs, details, persisted),
+                        open_by_repo={cfg.primary_repo: len(open_prs),
+                                      **{r: secondary_counts.get(r) for r in cfg.secondary_repos}}),
+        "feed": feed_block(window_events, cfg.primary_repo, assigned),
         "turns": turns,
         "victories": victories,
         "pool": pool_block(now, cfg, open_prs, pool, turn_by_pr),

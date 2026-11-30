@@ -71,6 +71,11 @@ never go down. Levels never end: step k costs `first_step *
 ratio^(k-1)` points (room 10, 15, 22.5, ... so levels at 10, 25, 47.5, ...; global steps 30, 45, 67.5, ...),
 and a reached level is never lost.
 
+**Repos.** The secondary repos (`repos.secondary`) earn points by the
+same rules, so window points and levels are the sum over every repo
+(`by_repo` splits them). Counts, assignments, courts, turns and the
+backlog stay primary-repo numbers.
+
 **Victories** are room-wide milestones, reached once and kept:
 `room_clear` (during the room window, no assigned PR waits on a
 reviewer), `inbox_zero` (during the global window, no open PR waits on a
@@ -140,8 +145,10 @@ A PR listed twice is rejected. A missing file is fine.
 | weekly history of secondary repos (search counts, 20 per query) | once a day before the global window, then frozen | about 1 per repo |
 | first run (backfill since the earliest window start) | once | one page per 25 updated PRs |
 | thread lookup for new COMMENTED reviews with no body and inline comments (`nodes(ids:)`, cached by review id) | after each fetch, only new reviews | about 1 per 100 reviews |
+| secondary repos: one `updated:>=` search over all of them (`repo:` qualifiers ORed) | every poll (60 s); 30 minute repair pass every 30 min | about 1 |
 
-That is about 60 + 4 x 25 = 160 points per hour, under the 250 target.
+That is about 60 + 60 + 4 x 25 = 220 points per hour plus a few for
+thread lookups, under the 400 limit.
 Mainline CI uses REST: 1 call per 3 minutes plus 1 compare call per new run.
 Every response's `rateLimit` is recorded in `state.json` (`rate_limit`).
 

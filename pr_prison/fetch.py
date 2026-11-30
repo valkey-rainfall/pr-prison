@@ -3,7 +3,7 @@
 The full snapshot of open PRs and the updated:>= delta search select the
 same PR fields (PR_FIELDS), so both produce the same record:
 
-    number, title, state, draft, created_at, updated_at, merged_at,
+    number, repo, title, state, draft, created_at, updated_at, merged_at,
     closed_at, author, labels, mergeable, review_decision, ci,
     last_commit_at, last_commit_author, last_commit_merge, head_oid, size,
     truncated {reviews, timeline},
@@ -44,6 +44,7 @@ SEARCH_CAP = 1000
 PR_FIELDS = """
   number title state isDraft createdAt updatedAt mergedAt closedAt
   mergeable reviewDecision additions deletions
+  repository { nameWithOwner }
   author { __typename login }
   labels(first: 30) { nodes { name } }
   commits(last: 1) { nodes { commit { oid committedDate %s statusCheckRollup { state } } } }
@@ -192,6 +193,7 @@ def parse_pr(node):
     events = [e for e in (parse_event(i) for i in timeline_nodes) if e]
     return {
         "number": node["number"],
+        "repo": ((node.get("repository") or {}).get("nameWithOwner")) or "",
         "title": node.get("title") or "",
         "state": node.get("state") or "",
         "draft": bool(node.get("isDraft")),
@@ -235,19 +237,23 @@ def fetch_open_prs(gql, repo, page_size=25):
         after = conn["pageInfo"]["endCursor"]
 
 
-def search_query_updated_since(repo, since_iso):
-    # sort:updated-asc keeps paging stable while new updates arrive.
-    return f"repo:{repo} is:pr updated:>={since_iso} sort:updated-asc"
+def search_query_updated_since(repos, since_iso):
+    """One search for one repo or several (repo: qualifiers are ORed).
+    sort:updated-asc keeps paging stable while new updates arrive."""
+    repos = [repos] if isinstance(repos, str) else list(repos)
+    scope = " ".join(f"repo:{r}" for r in repos)
+    return f"{scope} is:pr updated:>={since_iso} sort:updated-asc"
 
 
-def fetch_updated_prs(gql, repo, since_iso, page_size=25, max_pages=60):
-    """(issue_count, [PR record]) for every PR updated at or after since_iso.
+def fetch_updated_prs(gql, repos, since_iso, page_size=25, max_pages=60):
+    """(issue_count, [PR record]) for every PR of one repo or several
+    updated at or after since_iso. Each record has its `repo`.
 
     Search returns at most SEARCH_CAP results; the caller reports an error
     when issue_count is above it (N2). Fine for one repo over about a week
     (about 350 updated PRs in 8 days, measured 2026-11-30).
     """
-    query = search_query_updated_since(repo, since_iso)
+    query = search_query_updated_since(repos, since_iso)
     out, after, count = [], None, 0
     for _ in range(max_pages):
         data = gql.execute(DETAIL_SEARCH_QUERY, {"q": query, "n": page_size, "after": after})

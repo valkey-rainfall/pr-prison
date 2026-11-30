@@ -5,7 +5,7 @@ title: "PR PRISON"
 
 repos:
   primary: valkey-io/valkey          # full PR detail, outcomes, backlog, CI
-  secondary:                         # open PR count + history only
+  secondary:                         # open PR count, history, and review points
     - valkey-io/valkey-doc
     - valkey-io/valkey-io.github.io
 
@@ -41,6 +41,7 @@ poll:
   ci_seconds: 180
   page_size: 25          # 50 has returned HTTP 502 with heavy fields
   overlap_seconds: 300
+  secondary_snapshot_seconds: 1800   # secondary repos: repair pass this often (their delta runs every poll)
 
 # Room-wide levels on review-round points (round k on a PR is worth
 # 1/2^(k-1), at most 2.0 per PR per window; a decision label earns its

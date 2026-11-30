@@ -16,10 +16,11 @@ def m(minutes):
 
 
 def raw_pr(number, state="OPEN", author="writer1", created=-60 * 24 * 40, reviews=(), timeline=(),
-           merged=None, closed=None, labels=(), draft=False):
+           merged=None, closed=None, labels=(), draft=False, repo="o/core", size=10):
     """A GraphQL PullRequest node with the fields PR_FIELDS selects."""
     return {
         "number": number, "title": f"PR {number}", "state": state, "isDraft": draft,
+        "repository": {"nameWithOwner": repo}, "additions": size, "deletions": 0,
         "createdAt": iso(m(created)), "updatedAt": iso(m(0)),
         "mergedAt": iso(m(merged)) if merged is not None else None,
         "closedAt": iso(m(closed)) if closed is not None else (iso(m(merged)) if merged is not None else None),
@@ -49,6 +50,8 @@ class FakeGQL:
     def __init__(self):
         self.open = {}       # number -> node (open PRs)
         self.updated = {}    # number -> node returned by the updated:>= search
+        self.updated_secondary = {}  # number -> node returned by the secondary-repo search
+        self.fail_secondary = False
         self.queries = []
         self.points_total = 0
         self.partial_errors = []
@@ -65,7 +68,10 @@ class FakeGQL:
                 "totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}}
         if "search(query: $q" in query:
             self.queries.append(variables["q"])
-            nodes = list(self.updated.values())
+            secondary = "repo:o/docs" in variables["q"]
+            if secondary and self.fail_secondary:
+                raise RuntimeError("secondary search down")
+            nodes = list((self.updated_secondary if secondary else self.updated).values())
             return {"rateLimit": rate, "search": {"issueCount": len(nodes),
                                                   "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}
         if "nodes(ids:" in query:
@@ -184,7 +190,8 @@ def test_cache_survives_restart_and_delta_uses_watermark(tmp_path):
     assert state["windows"]["room"]["prs_with_outcome"] == 2   # from cached PR records
     clock.t = m(63)
     c2.poll()
-    assert "updated:>=" + iso(m(62) - timedelta(seconds=300)) in gql2.queries[-1]
+    primary = [q for q in gql2.queries if "repo:o/core" in q]
+    assert "updated:>=" + iso(m(62) - timedelta(seconds=300)) in primary[-1]
 
 
 def test_counts_and_levels_stay_after_reopen(tmp_path):
@@ -356,3 +363,75 @@ def test_truncated_records_are_counted(tmp_path):
     gql.open[3]["reviews"]["totalCount"] = 80
     state = c.poll(force_full=True)
     assert state["backlog"]["truncated_prs"] == 1
+
+
+# -- secondary repos feed points --------------------------------------------
+
+def seed_docs(gql):
+    gql.updated_secondary[9] = raw_pr(9, repo="o/docs", reviews=[("doc-reviewer", "APPROVED", 20)])
+
+
+def test_secondary_reviews_add_points_not_primary_counts(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    seed_docs(gql)
+    state = c.poll(force_full=True)
+    room = state["windows"]["room"]
+    assert room["prs_with_outcome"] == 2  # primary only
+    assert room["levels"]["points"] == 3.0  # 2 primary + 1 secondary
+    assert room["by_repo"] == [{"repo": "o/core", "prs_with_outcome": 2, "points": 2.0},
+                               {"repo": "o/docs", "prs_with_outcome": 1, "points": 1.0}]
+    docs = [e for e in state["feed"] if e["repo"] == "o/docs"]
+    assert [(e["number"], e["kind"], e["points"], e["assigned"]) for e in docs] == [(9, "review_given", 1.0, False)]
+    assert docs[0]["breakdown"] == {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}
+    assert state["backlog"]["open_by_repo"] == {"o/core": 4, "o/docs": 7}
+    cache = json.loads((tmp_path / "cache.json").read_text())
+    assert list(cache["secondary_details"]["o/docs"]) == ["9"]
+    assert "doc-reviewer" not in json.dumps(state)
+
+
+def test_secondary_search_is_one_query_and_repairs_every_30_minutes(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    c.poll(force_full=True)
+    docs = [q for q in gql.queries if "repo:o/docs" in q]
+    assert len(docs) == 1 and "updated:>=" + iso(m(-60 * 24)) in docs[0]  # first run: data floor
+    clock.t = m(61)
+    c.poll()
+    docs = [q for q in gql.queries if "repo:o/docs" in q]
+    assert "updated:>=" + iso(m(60) - timedelta(seconds=300)) in docs[-1]
+    clock.t = m(89)
+    c.poll()
+    docs = [q for q in gql.queries if "repo:o/docs" in q]
+    assert "updated:>=" + iso(m(56)) in docs[-1]  # not due yet: watermark (m61) minus overlap
+    clock.t = m(90)
+    c.poll()
+    docs = [q for q in gql.queries if "repo:o/docs" in q]
+    assert "updated:>=" + iso(m(60)) in docs[-1]  # repair pass: 30 minutes back
+
+
+def test_secondary_failure_is_an_error_and_primary_goes_on(tmp_path):
+    gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+    seed(gql)
+    gql.fail_secondary = True
+    state = c.poll(force_full=True)
+    assert any(e["what"] == "secondary repos" for e in state["errors"])
+    assert state["windows"]["room"]["prs_with_outcome"] == 2
+
+
+def test_feed_scores_later_rounds_and_continuations(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    push = {"__typename": "HeadRefForcePushedEvent", "createdAt": iso(m(35)),
+            "actor": {"__typename": "User", "login": "writer1"}}
+    gql.open[1] = gql.updated[1] = raw_pr(1, reviews=[("reviewer-x", "COMMENTED", 30), ("reviewer-y", "COMMENTED", 31),
+                                                      ("reviewer-x", "COMMENTED", 40)], timeline=[push])
+    state = c.poll(force_full=True)
+    feed = {(e["number"], e["at"]): e for e in state["feed"] if e["number"] == 1}
+    assert feed[(1, iso(m(30)))]["breakdown"] == {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}
+    assert feed[(1, iso(m(31)))]["breakdown"] == {"points": 0.0, "round": None, "weight": 1.0, "window": "room"}
+    assert feed[(1, iso(m(40)))]["breakdown"] == {"points": 0.5, "round": 2, "weight": 1.0, "window": "room"}
+    assert set(feed[(1, iso(m(40)))]["score"]) == {"room", "global"}

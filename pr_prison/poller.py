@@ -6,6 +6,9 @@ Schedule (see config.poll):
   - full snapshot every snapshot_seconds: all open PRs of the primary
     repo, 25 per page (about 21 points for 518 PRs), open counts for the
     secondary repos (1 point), and a 30 minute repair delta
+  - secondary delta every poll: one search over all secondary repos
+    (about 1 point), with a 30 minute repair pass every
+    secondary_snapshot_seconds; these PRs feed points and levels only
   - CI every ci_seconds: 1 REST call, plus 1 compare call per new run
   - weekly history for secondary repos: rebuilt at most once a day
     before the global window, then frozen (2 search counts per point,
@@ -45,7 +48,7 @@ from .history import history_anchor, rebuild_weekly
 from .metrics import build_state, data_floor, windows_of
 from .rules import is_reply_candidate, iso, ts
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 
 
 def utcnow():
@@ -80,7 +83,7 @@ def empty_persisted():
 
 def empty_cache(cfg):
     return {"version": CACHE_VERSION, "windows_key": windows_key(cfg), "repo": cfg.primary_repo,
-            "coverage_from": None, "watermark": None, "details": {}, "threads": {},
+            "sync": {}, "details": {}, "secondary_details": {}, "threads": {},
             "persisted": empty_persisted(),
             "weekly": None, "ci_ranges": {}, "secondary_counts": {}}
 
@@ -111,6 +114,8 @@ class Collector:
         self.cache_path = cache_path or cfg.cache_file
         self.cache = load_cache(cfg, self.cache_path)
         self.details = {int(n): pr for n, pr in self.cache["details"].items()}
+        self.secondary = {repo: {int(n): pr for n, pr in (self.cache["secondary_details"].get(repo) or {}).items()}
+                          for repo in cfg.secondary_repos}
         self.open_prs = None          # {number: record}; None until the first snapshot
         self.ci = None
         self.last_snapshot = None
@@ -131,24 +136,30 @@ class Collector:
         self._weekly(now)
         self.last_snapshot = now
 
-    def delta(self, now, lookback=None):
-        """Fetch PRs updated since the watermark (or since the data floor on
-        first run, or `lookback` before now for a repair pass)."""
+    def _since(self, sync, now, lookback):
+        """Search start for one sync group (its coverage and watermark)."""
         floor = data_floor(self.cfg)
         overlap = timedelta(seconds=self.cfg.poll["overlap_seconds"])
-        coverage = ts(self.cache.get("coverage_from"))
-        watermark = ts(self.cache.get("watermark"))
+        coverage, watermark = ts(sync.get("coverage_from")), ts(sync.get("watermark"))
         if coverage is None or coverage > floor or watermark is None:
-            since = min(floor, now - overlap)
-            self.cache["coverage_from"] = iso(since)
-        elif lookback is not None:
-            since = min(watermark - overlap, now - lookback)
-        else:
-            since = watermark - overlap
-        count, prs = fetch_updated_prs(self.gql, self.cfg.primary_repo, iso(since), self.cfg.poll["page_size"])
+            sync["coverage_from"] = iso(min(floor, now - overlap))
+            return min(floor, now - overlap)
+        if lookback is not None:
+            return min(watermark - overlap, now - lookback)
+        return watermark - overlap
+
+    def _search(self, repos, since, what):
+        count, prs = fetch_updated_prs(self.gql, repos, iso(since), self.cfg.poll["page_size"])
         if count > SEARCH_CAP:
-            self._error("updated PR search", f"{count} PRs updated since {iso(since)}; search returns at most "
-                                             f"{SEARCH_CAP}, so some updates are missing")
+            self._error(what, f"{count} PRs updated since {iso(since)}; search returns at most "
+                              f"{SEARCH_CAP}, so some updates are missing")
+        return prs
+
+    def delta(self, now, lookback=None):
+        """Fetch primary-repo PRs updated since the watermark (or since the
+        data floor on first run, or `lookback` before now for a repair pass)."""
+        sync = self.cache["sync"].setdefault("primary", {})
+        prs = self._search(self.cfg.primary_repo, self._since(sync, now, lookback), "updated PR search")
         for pr in prs:
             self.details[pr["number"]] = pr
             if self.open_prs is not None:
@@ -156,13 +167,29 @@ class Collector:
                     self.open_prs[pr["number"]] = pr
                 else:
                     self.open_prs.pop(pr["number"], None)
-        self.cache["watermark"] = iso(now)
+        sync["watermark"] = iso(now)
+        return len(prs)
+
+    def secondary_delta(self, now, lookback=None):
+        """Same for every secondary repo, in one search (repo: qualifiers
+        are ORed): about 1 point per poll. Their PRs only feed points."""
+        if not self.cfg.secondary_repos:
+            return 0
+        sync = self.cache["sync"].setdefault("secondary", {})
+        prs = self._search(self.cfg.secondary_repos, self._since(sync, now, lookback), "updated PR search (secondary)")
+        for pr in prs:
+            if pr.get("repo") in self.secondary:
+                self.secondary[pr["repo"]][pr["number"]] = pr
+        sync["watermark"] = iso(now)
+        if lookback is not None:
+            sync["last_repair"] = iso(now)
         return len(prs)
 
     def lookup_threads(self):
         """S1: look up thread replies for reviews not seen before, then
         copy the cached answer onto every review record."""
         records = list(self.details.values()) + list((self.open_prs or {}).values())
+        records += [pr for prs in self.secondary.values() for pr in prs.values()]
         known = self.cache.setdefault("threads", {})
         todo = {r["id"] for pr in records for r in pr.get("reviews") or []
                 if r.get("id") and is_reply_candidate(r) and r["id"] not in known}
@@ -176,6 +203,18 @@ class Collector:
                 info = known.get(r.get("id"))
                 if info:
                     r["thread"], r["reply_len"], r["reply_suggestion"] = info["kind"], info["len"], info["suggestion"]
+
+    def _secondary_step(self, now, force_full):
+        """Secondary deltas every poll; a 30 minute repair pass every
+        poll.secondary_snapshot_seconds. A failure is recorded, not raised:
+        the primary repo still updates."""
+        last = ts(self.cache["sync"].get("secondary", {}).get("last_repair"))
+        repair = force_full or last is None or \
+            (now - last).total_seconds() >= self.cfg.poll["secondary_snapshot_seconds"]
+        try:
+            self.secondary_delta(now, lookback=timedelta(minutes=30) if repair else None)
+        except Exception as e:  # noqa: BLE001
+            self._error("secondary repos", e)
 
     def refresh_ci(self, now):
         c = self.cfg.ci
@@ -232,6 +271,7 @@ class Collector:
             self.delta(now, lookback=timedelta(minutes=30))
         else:
             self.delta(now)
+        self._secondary_step(now, force_full)
         self.lookup_threads()
         if ci_due:
             try:
@@ -248,7 +288,7 @@ class Collector:
         rate["rest_calls_since_start"] = getattr(self.rest, "calls", None)
         state = build_state(self.cfg, now, self.open_prs, self.details, assignments,
                             self.cache.get("secondary_counts") or {}, weekly, self.ci,
-                            rate, self.cache["persisted"], self.errors)
+                            rate, self.cache["persisted"], self.errors, secondary_details=self.secondary)
         state["last_full_snapshot"] = iso(self.last_snapshot)
         state["data_as_of"] = state["generated_at"]
         self.save_cache()
@@ -256,4 +296,6 @@ class Collector:
 
     def save_cache(self):
         self.cache["details"] = {str(n): pr for n, pr in self.details.items()}
+        self.cache["secondary_details"] = {repo: {str(n): pr for n, pr in prs.items()}
+                                           for repo, prs in self.secondary.items()}
         write_json_atomic(self.cache, self.cache_path, indent=None)

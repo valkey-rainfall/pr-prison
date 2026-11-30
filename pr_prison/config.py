@@ -42,6 +42,7 @@ DEFAULT_POLL = {
     "ci_seconds": 180,         # mainline CI runs (REST)
     "page_size": 25,           # 50 per page has returned HTTP 502
     "overlap_seconds": 300,    # delta re-reads this much before the last poll (search index lag)
+    "secondary_snapshot_seconds": 1800,  # secondary repos: 30 minute repair pass this often
 }
 
 # Levels are an unbounded geometric series: step k is

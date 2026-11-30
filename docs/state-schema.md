@@ -15,6 +15,8 @@ outcome kinds `review_given` (replaces `feedback_given`) and
 `reviewer_replied`, and new `levels` fields (geometric levels, points
 series). `levels.max_level`, `levels.thresholds` and
 `levels.previous_threshold` are gone (`prev_threshold` replaces the last).
+Points include the secondary repos (`by_repo`), and feed events carry
+`repo`, `score`, `points` and `breakdown`.
 
 ```
 schema_version        3
@@ -30,7 +32,9 @@ primary_repo          "owner/name"
 windows.<room|global|pre_meeting>:
   start, end            window bounds
   status                "before" | "during" | "after"
-  prs_with_outcome      distinct PRs with a counted outcome (monotonic)
+  prs_with_outcome      distinct primary-repo PRs with a counted outcome
+                        (monotonic). by_kind, assigned_*, open_at_start,
+                        decisions and courts are primary-repo numbers too
   by_kind               {merged_after_review, review_given,
                          comment_given, closed_with_reason,
                          decision_recorded}: the first counted outcome
@@ -43,7 +47,11 @@ windows.<room|global|pre_meeting>:
                          comment or review-thread reply (at least
                          substantial_comment_min_chars = 80 characters
                          without quoted lines, or a suggestion block).
-  rereviews             review rounds after the first, summed over PRs
+  by_repo               [{repo, prs_with_outcome, points}] for every
+                        configured repo, primary first: secondary repos
+                        (repos.secondary) earn points by the same rules
+                        (owner decision); levels.points is the sum
+  rereviews             primary-repo review rounds after the first
   nudges                PRs with a "nudged" event (shown, not counted):
                         a short human comment or reply on an inactive PR
                         (turn needs_nudge, or nothing happened on it for
@@ -72,7 +80,8 @@ windows.<room|global|pre_meeting>:
                         30 / 1.5); level n needs the sum of n steps
                         (room: 10, 25, 47.5, 81.25, ...)
     level               highest level reached (int, monotonic)
-    points              points in the window (float; persisted, so it
+    points              points in the window, summed over every
+                        configured repo (float; persisted, so it
                         never drops). Per PR: review round k is worth
                         w / 2^(k-1) (rounds are review_given,
                         comment_given, merged_after_review and
@@ -104,6 +113,9 @@ assignments:
 
 backlog (primary repo, now):
   repo, open, draft, ready, ready_no_human_review, major_decision_pending
+  open_by_repo          {repo: open PR count} for every configured repo
+                        (secondary counts refresh with each full snapshot;
+                        null until read)
   truncated_prs         open PRs with more than 50 reviews or more than
                         100 timeline items; old events can be missing
                         for them, so their turn can be wrong
@@ -129,13 +141,25 @@ turns (whose turn, now):
   approved, approval_stale_head, needs_more_approvals, first_review,
   review
 
-feed                  last 20 outcome events, newest first:
-                      [{number, title, kind, at, windows, assigned,
+feed                  last 20 outcome events of every configured repo,
+                      newest first (every event, not only the first of
+                      its kind): [{repo, number, title, kind, at,
+                      windows, assigned, points, breakdown, score,
                       approved_on_older_head}]
                       kind: a counted kind, or "nudged" (shown, never
                       counted)
-                      windows: the windows in which this is the PR's
-                      first event of that kind
+                      windows: the windows the event is in
+                      assigned: true only for an assigned primary PR
+                      score: {window: {points, round, weight}} = what
+                      the event earned in that window. round is the
+                      review round it opened (1, 2, ...), null when it
+                      opened none (it is part of an open round, or it is
+                      a decision or a nudge); weight is the size weight
+                      (1.0 while size_weight is off; 1.0 for decisions)
+                      points, breakdown: the room window's score when
+                      the event is in the room window, else the first
+                      window's; breakdown = {points, round, weight,
+                      window}
                       approved_on_older_head: present (true) only on a
                       merged_after_review event whose approvals were
                       all on an older head commit. Shown, not counted.
@@ -184,7 +208,9 @@ errors      [{at, what, error}] last 10 problems, oldest first. what:
             "GraphQL" (partial errors: some nodes may be missing),
             "open PR snapshot" (fewer open PRs read than GitHub reports),
             "updated PR search" (more than 1000 results; some updates
-            are missing), "review thread lookup", "secondary open
+            are missing), "review thread lookup", "secondary repos"
+            (the secondary delta failed; their points wait),
+            "updated PR search (secondary)", "secondary open
             counts", "weekly history", "mainline CI"
 history     cross-session totals from sessions/ logs:
             {sessions, total_prs_with_outcome, burndown [{session, end, open_count}]}
