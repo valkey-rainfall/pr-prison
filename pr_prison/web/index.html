@@ -15,7 +15,7 @@
   color-scheme:dark;
   --bg:#0b0f17; --panel:#151c28; --panel2:#1e2737; --line:#66738a;
   --text:#f2f5f9; --muted:#c3cdda;
-  --c-rev:#f5b942; --c-auth:#6cb8ff; --c-tsc:#c9a2ff; --c-merge:#4fd08a; --c-draft:#97a1b3;
+  --c-rev:#f5b942;
   --lvl:#5ec8e8; --lvl-area:#1d4a5a; --band:#3b3420; --pass:#4fd08a; --fail:#ff8a80; --run:#6cb8ff;
   --stale-bg:#ffcf5c; --stale-text:#1a1300; --win-bg:#173d2a; --win-line:#4fd08a; --link:#8cc8ff;
 }
@@ -23,7 +23,7 @@
   color-scheme:light;
   --bg:#e6eaf0; --panel:#ffffff; --panel2:#eef1f6; --line:#7d8a9e;
   --text:#0e1726; --muted:#36425a;
-  --c-rev:#9a5500; --c-auth:#1b5fae; --c-tsc:#6a3db8; --c-merge:#17703d; --c-draft:#5a6476;
+  --c-rev:#9a5500;
   --lvl:#0b6a87; --lvl-area:#bfe3ee; --band:#f6e7c4; --pass:#17703d; --fail:#b3261e; --run:#1b5fae;
   --stale-bg:#8a4b00; --stale-text:#ffffff; --win-bg:#dcf2e4; --win-line:#17703d; --link:#0b4f9c;
 }
@@ -65,19 +65,12 @@ a{color:var(--link)}
 
 /* row 2 */
 .row2{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:0.55rem;min-height:0}
-.main{display:grid;grid-template-rows:auto auto auto auto minmax(0,1fr);gap:0.4rem}
+.main{display:grid;grid-template-rows:auto minmax(0,1.3fr) auto minmax(0,1fr);gap:0.3rem}
 .top{display:flex;gap:1.2rem;align-items:flex-end;justify-content:space-between}
 .bigline{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
-.bignum{font-size:4.4rem;font-weight:800;color:var(--c-rev);line-height:0.95}
+.bignum{font-size:3.8rem;font-weight:800;color:var(--c-rev);line-height:0.95}
 .biglabel{font-size:1.25rem;font-weight:700}
 .bigsub{font-size:1rem;color:var(--muted);margin-top:0.2rem}
-.mini{display:flex;align-items:center;gap:0.5rem;font-size:0.85rem;color:var(--muted);flex-shrink:0}
-.mini svg{width:9rem;height:2.6rem;display:block}
-.stack{display:flex;height:1.5rem;border-radius:0.3rem;overflow:hidden;background:var(--panel2);gap:3px}
-.stack div{min-width:0}
-.legend{display:flex;flex-wrap:wrap;gap:0.3rem 1.2rem;margin:0;padding:0;list-style:none;font-size:0.95rem}
-.legend li{display:flex;align-items:center;gap:0.35rem}
-.sw{display:inline-block;width:0.9rem;height:0.9rem;border-radius:0.15rem}
 .chead{display:flex;gap:1.6rem;flex-wrap:wrap;align-items:baseline;font-size:1rem;margin-top:0.2rem}
 .chead b{font-size:1.3rem}
 .chart{min-height:0;position:relative}
@@ -178,10 +171,8 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
           </div>
           <div class="bigsub" id="bigsub"></div>
         </div>
-        <div class="mini" id="mini"></div>
       </div>
-      <div class="stack" id="stack" aria-hidden="true"></div>
-      <ul class="legend" id="legend"></ul>
+      <div class="chart" id="cchart"><svg id="courts" role="img" aria-label="Whose turn over time"></svg></div>
       <div class="chead" id="chead"></div>
       <div class="chart" id="chart"><svg id="burn" role="img" aria-label="Points still needed for the next level"></svg></div>
     </section>
@@ -425,12 +416,14 @@ function renderVictories(s, view) {
 }
 
 // ---------- main panel ----------
+// Bottom layer first. Only the reviewer's court has a color; the layers
+// above are one neutral color at falling opacity.
 var COURTS = [
-  ["reviewer", "reviewer's court", "--c-rev"],
-  ["author", "author's court", "--c-auth"],
-  ["tsc", "TSC's court", "--c-tsc"],
-  ["merge_ready", "ready to merge", "--c-merge"],
-  ["draft", "draft", "--c-draft"]
+  ["reviewer", "reviewer's court", 1],
+  ["author", "author's court", 0.46],
+  ["tsc", "TSC's court", 0.34],
+  ["merge_ready", "ready to merge", 0.24],
+  ["draft", "draft", 0.15]
 ];
 function renderMain(vm, ph) {
   var cn = vm.courts.now || {}, series = vm.courts.series || [], w = vm.w;
@@ -444,32 +437,124 @@ function renderMain(vm, ph) {
     ? "of " + total + " " + vm.totalWord + " now - counting starts " + (vm.key === "room" ? "at " + hm(t(w.start)) : day(t(w.start)))
     : "of " + total + " " + vm.totalWord + ", " + show(atStart) + " " + vm.startWord;
 
-  // small secondary chart: waiting on a reviewer over the window
-  var mini = $("mini"); clear(mini);
-  var rp = series.map(function (p) { return [t(p.t), num(p.reviewer)]; });
-  if (rp.length >= 2) {
-    mini.appendChild(el("span", null, "since " + (vm.key === "room" ? hm(t(w.start)) : "start")));
-    mini.appendChild(spark(rp));
-  }
-
-  var stack = $("stack"); clear(stack);
-  var lg = $("legend"); clear(lg);
-  COURTS.forEach(function (c) {
-    var v = num(cn[c[0]]) || 0;
-    if (v > 0) {
-      var d = el("div");
-      d.style.flex = v + " 0 0";
-      d.style.background = "var(" + c[2] + ")";
-      stack.appendChild(d);
-    }
-    var li = el("li");
-    var sw = el("span", "sw"); sw.style.background = "var(" + c[2] + ")";
-    li.appendChild(sw);
-    li.appendChild(el("span", null, c[1] + " "));
-    li.appendChild(el("b", null, v));
-    lg.appendChild(li);
-  });
+  drawCourtsChart(vm, ph);
   drawLevelChart(vm, ph);
+}
+
+// Shared frame for the two charts in the main panel: same x scale (the whole
+// window), same right gutter for labels, room band on the world view, y grid,
+// title. nowLine() is drawn last so it sits on top of the data.
+function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
+  var w = vm.w, start = t(w.start), end = t(w.end);
+  var W = Math.max(200, box.clientWidth), H = Math.max(80, box.clientHeight);
+  s.setAttribute("viewBox", "0 0 " + W + " " + H);
+  clear(s);
+  var fs = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  var c = {fs: fs, W: W, H: H, text: cssVar("--text"), muted: cssVar("--muted"), panel: cssVar("--panel"),
+           padL: fs * 2.6, padR: fs * 1.2, padT: fs * 1.5, padB: fs * 1.5};
+  // x and anchor for labels next to the latest sample: right of it, or left when there is no room
+  c.labelAt = function (x, width) {
+    return x + fs * 0.5 + width <= W ? {x: x + fs * 0.5, anchor: "start"} : {x: x - fs * 0.5, anchor: "end"};
+  };
+  c.X = function (ms) { return c.padL + (W - c.padL - c.padR) * Math.min(1, Math.max(0, (ms - start) / (end - start))); };
+  c.Y = function (v) { return c.padT + (H - c.padT - c.padB) * (1 - v / maxV); };
+  var line = cssVar("--line"), band = null;
+  if (vm.band && t(vm.band.start) !== null) {
+    var bx0 = c.X(t(vm.band.start)), bx1 = Math.max(c.X(t(vm.band.end)), bx0 + fs * 0.4);
+    s.appendChild(svg("rect", {x: bx0, y: c.padT, width: bx1 - bx0, height: H - c.padT - c.padB,
+      fill: cssVar("--band"), stroke: cssVar("--c-rev"), "stroke-width": 2}));
+    band = bx1;
+  }
+  [0, maxV / 2, maxV].forEach(function (v) {
+    s.appendChild(svg("line", {x1: c.padL, x2: W - c.padR, y1: c.Y(v), y2: c.Y(v), stroke: line, "stroke-width": v === 0 ? 3 : 2}));
+    s.appendChild(svg("text", {x: c.padL - fs * 0.4, y: c.Y(v) + fs * 0.35, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85}, Math.round(v)));
+  });
+  // x axis across the whole window: hours for the room, days for the week
+  var step = end - start <= 12 * 3600000 ? 3600000 : 86400000;
+  for (var h = start; h <= end + 1; h += step) {
+    s.appendChild(svg("line", {x1: c.X(h), x2: c.X(h), y1: H - c.padB, y2: H - c.padB + fs * 0.3, stroke: line, "stroke-width": 2}));
+    s.appendChild(svg("text", {x: c.X(h), y: H - fs * 0.2, "text-anchor": h === start ? "start" : "middle", fill: c.muted, "font-size": fs * 0.85},
+      step === 3600000 ? hm(h) : fmtWd.format(new Date(h)).replace(",", "")));
+  }
+  s.appendChild(svg("text", {x: c.padL, y: fs * 0.95, fill: c.muted, "font-size": fs * 0.85}, title));
+  if (band !== null && bandLabel) {   // labeled once, on the top chart; the band lines up below
+    s.appendChild(svg("text", {x: band + fs * 0.4, y: fs * 0.95, fill: c.text, "font-size": fs * 0.85, "font-weight": 700,
+      stroke: c.panel, "stroke-width": 5, "paint-order": "stroke"}, "PR Prison room, " + roomLabel(vm.band)));
+  }
+  c.before = ph === "before";
+  if (c.before) {
+    s.appendChild(svg("text", {x: (c.padL + W - c.padR) / 2, y: (c.padT + H - c.padB) / 2, "text-anchor": "middle", fill: c.text,
+      "font-size": fs * 1.2, "font-weight": 700, stroke: c.panel, "stroke-width": 6, "paint-order": "stroke"},
+      "Starts " + (vm.key === "room" ? "at " + hm(start) : day(start))));
+  }
+  c.nowLine = function (label) {
+    if (ph !== "during") return;
+    var xn = c.X(now());
+    s.appendChild(svg("line", {x1: xn, x2: xn, y1: c.padT, y2: H - c.padB, stroke: c.muted, "stroke-width": 3, "stroke-dasharray": "8 6"}));
+    if (label) s.appendChild(svg("text", {x: xn - fs * 0.3, y: H - c.padB - fs * 0.3, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85,
+      stroke: c.panel, "stroke-width": 4, "paint-order": "stroke"}, "now"));
+  };
+  return c;
+}
+
+// Whose turn over time, from recorded samples only: courts.series plus
+// courts.now at generated_at (the latest poll). Each sample holds until the
+// next one; nothing is drawn before the first sample or after the latest poll.
+function courtSamples(vm) {
+  var start = t(vm.w.start), end = t(vm.w.end), out = [];
+  function row(p) { return COURTS.map(function (c) { return num(p[c[0]]) || 0; }); }
+  (vm.courts.series || []).forEach(function (p) {
+    var x = t(p.t);
+    if (x !== null && x >= start && x <= end) out.push([x, row(p)]);
+  });
+  out.sort(function (a, b) { return a[0] - b[0]; });
+  var g = t(state.generated_at), cn = vm.courts.now;
+  if (cn && g !== null && g >= start && g <= end && (!out.length || g > out[out.length - 1][0])) out.push([g, row(cn)]);
+  return out;
+}
+function drawCourtsChart(vm, ph) {
+  var s = $("courts"), pts = ph === "before" ? [] : courtSamples(vm);
+  var sums = pts.map(function (p) { return p[1].reduce(function (a, b) { return a + b; }, 0); });
+  var nowRow = COURTS.map(function (c) { return num((vm.courts.now || {})[c[0]]) || 0; });
+  var maxV = Math.max.apply(null, [1, nowRow.reduce(function (a, b) { return a + b; }, 0)].concat(sums));
+  var unit = maxV > 200 ? 50 : 10;
+  maxV = Math.ceil(maxV / unit) * unit;
+  var c = chartFrame($("cchart"), s, vm, ph, maxV, "Whose turn, " + (vm.key === "room" ? "assigned open PRs" : "all open PRs"), true);
+  if (c.before || !pts.length) { c.nowLine(); return; }
+  var rev = cssVar("--c-rev"), grey = cssVar("--muted");
+  var tops = pts.map(function (p) { var acc = 0; return p[1].map(function (v) { acc += v; return acc; }); });
+  function edge(i) {   // step edge on top of layer i; i = -1 is the x axis
+    var e = [];
+    for (var k = 0; k < pts.length; k++) {
+      var y = c.Y(i < 0 ? 0 : tops[k][i]);
+      e.push([c.X(pts[k][0]), y]);
+      if (k + 1 < pts.length) e.push([c.X(pts[k + 1][0]), y]);
+    }
+    return e;
+  }
+  function path(a) { return a.map(function (q, j) { return (j ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1); }).join(" "); }
+  COURTS.forEach(function (layer, i) {
+    var top = edge(i);
+    s.appendChild(svg("path", {d: path(top.concat(edge(i - 1).reverse())) + " Z",
+      fill: i === 0 ? rev : grey, "fill-opacity": layer[2], stroke: "none"}));
+    // reviewer layer gets a strong top line; a panel-colored edge keeps the grey layers apart
+    s.appendChild(svg("path", {d: path(top), fill: "none", stroke: i === 0 ? rev : c.panel, "stroke-width": i === 0 ? 4 : 2}));
+  });
+  c.nowLine(false);
+  // current counts beside the latest sample, pushed apart so none overlap
+  var last = pts[pts.length - 1], at = c.labelAt(c.X(last[0]), c.fs * 10), below = 0, ys = [];
+  last[1].forEach(function (v, i) {
+    var y = c.Y(below + v / 2) + c.fs * 0.3;
+    below += v;
+    ys.push(Math.min(y, i ? ys[i - 1] - c.fs * 0.95 : c.H - c.padB - c.fs * 0.4));
+  });
+  var over = c.padT + c.fs * 0.2 - ys[ys.length - 1];
+  if (over > 0) ys = ys.map(function (y) { return y + over; });
+  COURTS.forEach(function (layer, i) {
+    s.appendChild(svg("text", {x: at.x, y: ys[i], "text-anchor": at.anchor, fill: i === 0 ? c.text : c.muted,
+      "font-size": c.fs * (i === 0 ? 0.95 : 0.85), "font-weight": i === 0 ? 800 : 400,
+      stroke: c.panel, "stroke-width": 4, "paint-order": "stroke"}, layer[1] + " " + last[1][i]));
+  });
 }
 
 // Points over time, measured values only: levels.series [{t, points}] when
@@ -517,14 +602,7 @@ function nextAbove(list, p) { for (var i = 0; i < list.length; i++) if (list[i] 
 function prevAtOrBelow(list, p) { var r = 0; for (var i = 0; i < list.length; i++) if (list[i] <= p + 1e-9) r = list[i]; return r; }
 
 function drawLevelChart(vm, ph) {
-  var box = $("chart"), s = $("burn"), lv = vm.levels, w = vm.w;
-  var start = t(w.start), end = t(w.end);
-  var W = Math.max(200, box.clientWidth), H = Math.max(80, box.clientHeight);
-  s.setAttribute("viewBox", "0 0 " + W + " " + H);
-  clear(s);
-  var fs = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  var text = cssVar("--text"), muted = cssVar("--muted"), line = cssVar("--line");
-  var padL = fs * 2.6, padR = fs * 1.0, padT = fs * 1.7, padB = fs * 1.5;
+  var s = $("burn"), lv = vm.levels;
   var th = thresholdsOf(lv), samples = pointSamples(vm, ph);
 
   // chart header numbers
@@ -555,52 +633,24 @@ function drawLevelChart(vm, ph) {
   var maxV = 1;
   needed.forEach(function (q) { if (q[1] > maxV) maxV = q[1]; });
   maxV = Math.ceil(maxV * 1.1);
-  function X(ms) { return padL + (W - padL - padR) * Math.min(1, Math.max(0, (ms - start) / (end - start))); }
-  function Y(v) { return padT + (H - padT - padB) * (1 - v / maxV); }
-
-  // room band on the world chart
-  if (vm.band && t(vm.band.start) !== null) {
-    var bx0 = X(t(vm.band.start)), bx1 = Math.max(X(t(vm.band.end)), bx0 + fs * 0.4);
-    s.appendChild(svg("rect", {x: bx0, y: padT, width: bx1 - bx0, height: H - padT - padB, fill: cssVar("--band"), stroke: cssVar("--c-rev"), "stroke-width": 2}));
-    var label = "PR Prison room, " + roomLabel(vm.band), lx = (bx0 + bx1) / 2;
-    var anchor = lx > W - fs * 10 ? "end" : (lx < padL + fs * 10 ? "start" : "middle");
-    s.appendChild(svg("text", {x: anchor === "end" ? bx1 : (anchor === "start" ? bx0 : lx), y: padT - fs * 0.35, "text-anchor": anchor,
-      fill: text, "font-size": fs * 0.85, "font-weight": 700}, label));
-  }
-  [0, maxV / 2, maxV].forEach(function (v) {
-    s.appendChild(svg("line", {x1: padL, x2: W - padR, y1: Y(v), y2: Y(v), stroke: line, "stroke-width": v === 0 ? 3 : 2}));
-    s.appendChild(svg("text", {x: padL - fs * 0.4, y: Y(v) + fs * 0.35, "text-anchor": "end", fill: muted, "font-size": fs * 0.85}, Math.round(v)));
-  });
-  // x axis across the whole window: hours for the room, days for the week
-  var span = end - start, step = span <= 12 * 3600000 ? 3600000 : 86400000;
-  for (var h = start; h <= end + 1; h += step) {
-    s.appendChild(svg("line", {x1: X(h), x2: X(h), y1: H - padB, y2: H - padB + fs * 0.3, stroke: line, "stroke-width": 2}));
-    s.appendChild(svg("text", {x: X(h), y: H - fs * 0.2, "text-anchor": h === start ? "start" : "middle", fill: muted, "font-size": fs * 0.85},
-      step === 3600000 ? hm(h) : fmtWd.format(new Date(h)).replace(",", "")));
-  }
-  if (!vm.band) s.appendChild(svg("text", {x: padL, y: fs * 0.95, fill: muted, "font-size": fs * 0.85},
-    "Points still needed for the next level" + (samples.series ? "" : " (steps at level-ups and page samples only)")));
-  var n = now();
-  if (ph === "before") {
-    s.appendChild(svg("text", {x: (padL + W - padR) / 2, y: (padT + H - padB) / 2, "text-anchor": "middle", fill: text,
-      "font-size": fs * 1.2, "font-weight": 700, stroke: cssVar("--panel"), "stroke-width": 6, "paint-order": "stroke"},
-      "Starts " + (vm.key === "room" ? "at " + hm(start) : day(start))));
-    return;
-  }
+  if (!samples.series && ph !== "before") head.appendChild(el("span", "muted", "chart: level-ups and page samples only"));
+  var c = chartFrame($("chart"), s, vm, ph, maxV, "Points still needed for the next level");
+  if (c.before) return;
+  var X = c.X, Y = c.Y, fs = c.fs, text = c.text;
   if (needed.length) {
     var d = "M" + X(needed[0][0]) + " " + Y(0);
     needed.forEach(function (q) { d += " L" + X(q[0]) + " " + Y(q[1]); });
     var lastX = X(needed[needed.length - 1][0]);
-    var area = d + " L" + lastX + " " + Y(0) + " Z";
-    s.appendChild(svg("path", {d: area, fill: cssVar("--lvl-area"), stroke: "none"}));
+    s.appendChild(svg("path", {d: d + " L" + lastX + " " + Y(0) + " Z", fill: cssVar("--lvl-area"), stroke: "none"}));
     var top = "M" + X(needed[0][0]) + " " + Y(needed[0][1]);
     needed.slice(1).forEach(function (q) { top += " L" + X(q[0]) + " " + Y(q[1]); });
     s.appendChild(svg("path", {d: top, fill: "none", stroke: cssVar("--lvl"), "stroke-width": 4, "stroke-linejoin": "round"}));
   }
-  if (ph === "during") {
-    var xn = X(n);
-    s.appendChild(svg("line", {x1: xn, x2: xn, y1: padT, y2: H - padB, stroke: muted, "stroke-width": 3, "stroke-dasharray": "8 6"}));
-    s.appendChild(svg("text", {x: xn + fs * 0.3, y: padT + fs * 0.8, fill: muted, "font-size": fs * 0.85}, "now"));
+  c.nowLine(true);
+  if (needed.length) {
+    var lastN = needed[needed.length - 1][1], at = c.labelAt(lastX, fs * 5);
+    s.appendChild(svg("text", {x: at.x, y: Math.max(c.padT + fs * 0.4, Y(lastN) - fs * 0.35), "text-anchor": at.anchor, fill: text,
+      "font-size": fs * 0.85, "font-weight": 700, stroke: c.panel, "stroke-width": 4, "paint-order": "stroke"}, Math.round(lastN * 10) / 10 + " to go"));
   }
   var lastLabel = -1e9;
   ups.forEach(function (u) {
@@ -905,10 +955,15 @@ window.addEventListener("resize", function () { clearTimeout(rsz); rsz = setTime
 // Redraw the chart when its box changes size (rows settle after the first render).
 if (window.ResizeObserver) {
   var lastBox = "";
-  new ResizeObserver(function () {
-    var b = $("chart"), k = b.clientWidth + "x" + b.clientHeight;
-    if (k !== lastBox && state) { lastBox = k; var vm = viewModel(state, currentView()); drawLevelChart(vm, phaseOf(vm.w)); }
-  }).observe($("chart"));
+  var ro = new ResizeObserver(function () {
+    var b = $("chart"), cb = $("cchart"), k = [b.clientWidth, b.clientHeight, cb.clientWidth, cb.clientHeight].join("x");
+    if (k !== lastBox && state) {
+      lastBox = k;
+      var vm = viewModel(state, currentView()), ph = phaseOf(vm.w);
+      drawCourtsChart(vm, ph); drawLevelChart(vm, ph);
+    }
+  });
+  ro.observe($("chart")); ro.observe($("cchart"));
 }
 </script>
 </body>

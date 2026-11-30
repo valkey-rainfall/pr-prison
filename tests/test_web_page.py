@@ -68,8 +68,7 @@ TEXT_PAIRS = [
     ("bg", "lvl"), ("text", "win-bg"), ("muted", "win-bg"), ("text", "panel2"),
 ]
 GRAPHIC_PAIRS = [
-    ("c-rev", "panel"), ("c-auth", "panel"), ("c-tsc", "panel"), ("c-merge", "panel"),
-    ("c-draft", "panel"), ("lvl", "panel"), ("lvl", "lvl-area"), ("line", "panel"),
+    ("c-rev", "panel"), ("lvl", "panel"), ("lvl", "lvl-area"), ("line", "panel"),
     ("win-line", "win-bg"), ("run", "panel"), ("c-rev", "band"),
 ]
 
