@@ -58,16 +58,20 @@ thread-reply-only reviews by a login in `bot_comment_accounts` (default
 "Comment by Robo-Rain, for my human") are bot activity: 0 points, not a
 `nudged` outcome, no feed entry, not a human review. That account's
 other comments and all its submitted reviews stay human. With an empty
-marker list, every comment of the account is bot activity.
+marker list, every comment of the account is bot activity. The
+collector keeps only a `marker_match` flag per comment, never the text
+(the flag is computed when a comment is fetched, so a marker change
+applies to comments fetched after it).
 
-**Template comments.** A substantial human comment whose normalized text
-(quoted lines, @mentions and numbers removed, lower case, spaces
-collapsed) appears on at least `template_comment_min_prs` (3) PRs in a
-window is a template: shown as `nudged`, 0 points. Only a 16-character
-hash of the text is kept. Copies scored before the third one appeared
-keep their points (scores are locked). The collector keeps only a `marker_match` flag per
-comment, never the text (the flag is computed when a comment is fetched,
-so a marker change applies to comments fetched after it).
+**Template comments.** Every issue comment carries a 16-character hash
+of its normalized text (quoted lines and marker lines removed, @mentions
+and numbers removed, lower case, spaces collapsed); the text is never
+kept. A human non-author comment whose hash appears on at least
+`template_min_prs` (3) distinct PRs in a window is a template: it counts
+as `nudged`, 0 points, whatever its length or author. Comments that are
+already bot activity (bots, signed Robo-Rain comments) stay bot
+activity. Copies scored before the third one appeared keep their points
+(scores are locked).
 
 **Author response** = a commit whose git author is the PR author (not a
 "Merge branch ..." merge from the base branch), a force push by the PR

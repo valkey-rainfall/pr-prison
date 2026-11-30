@@ -170,3 +170,54 @@ class TestTemplateComments:
 
 
 P3 = Policy(bots=frozenset(BOTS), template_min_prs=3)
+
+
+class TestTemplateRuleRound3:
+    """Re-review: any length, any author; the marker line is not part of the hash."""
+
+    LONG = ("Sorry for the long wait on this one! Are you still interested in getting this merged? "
+            "If so, please rebase on the latest unstable branch and resolve the conflicts. " * 2)
+
+    def comment_on(self, n, body, who="helper", markers=()):
+        from pr_prison.fetch import measure_comment, text_hash
+        length, sug = measure_comment(body)
+        return (str(n), pr(number=n, last_commit_days=-1, events=[event("comment", 10 + n, actor=who, body_len=length, suggestion=sug,
+                                                   text_hash=text_hash(body, markers))]))
+
+    def test_marker_line_is_left_out_of_the_hash(self):
+        from pr_prison.fetch import text_hash
+        signed = self.LONG + "\n\U0001F916 Comment by Robo-Rain, for my human"
+        assert text_hash(signed, ("robo-rain",)) == text_hash(self.LONG, ("robo-rain",))
+        assert text_hash(signed) != text_hash(self.LONG)
+
+    def test_short_template_is_nudged_even_on_an_active_pr(self):
+        import dataclasses
+        from pr_prison.outcomes import template_hashes
+        records = [self.comment_on(n, "Gentle ping, any update?") for n in (1, 2, 3)]
+        templates = template_hashes(records, START, END, P3)
+        pol = dataclasses.replace(P3, template_hashes=templates)
+        p = records[0][1]
+        assert not inactive_at(p, m(11), pol)
+        assert [o["kind"] for o in outcome_events(p, START, END, pol)] == ["nudged"]
+
+    def test_unsigned_copies_from_the_bot_account_are_caught_by_the_template_rule(self):
+        import dataclasses
+        from pr_prison.outcomes import template_hashes
+        pol = dataclasses.replace(MARKED, template_min_prs=3)
+        records = [self.comment_on(n, self.LONG, who="rainsupreme", markers=pol.comment_markers) for n in (1, 2, 3)]
+        templates = template_hashes(records, START, END, pol)
+        assert len(templates) == 1
+        pol = dataclasses.replace(pol, template_hashes=templates)
+        assert all([o["kind"] for o in outcome_events(p, START, END, pol)] == ["nudged"] for _, p in records)
+
+    def test_marked_comments_stay_bot_activity_and_are_not_templates(self):
+        from pr_prison.outcomes import template_hashes
+        import dataclasses
+        pol = dataclasses.replace(MARKED, template_min_prs=3)
+        records = []
+        for n in (1, 2, 3):
+            key, p = self.comment_on(n, self.LONG + "\n[auto]", who="rainsupreme", markers=pol.comment_markers)
+            p["events"][0]["marker_match"] = True
+            records.append((key, p))
+        assert template_hashes(records, START, END, pol) == frozenset()
+        assert outcome_events(records[0][1], START, END, pol) == []

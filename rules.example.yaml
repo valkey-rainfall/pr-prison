@@ -29,10 +29,11 @@ bot_comment_accounts:
 bot_comment_markers:
   - robo-rain
 
-# A substantial human comment whose normalized text (no quoted lines,
-# @mentions or numbers; lower case) appears on at least this many PRs in
-# a window is a template: shown as "nudged", 0 points. 0 = off.
-template_comment_min_prs: 3
+# A human comment of any length whose normalized text (no quoted lines,
+# marker lines, @mentions or numbers; lower case) appears on at least
+# this many distinct PRs in a window is a template: it counts as
+# "nudged", 0 points. Only a hash of the text is kept. 0 = off.
+template_min_prs: 3
 
 # Author's court this long without an author response -> needs_nudge.
 # After a nudge (any non-author comment), this long again without an

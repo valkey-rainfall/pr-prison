@@ -33,7 +33,7 @@ class TestBuildRules:
 
     def test_values(self):
         r = build_rules({"points": {"per_pr_cap": 3, "round_ratio": 1}, "bot_comment_accounts": ["Me"],
-                         "bot_comment_markers": ["[Bot]"], "template_comment_min_prs": 0, "bounty": {"enabled": "off", "k": 10,
+                         "bot_comment_markers": ["[Bot]"], "template_min_prs": 0, "bounty": {"enabled": "off", "k": 10,
                                                                       "repos": {"o/x": {"core": ["src/*"]}}}})
         assert r.policy.pr_cap == 3.0 and r.policy.round_ratio == 1.0
         assert r.policy.comment_accounts == frozenset({"me"}) and r.policy.comment_markers == ("[bot]",)
@@ -49,8 +49,8 @@ class TestBuildRules:
         ({"substantial_comment_min_chars": 0}, "substantial_comment_min_chars"),
         ({"bot_comment_accounts": "rainsupreme"}, "list of logins"),
         ({"bot_comment_markers": [""]}, "bot_comment_markers"),
-        ({"template_comment_min_prs": 1}, "template_comment_min_prs"),
-        ({"template_comment_min_prs": -2}, "template_comment_min_prs"),
+        ({"template_min_prs": 1}, "template_min_prs"),
+        ({"template_min_prs": -2}, "template_min_prs"),
         ({"bounty": {"k": 0}}, "k > 0"),
         ({"bounty": {"repos": []}}, "bounty.repos"),
         ({"bounty": {"repos": {"o/x": {"core": "src"}}}}, "path patterns"),

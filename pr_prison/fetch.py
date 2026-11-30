@@ -166,11 +166,13 @@ _DIGITS = re.compile(r"\d+")
 _SPACE = re.compile(r"\s+")
 
 
-def text_hash(body):
-    """16 hex chars of sha256 over the normalized text: quoted lines,
-    @mentions and numbers removed, lower case, spaces collapsed. Two
-    copies of one template on different PRs get the same hash."""
-    own = "\n".join(line for line in (body or "").splitlines() if not line.lstrip().startswith(">"))
+def text_hash(body, markers=()):
+    """16 hex chars of sha256 over the normalized text: quoted lines and
+    lines with a bot_comment_markers string removed, @mentions and
+    numbers removed, lower case, spaces collapsed. Two copies of one
+    template on different PRs get the same hash; the text is not kept."""
+    own = "\n".join(line for line in (body or "").splitlines()
+                    if not line.lstrip().startswith(">") and not has_marker(line, markers))
     norm = _SPACE.sub(" ", _DIGITS.sub("", _MENTION.sub("", own.lower()))).strip()
     return hashlib.sha256(norm.encode()).hexdigest()[:16]
 
@@ -213,7 +215,7 @@ def parse_event(item, markers=()):
         if not (item.get("body") or "").strip():
             return None
         return {"type": "comment", "at": item["createdAt"], "body_len": length, "suggestion": suggestion,
-                "marker_match": has_marker(item.get("body"), markers), "text_hash": text_hash(item.get("body")),
+                "marker_match": has_marker(item.get("body"), markers), "text_hash": text_hash(item.get("body"), markers),
                 **base}
     if kind == "HeadRefForcePushedEvent":
         return {"type": "push", "at": item["createdAt"], **base}

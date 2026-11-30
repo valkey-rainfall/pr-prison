@@ -113,9 +113,11 @@ windows.<room|global|pre_meeting>:
                         (repos.secondary) earn points by the same rules
                         (owner decision); levels.points is the sum
   rereviews             primary-repo review rounds after the first
-  template_comments     distinct template texts in the window: a
-                        substantial human comment whose normalized text
-                        is on at least template_comment_min_prs (3) PRs.
+  template_comments     distinct template texts in the window: a human
+                        non-author issue comment (any length) whose
+                        normalized text hash (quoted and marker lines,
+                        @mentions and numbers removed, lower case) is on
+                        at least template_min_prs (3) distinct PRs.
                         Each copy is a "nudged" event, 0 points. A copy
                         scored before the third copy appeared keeps its
                         locked points

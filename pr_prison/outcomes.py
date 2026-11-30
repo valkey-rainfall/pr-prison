@@ -87,10 +87,10 @@ def human_comments(pr, policy):
 
 
 def template_hashes(records, start, end, policy):
-    """Text hashes of substantial human non-author issue comments in
-    [start, end) that appear on at least policy.template_min_prs distinct
-    PRs. records: iterable of (PR key, record). Empty when the rule is
-    off. shortcut: thread replies are not hashed; add their hash to the
+    """Text hashes of human non-author issue comments (any length; bot
+    comments excluded, see rules.is_bot_comment) in [start, end) that
+    appear on at least policy.template_min_prs distinct PRs. records:
+    iterable of (PR key, record). Empty when the rule is off. shortcut: thread replies are not hashed; add their hash to the
     thread lookup if template replies show up."""
     if not policy.template_min_prs:
         return frozenset()
@@ -98,8 +98,7 @@ def template_hashes(records, start, end, policy):
     for key, pr in records:
         author = pr.get("author", "")
         for e in pr.get("events") or []:
-            if (e.get("text_hash") and in_window(e["at"], start, end) and human_comment_event(e, author, policy)
-                    and is_substantial(e.get("body_len"), e.get("suggestion"), policy)):
+            if e.get("text_hash") and in_window(e["at"], start, end) and human_comment_event(e, author, policy):
                 prs[e["text_hash"]].add(key)
     return frozenset(h for h, keys in prs.items() if len(keys) >= policy.template_min_prs)
 

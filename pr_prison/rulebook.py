@@ -46,8 +46,8 @@ DEFAULT_BOT_COMMENT_ACCOUNTS = ["rainsupreme"]
 # are bot activity. The owner's automation signs "Comment by Robo-Rain,
 # for my human".
 DEFAULT_BOT_COMMENT_MARKERS = ["robo-rain"]
-# A substantial human comment whose normalized text appears on at least
-# this many PRs in a window is a template: shown as nudged, 0 points.
+# A human comment of any length whose normalized text appears on at
+# least this many PRs in a window is a template: nudged, 0 points.
 # 0 turns the rule off.
 DEFAULT_TEMPLATE_MIN_PRS = 3
 
@@ -78,7 +78,7 @@ DEFAULT_BOUNTY = {
     "repos": {"valkey-io/valkey": VALKEY_EFFORT},
 }
 
-RULE_KEYS = ("bots", "bot_comment_accounts", "bot_comment_markers", "template_comment_min_prs", "author_stale_days",
+RULE_KEYS = ("bots", "bot_comment_accounts", "bot_comment_markers", "template_min_prs", "author_stale_days",
              "substantial_comment_min_chars", "points", "size_weight", "size_weight_bands",
              "levels", "bounty")
 
@@ -216,9 +216,9 @@ def build_rules(raw):
     stale = int(raw.get("author_stale_days", 14))
     if stale < 1:
         raise ValueError("author_stale_days must be at least 1")
-    template = int(raw.get("template_comment_min_prs", DEFAULT_TEMPLATE_MIN_PRS))
+    template = int(raw.get("template_min_prs", DEFAULT_TEMPLATE_MIN_PRS))
     if template < 0 or template == 1:
-        raise ValueError("template_comment_min_prs must be 0 (off) or at least 2")
+        raise ValueError("template_min_prs must be 0 (off) or at least 2")
     pts = _points(raw.get("points"))
     policy = Policy(
         bots=_logins(raw.get("bots") or DEFAULT_BOTS, "bots"),
