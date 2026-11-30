@@ -347,6 +347,11 @@ function weekLabel(g) {
   if (a === null || b === null) return "";
   return f.format(new Date(a + 14 * 3600000)).replace(",", "") + " to " + f.format(new Date(b - 12 * 3600000 - 1)).replace(",", "");
 }
+// When counting starts: a time of day for the room, the first day of the
+// worldwide week for the world view ("at 11:00" / "Mon Dec 7").
+function startLabel(vm) {
+  return vm.key === "room" ? "at " + hm(t(vm.w.start)) : weekLabel(vm.w).split(" to ")[0];
+}
 function roomLabel(room) {
   var rs = t(room.start);
   return fmtWk.format(new Date(rs)) + " " + hm(rs) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
@@ -464,12 +469,29 @@ function renderMain(vm, ph) {
   var atStart = null;
   if (series.length && t(series[0].t) - t(w.start) < 30 * 60000) atStart = num(series[0].reviewer);
   $("bigsub").textContent = ph === "before"
-    ? "of " + total + " " + vm.totalWord + " now - counting starts " + (vm.key === "room" ? "at " + hm(t(w.start)) : day(t(w.start)))
+    ? "of " + total + " " + vm.totalWord + " now - counting starts " + startLabel(vm)
     : "of " + total + " " + vm.totalWord + ", " + show(atStart) + " waiting " + vm.startWord;
 
   renderCourtLegend(vm);
   drawCourtsChart(vm, ph);
   drawLevelChart(vm, ph);
+}
+
+// Chart text on a small panel-colored box, so no grid or data line runs
+// through the letters. The box is sized from the rendered text.
+function padText(s, attrs, text) {
+  var g = svg("g", {});
+  s.appendChild(g);
+  var tx = svg("text", attrs, text);
+  g.appendChild(tx);
+  var b = null;
+  try { b = tx.getBBox(); } catch (e) { b = null; }
+  if (b && b.width > 0) {
+    var p = (parseFloat(attrs["font-size"]) || 12) * 0.25;
+    g.insertBefore(svg("rect", {x: b.x - p, y: b.y - p * 0.4, width: b.width + 2 * p, height: b.height + p * 0.8,
+      rx: p * 0.6, fill: cssVar("--panel")}), tx);
+  }
+  return g;
 }
 
 // Shared frame for the two charts in the main panel: same x scale (the whole
@@ -496,9 +518,11 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
       fill: cssVar("--band"), stroke: cssVar("--c-rev"), "stroke-width": 2}));
     band = bx1;
   }
-  [0, maxV / 2, maxV].forEach(function (v) {
+  c.before = ph === "before";
+  // Before the window there is no data, so no value axis either: only the time axis.
+  (c.before ? [0] : [0, maxV / 2, maxV]).forEach(function (v) {
     s.appendChild(svg("line", {x1: c.padL, x2: W - c.padR, y1: c.Y(v), y2: c.Y(v), stroke: line, "stroke-width": v === 0 ? 3 : 2}));
-    s.appendChild(svg("text", {x: c.padL - fs * 0.4, y: c.Y(v) + fs * 0.35, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85}, Math.round(v)));
+    if (!c.before) s.appendChild(svg("text", {x: c.padL - fs * 0.4, y: c.Y(v) + fs * 0.35, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85}, Math.round(v)));
   });
   // x axis across the whole window: hours for the room, days for the week
   var step = end - start <= 12 * 3600000 ? 3600000 : 86400000;
@@ -509,21 +533,20 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
   }
   s.appendChild(svg("text", {x: c.padL, y: fs * 0.95, fill: c.muted, "font-size": fs * 0.85}, title));
   if (band !== null && bandLabel) {   // labeled once, on the top chart; the band lines up below
-    s.appendChild(svg("text", {x: band + fs * 0.4, y: fs * 0.95, fill: c.text, "font-size": fs * 0.85, "font-weight": 700,
-      stroke: c.panel, "stroke-width": 5, "paint-order": "stroke"}, "PR Prison room, " + roomLabel(vm.band)));
+    padText(s, {x: band + fs * 0.4, y: fs * 0.95, fill: c.text, "font-size": fs * 0.85, "font-weight": 700},
+      "PR Prison room, " + roomLabel(vm.band));
   }
-  c.before = ph === "before";
   if (c.before) {
-    s.appendChild(svg("text", {x: (c.padL + W - c.padR) / 2, y: (c.padT + H - c.padB) / 2, "text-anchor": "middle", fill: c.text,
-      "font-size": fs * 1.2, "font-weight": 700, stroke: c.panel, "stroke-width": 6, "paint-order": "stroke"},
-      "Starts " + (vm.key === "room" ? "at " + hm(start) : day(start))));
+    // the room starts at a time of day; the world window at the first day of the worldwide week
+    var note = "Starts " + startLabel(vm);
+    padText(s, {x: (c.padL + W - c.padR) / 2, y: (c.padT + H - c.padB) / 2 + fs * 0.4, "text-anchor": "middle",
+      fill: c.text, "font-size": fs * 1.1, "font-weight": 700}, note);
   }
   c.nowLine = function (label) {
     if (ph !== "during") return;
     var xn = c.X(now());
     s.appendChild(svg("line", {x1: xn, x2: xn, y1: c.padT, y2: H - c.padB, stroke: c.muted, "stroke-width": 3, "stroke-dasharray": "8 6"}));
-    if (label) s.appendChild(svg("text", {x: xn - fs * 0.3, y: H - c.padB - fs * 0.3, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85,
-      stroke: c.panel, "stroke-width": 4, "paint-order": "stroke"}, "now"));
+    if (label) padText(s, {x: xn - fs * 0.4, y: H - c.padB - fs * 0.45, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85}, "now");
   };
   return c;
 }
@@ -712,16 +735,16 @@ function drawLevelChart(vm, ph) {
   c.nowLine(true);
   if (needed.length) {
     var lastN = needed[needed.length - 1][1], at = c.labelAt(lastX, fs * 5);
-    s.appendChild(svg("text", {x: at.x, y: Math.max(c.padT + fs * 0.4, Y(lastN) - fs * 0.35), "text-anchor": at.anchor, fill: text,
-      "font-size": fs * 0.85, "font-weight": 700, stroke: c.panel, "stroke-width": 4, "paint-order": "stroke"}, Math.round(lastN * 10) / 10 + " to go"));
+    padText(s, {x: at.x, y: Math.max(c.padT + fs * 0.4, Y(lastN) - fs * 0.45), "text-anchor": at.anchor, fill: text,
+      "font-size": fs * 0.85, "font-weight": 700}, Math.round(lastN * 10) / 10 + " to go");
   }
   var lastLabel = -1e9;
   ups.forEach(function (u) {
     var x = X(u[0]), y = Y(0);
     s.appendChild(svg("circle", {cx: x, cy: y, r: fs * 0.33, fill: cssVar("--lvl"), stroke: text, "stroke-width": 2}));
     if (x - lastLabel > fs * 4.5) {
-      s.appendChild(svg("text", {x: x, y: y - fs * 0.55, "text-anchor": "middle", fill: text, "font-size": fs * 0.85, "font-weight": 700,
-        stroke: cssVar("--panel"), "stroke-width": 5, "paint-order": "stroke"}, "Level " + show(u[1])));
+      padText(s, {x: x, y: y - fs * 0.65, "text-anchor": "middle", fill: text, "font-size": fs * 0.85, "font-weight": 700},
+        "Level " + show(u[1]));
       lastLabel = x;
     }
   });
@@ -824,7 +847,7 @@ function renderCards(s, vm) {
   fillList($("feed"), feed, function (e) {
     var kind = (KIND[e.kind] || e.kind) + (e.approved_on_older_head ? " (approval on an older commit)" : "");
     return prRow(e.number, e.title, [kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true);
-  }, vph === "before" ? "Outcomes appear here from " + (vm.key === "room" ? hm(ws) : day(ws)) + "." : "No outcomes yet.", 8);
+  }, vph === "before" ? "Outcomes appear here from " + (vm.key === "room" ? hm(ws) : startLabel(vm)) + "." : "No outcomes yet.", 8);
 
   renderCI(s.ci || {});
 }
