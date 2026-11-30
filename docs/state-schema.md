@@ -72,7 +72,7 @@ file"). Edge cases:
 Bounty multiplier: `1 + effort x (1 + neglect)`, taken at the time of
 each round-opening event and locked into it; 1.0 for needs_nudge PRs,
 PRs not in the reviewer's court, decisions, and when `bounty.enabled`
-is off. With `bounty_requires_substance` (default true) only a
+is off. With `bounty_requires_substance` (default false; when true) only a
 substantive event gets a bounty: a review with an inline comment or a
 body of at least substantial_comment_min_chars, a substantial comment,
 or a merge or close made to count by one; others use 1.0. effort = clamp((log10(effective_lines) - 1) / 2, 0, 1) +
