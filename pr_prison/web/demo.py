@@ -87,7 +87,7 @@ TITLES = [
 
 def _series(rng, until):
     """Reviewer-court burn-down for the assigned PRs, sampled on change."""
-    c = {"reviewer": 92, "author": 10, "tsc": 14, "merge_ready": 0, "draft": 2}
+    c = {"reviewer": 92, "author": 9, "tsc": 14, "merge_ready": 0, "possibly_abandoned": 1, "draft": 2}
     out = [dict(t=iso(ROOM_START), to_author=0, to_reviewer=0, **c)]
     t = ROOM_START
     while True:
@@ -105,6 +105,10 @@ def _series(rng, until):
         c["reviewer"] += to_reviewer - to_author - approve
         c["author"] += to_author - to_reviewer
         c["merge_ready"] += approve - merged
+        if elapsed > 1.5 and c["possibly_abandoned"] == 1 and c["author"] > 0:
+            # an author nudged 14 days ago still has not answered
+            c["author"] -= 1
+            c["possibly_abandoned"] += 1
         out.append(dict(t=iso(t), to_author=to_author, to_reviewer=to_reviewer, **c))
     return out
 
@@ -177,17 +181,19 @@ def _points_series(levels, spec, start, now, rng):
     return out
 
 
-COURT_KEYS = ("reviewer", "author", "tsc", "merge_ready", "draft")
+COURT_KEYS = ("reviewer", "author", "tsc", "merge_ready", "possibly_abandoned", "draft")
 PRIMARY = "valkey-io/valkey"
 
 
-def build_demo_state(phase="during", victories=False):
-    """Schema 3 demo state. Long series are generated here with fixed seeds,
-    so the same phase always gives the same state."""
+def build_demo_state(phase="during", victories=False, rules_error=False):
+    """Schema 4 demo state. Long series are generated here with fixed seeds,
+    so the same phase always gives the same state. rules_error: the rules
+    file is invalid (the page shows a warning)."""
     now = NOW[phase]
     rng = random.Random(7)
     series = _series(rng, now) if phase != "before" else []
-    room_now = dict(series[-1]) if series else {"reviewer": 94, "author": 9, "tsc": 13, "merge_ready": 0, "draft": 2}
+    room_now = (dict(series[-1]) if series else
+                {"reviewer": 94, "author": 8, "tsc": 13, "merge_ready": 0, "possibly_abandoned": 1, "draft": 2})
     for k in ("t", "to_author", "to_reviewer"):
         room_now.pop(k, None)
     started = phase != "before"
@@ -226,8 +232,8 @@ def build_demo_state(phase="during", victories=False):
     while gt <= now:
         # author's court grows from 34 at the start (493 open) to 70 now
         author = 34 + round(36 * len(gseries) / max(1, steps - 1))
-        gseries.append({"t": iso(gt), "reviewer": gv, "author": author, "tsc": 101, "merge_ready": 3, "draft": 33,
-                        "to_author": 0, "to_reviewer": 0})
+        gseries.append({"t": iso(gt), "reviewer": gv, "author": author, "tsc": 101, "merge_ready": 3,
+                        "possibly_abandoned": 17, "draft": 33, "to_author": 0, "to_reviewer": 0})
         gt += timedelta(seconds=900)
         gv = max(250, gv + grng.choice([-1, 0, 0, 0, 1]))
     gpoints = {"before": 95.125, "during": 131.625, "after": 162.75}[phase]
@@ -237,7 +243,9 @@ def build_demo_state(phase="during", victories=False):
                  "open_at_start": sum(gseries[0][k] for k in COURT_KEYS)})
     glob["by_kind"] = {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3}
     glob["courts"] = {"scope": "all open PRs in the primary repo",
-                      "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
+                      # 17 PRs nudged with no author answer: the review found the world total 17 short
+                      "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3,
+                              "possibly_abandoned": 17, "draft": 33},
                       "series": gseries}
     # global levels 1-3 at 30 / 75 / 142.5 points
     glob["levels"] = _levels(gpoints, GLOBAL_LEVELS,
@@ -248,9 +256,13 @@ def build_demo_state(phase="during", victories=False):
                  {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
                  0, 1, 0, 113)
 
-    def event(repo, number, title, kind, at, windows, assigned, points, rnd, weight=1.0):
-        """A feed event with what it earned in each of its windows (schema 3)."""
-        score = {w: {"points": points, "round": rnd, "weight": weight} for w in windows}
+    def event(repo, number, title, kind, at, windows, assigned, points, rnd, weight=1.0, bounty=1.0, extra=None):
+        """A feed event with what it earned in each of its windows (schema 4):
+        points = base x bounty; effort and neglect are the bounty's parts."""
+        effort, neglect = (0.4, (bounty - 1) / 0.4 - 1) if bounty > 1 else (0.0, 0.0)
+        score = {w: {"points": round(points, 4), "round": rnd, "weight": weight, "base": round(points / bounty, 4),
+                     "bounty": bounty, "effort": effort, "neglect": round(neglect, 4),
+                     "version": 1 if kind != "nudged" else None} for w in windows}
         main = "room" if "room" in windows else windows[0]
         return {"repo": repo, "number": number, "title": title, "kind": kind, "at": iso(at), "windows": windows,
                 "assigned": assigned, "score": score, "points": points,
@@ -262,14 +274,15 @@ def build_demo_state(phase="during", victories=False):
         # (kind, points, round, weight): first review round 1.0, later rounds halve,
         # a decision 1.0 on its own, a nudge 0, a second event in an open round 0,
         # one large PR with size weight 1.5
-        plan = [("review_given", 1.0, 1, 1.0), ("merged_after_review", 1.0, 1, 1.0),
-                ("comment_given", 0.5, 2, 1.0), ("decision_recorded", 1.0, None, 1.0),
-                ("closed_with_reason", 0.25, 3, 1.0), ("nudged", 0.0, None, 1.0),
-                ("review_given", 0.0, None, 1.0), ("merged_after_review", 1.5, 1, 1.5)]
+        # and one review of a long-waiting hard PR with bounty x2.4 (points = base x bounty)
+        plan = [("review_given", 2.4, 1, 1.0, 2.4), ("merged_after_review", 1.0, 1, 1.0, 1.0),
+                ("comment_given", 0.5, 2, 1.0, 1.0), ("decision_recorded", 1.0, None, 1.0, 1.0),
+                ("closed_with_reason", 0.25, 3, 1.0, 1.0), ("nudged", 0.0, None, 1.0, 1.0),
+                ("review_given", 0.0, None, 1.0, 1.0), ("merged_after_review", 1.5, 1, 1.5, 1.0)]
         for i in range(12):
-            kind, pts, rnd, wt = plan[i % 8]
+            kind, pts, rnd, wt, bty = plan[i % 8]
             e = event(PRIMARY, 5650 - i * 37, TITLES[i], kind, ref - timedelta(minutes=2 + i * 9),
-                      ["room", "global"], i % 3 != 2, pts, rnd, wt)
+                      ["room", "global"], i % 3 != 2, pts, rnd, wt, bty)
             if i == 7:
                 e["approved_on_older_head"] = True
             feed.append(e)
@@ -305,6 +318,21 @@ def build_demo_state(phase="during", victories=False):
                "needs_more_approvals", "first_review", "review"]
     pool = [{"number": 4810 + i * 61, "title": TITLES[(i + 14) % len(TITLES)], "age_days": 40 + i * 23,
              "turn": "reviewer", "reason": reasons[i], "labels": []} for i in range(8)]
+    # live bounties (reviewer's court, not needs_nudge), highest first; three are pool PRs
+    bounties = [
+        {"number": 4932, "repo": PRIMARY, "title": TITLES[16], "multiplier": 2.4},
+        {"number": 4810, "repo": PRIMARY, "title": TITLES[14], "multiplier": 1.8},
+        {"number": 377, "repo": "valkey-io/valkey-doc", "title": "Explain cluster bus ports", "multiplier": 1.7},
+        {"number": 5115, "repo": PRIMARY, "title": TITLES[19], "multiplier": 1.6},
+    ]
+    # rule version 2 (a bounty change) took effect 4 minutes before now
+    changed = now - timedelta(minutes=4)
+    rules = {"current_version": 2,
+             "file_error": "rules.yaml: unknown key bounty.k2" if rules_error else None,
+             "versions": [{"version": 1, "effective_at": iso(GLOBAL_START), "changed": []},
+                          {"version": 2, "effective_at": iso(changed), "changed": ["bounty"]}]}
+    for name, win, n in (("room", room, 1), ("global", glob, 3), ("pre_meeting", pre, 0)):
+        win["template_comments"] = n if (name != "room" or started) else 0
 
     runs = _ci_runs(now)
     fail = [r for r in runs if r["conclusion"] == "failure"]
@@ -315,8 +343,11 @@ def build_demo_state(phase="during", victories=False):
     gnow = glob["courts"]["now"]
     g_open = sum(gnow.values())   # backlog and turns agree with the world-view courts
     state = {
-        "schema_version": 3,
+        "schema_version": 4,
         "demo": True,
+        "rules": rules,
+        "rules_changed_at": iso(changed),
+        "bounties": bounties,
         "generated_at": iso(now),
         "data_as_of": iso(now),
         "last_full_snapshot": iso(now - timedelta(minutes=6)),
@@ -338,12 +369,14 @@ def build_demo_state(phase="during", victories=False):
         "turns": {
             "all_open": {"total": g_open, "by_turn": {"author": gnow["author"], "reviewer": gnow["reviewer"],
                                                       "tsc": gnow["tsc"], "merge_ready": gnow["merge_ready"],
+                                                      "abandoned_candidate": gnow["possibly_abandoned"],
                                                       "none": gnow["draft"]},
                          "by_reason": {"needs_nudge": 100, "first_review": 110, "rereview_after_author_response": 65},
                          "needs_nudge": 100, "back_to_reviewer_in_room": 9, "back_to_reviewer_in_global": 40},
             "assigned_open": {"total": sum(room_now.values()),
                               "by_turn": {"author": room_now["author"], "reviewer": room_now["reviewer"],
                                           "tsc": room_now["tsc"], "merge_ready": room_now["merge_ready"],
+                                          "abandoned_candidate": room_now["possibly_abandoned"],
                                           "none": room_now["draft"]},
                               "by_reason": {}, "needs_nudge": 6, "back_to_reviewer_in_room": 9,
                               "back_to_reviewer_in_global": 12},
@@ -384,10 +417,11 @@ def main(argv=None):
     ap.add_argument("--phase", choices=sorted(NOW), default="during")
     ap.add_argument("--port", type=int, default=8321, help="loopback port")
     ap.add_argument("--victories", action="store_true", help="add the three demo victories")
+    ap.add_argument("--rules-error", action="store_true", help="the rules file is invalid (rules.file_error)")
 
     ap.add_argument("--write", metavar="PATH", help="write the demo state.json and exit")
     args = ap.parse_args(argv)
-    state = build_demo_state(args.phase, args.victories)
+    state = build_demo_state(args.phase, args.victories, args.rules_error)
     if args.write:
         Path(args.write).write_text(json.dumps(state, indent=1) + "\n")
         return 0

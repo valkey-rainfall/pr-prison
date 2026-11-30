@@ -81,7 +81,8 @@ TEXT_PAIRS = [
     ("bg", "lvl"), ("text", "win-bg"), ("muted", "win-bg"), ("text", "panel2"),
 ]
 GRAPHIC_PAIRS = [
-    ("c-rev", "panel"), ("c-merge", "panel"), ("c-auth", "panel"), ("c-tsc", "panel"), ("c-draft", "panel"),
+    ("c-rev", "panel"), ("c-merge", "panel"), ("c-auth", "panel"), ("c-tsc", "panel"), ("c-aban", "panel"),
+    ("c-draft", "panel"),
     ("lvl", "panel"), ("lvl", "lvl-area"), ("line", "panel"),
     ("win-line", "win-bg"), ("run", "panel"), ("c-rev", "band"),
 ]
@@ -105,8 +106,8 @@ def test_contrast_wcag_aa():
 def test_court_layers_order_and_colors():
     # Stack (and legend) order bottom to top, with the two focus layers first.
     rows = re.findall(r'\["(\w+)", "[^"]+", "--([\w-]+)", (true|false)\]', PAGE)
-    assert [r[0] for r in rows] == ["merge_ready", "reviewer", "author", "tsc", "draft"]
-    assert [r[2] for r in rows] == ["true", "true", "false", "false", "false"]
+    assert [r[0] for r in rows] == ["merge_ready", "reviewer", "author", "tsc", "possibly_abandoned", "draft"]
+    assert [r[2] for r in rows] == ["true", "true", "false", "false", "false", "false"]
     soft = float(re.search(r"var SOFT = ([0-9.]+);", PAGE).group(1))
     assert 0 < soft < 1
     for theme, v in theme_vars().items():
@@ -134,14 +135,14 @@ def test_page_has_words_for_every_feed_kind():
 @pytest.mark.parametrize("phase", sorted(NOW))
 def test_demo_state_shape(phase):
     s = build_demo_state(phase, victories=True)
-    assert s["schema_version"] == 3 and s["demo"] is True and s["data_as_of"]
+    assert s["schema_version"] == 4 and s["demo"] is True and s["data_as_of"]
     for w in ("room", "global"):
         lv = s["windows"][w]["levels"]
         assert {"level", "points", "prev_threshold", "next_threshold", "points_in_level", "level_size",
                 "reached", "series"} <= set(lv)
         assert "thresholds" not in lv and "previous_threshold" not in lv
         assert all(set(r) == {"level", "at", "threshold"} for r in lv["reached"])
-        assert set(s["windows"][w]["courts"]["now"]) == {"reviewer", "author", "tsc", "merge_ready", "draft"}
+        assert set(s["windows"][w]["courts"]["now"]) == {"reviewer", "author", "tsc", "merge_ready", "draft", "possibly_abandoned"}
     assert [v["id"] for v in s["victories"]] == ["room_clear", "inbox_zero", "year_old_cleared"]
     assert [v["window"] for v in s["victories"]] == ["room", "global", "global"]
     assert all(v["reached_at"] is None for v in build_demo_state(phase)["victories"])
@@ -173,7 +174,7 @@ def test_demo_levels_series(phase):
 def test_feed_points_text(tmp_path):
     # The outcomes feed shows what each event earned in the shown window. Run the page's own functions.
     js = _script()
-    one_line = [re.search(r"^function %s\(.*$" % name, js, re.M).group(0) for name in ("num", "trimNum")]
+    one_line = [re.search(r"^function %s\(.*$" % name, js, re.M).group(0) for name in ("num", "trimNum", "bountyTag")]
     fns = "\n".join(one_line + [re.search(r"^function eventPoints\(.*?\n\}", js, re.S | re.M).group(0)])
     sc = lambda p, r, w=1.0: {"points": p, "round": r, "weight": w}
     cases = [
@@ -188,6 +189,14 @@ def test_feed_points_text(tmp_path):
         # falls back to breakdown when the shown window has no score, and to nothing without data
         ({"kind": "review_given", "score": {}, "breakdown": dict(sc(1.0, 1), window="global")}, "room", "+1.0 (round 1)"),
         ({"kind": "review_given"}, "room", ""),
+        # schema 4: the bounty locked into the round, shown when it is not 1.0
+        ({"kind": "review_given", "score": {"room": dict(sc(2.4, 1), base=1.0, bounty=2.4)}}, "room",
+         "+2.4 (round 1, bounty x2.4)"),
+        ({"kind": "review_given", "score": {"room": dict(sc(3.6, 1, 1.5), base=1.5, bounty=2.4)}}, "room",
+         "+3.6 (round 1, size x1.5, bounty x2.4)"),
+        ({"kind": "review_given", "score": {"room": dict(sc(1.0, 1), base=1.0, bounty=1.0)}}, "room", "+1.0 (round 1)"),
+        ({"kind": "decision_recorded", "score": {"room": dict(sc(1.0, None), base=1.0, bounty=1.0)}}, "room",
+         "+1.0 (decision)"),
     ]
     script = tmp_path / "pts.js"
     script.write_text(fns + "\nvar cases = " + json.dumps([[c[0], c[1]] for c in cases]) + ";\n"
@@ -197,11 +206,11 @@ def test_feed_points_text(tmp_path):
     assert 'nudged: "nudged, not counted"' in PAGE
 
 
-def test_page_reads_only_schema_3():
-    # The collector on main writes schema 3 with levels.series and reached[].threshold;
-    # the page keeps no schema 2 or pre-2ea6dfd fallback.
+def test_page_reads_only_schema_3_or_4():
+    # The collector writes schema 4 (schema 3 plus optional keys, so a schema 3
+    # state still renders); the page keeps no schema 2 or pre-2ea6dfd fallback.
     js = _script()
-    assert "s.schema_version !== 3" in js and "unexpected state.json" in js
+    assert "s.schema_version !== 3 && s.schema_version !== 4" in js and "unexpected state.json" in js
     for gone in ("previous_threshold", "geometricThresholds", "recordPoints", "prp-pts-",
                  "feedback_given", "thread_reply", "page samples only"):
         assert gone not in PAGE, gone
@@ -332,6 +341,76 @@ def test_page_renders_a_state_built_by_the_collector(tmp_path):
     days = [x for x in world["xLabels"] if re.match(r"^\d+ [A-Z][a-z]{2}$", x)]
     g = state["windows"]["global"]
     assert days and days == pt_midnight_days(g["start"], g["end"])
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_possibly_abandoned_court_counts_in_the_totals(tmp_path):
+    # Schema 4 court possibly_abandoned: its own layer and legend entry, and part
+    # of the total, so the world total matches the open PR count.
+    s = _fixture()
+    world = render(tmp_path, s, "now=2026-12-11T21:05:00Z&view=world")
+    assert world["pageError"] is None
+    g_now = s["windows"]["global"]["courts"]["now"]
+    assert g_now["possibly_abandoned"] == 17
+    assert sum(g_now.values()) == s["backlog"]["open"] == s["turns"]["all_open"]["total"]
+    assert world["bigsub"].startswith("of %d open PRs" % s["backlog"]["open"])
+    assert "possibly abandoned17" in world["legend"]
+    room = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
+    assert "possibly abandoned1" in room["legend"]
+    # the same on a state the collector itself built
+    state, now = collector_state(tmp_path)
+    w = render(tmp_path, state, "now=" + now + "&view=world")
+    total = sum(state["windows"]["global"]["courts"]["now"].values())
+    assert "possibly abandoned" in w["legend"] and w["bigsub"].startswith("of %d open PRs" % total)
+    assert total == state["backlog"]["open"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_pool_shows_bounty_tags_sorted(tmp_path):
+    s = _fixture()
+    room = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
+    assert room["pageError"] is None
+    # pool PRs with a bounty first, highest multiplier first; the rest keep their order
+    assert room["bountyTags"] == ["x2.4", "x1.8", None]
+    assert [r.split()[0] for r in room["pool"]] == ["#4932x2.4Cluster", "#4810x1.8Add", "#4871Expose"]
+    assert room["bountyNote"] == "Bounty: hard PRs that have waited long"
+    text = " ".join(room["pool"])
+    assert "x1.7" not in text          # a secondary-repo bounty is not a pool PR
+    for b in s["bounties"]:            # bounties carry no names, and the page shows none
+        assert set(b) == {"number", "repo", "title", "multiplier"}
+    s["bounties"] = []
+    plain = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
+    assert plain["bountyTags"] == [None, None, None] and plain["bountyNote"] is None
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_rules_note_in_the_header(tmp_path):
+    s = _fixture()   # rule version 2 took effect at 21:01 UTC = 13:01 PT
+    soon = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
+    assert soon["rulesNote"] == "Rules updated 13:01" and not soon["rulesWarn"]
+    late = render(tmp_path, s, "now=2026-12-11T21:12:00Z")   # 11 minutes later: gone
+    assert late["rulesNote"] is None
+    s["rules"]["file_error"] = "rules.yaml line 3: unknown key bounty.k2"
+    err = render(tmp_path, s, "now=2026-12-11T21:12:00Z")
+    assert err["rulesNote"] == "Rules file error, using previous rules" and err["rulesWarn"]
+    assert "bounty.k2" not in json.dumps(err)   # no error text on the public screen
+    s["rules"]["file_error"] = None
+    s["rules_changed_at"] = None
+    none = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
+    assert none["rulesNote"] is None
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_feed_shows_bounty_and_template_nudges(tmp_path):
+    s = _fixture()
+    room = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
+    assert room["feed"][0].startswith("#5650review given+2.4 (round 1, bounty x2.4)")
+    assert any("nudged, not counted" in r for r in room["feed"])
+    # a template nudge says so when the event marks it
+    nudge = next(e for e in s["feed"] if e["kind"] == "nudged")
+    nudge["template"] = True
+    marked = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
+    assert any("nudged (template), not counted" in r for r in marked["feed"])
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")

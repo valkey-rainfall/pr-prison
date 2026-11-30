@@ -123,6 +123,14 @@ setImmediate(function () { setImmediate(function () {
     feed: getById("feed").children.map(function (li) { return li.textContent; }),
     cistrip: getById("cistrip").children.map(function (d) { return d.textContent; }),
     repos: text("repos"), other: text("other"),
+    pool: getById("pool").children.map(function (li) { return li.textContent; }),
+    bountyTags: getById("pool").children.map(function (li) {
+      var tag = li.children.filter(function (c) { return c.classList.contains("bounty"); })[0];
+      return tag ? tag.textContent : null;
+    }),
+    bountyNote: hidden("bountynote") ? null : text("bountynote"),
+    rulesNote: hidden("rulesnote") ? null : text("rulesnote"),
+    rulesWarn: getById("rulesnote").classList.contains("warn"),
     courtsSvg: getById("courts").children.length, burnSvg: getById("burn").children.length,
     xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
   }));
