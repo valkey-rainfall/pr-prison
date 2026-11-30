@@ -1,27 +1,19 @@
 from datetime import timedelta
 
-from helpers import BOTS, T0, at, event, pr, review, window
+from helpers import BOTS, P, T0, at, event, pr, review, window
 
-from pr_prison.rules import (
-    classify_turn,
-    counted_outcome,
-    is_bot,
-    labels_at,
-    outcomes_in_window,
-    review_rounds,
-    ts,
-    window_status,
-)
+from pr_prison.outcomes import counted_outcome, outcomes_in_window, review_rounds
+from pr_prison.rules import classify_turn, is_bot, labels_at, ts, window_status
 
 S, E = window()
 
 
 def kinds(p, start=S, end=E):
-    return [o["kind"] for o in outcomes_in_window(p, start, end, BOTS)]
+    return [o["kind"] for o in outcomes_in_window(p, start, end, P)]
 
 
 def first_kind(p):
-    o = counted_outcome(outcomes_in_window(p, S, E, BOTS))
+    o = counted_outcome(outcomes_in_window(p, S, E, P))
     return o and o["kind"]
 
 
@@ -94,10 +86,38 @@ class TestClosed:
         p = pr(state="CLOSED", closed_min=20, events=[event("closed", 20, actor="rev", reason="DUPLICATE")])
         assert kinds(p) == ["closed_with_reason"]
 
-    def test_comment_before_window_does_not_count(self):
-        p = pr(state="CLOSED", closed_min=20, events=[event("comment", -5, actor="rev"),
+    def test_comment_more_than_a_day_before_close_does_not_count(self):
+        p = pr(state="CLOSED", closed_min=20, events=[event("comment", 20 - 24 * 60 - 1, actor="rev"),
                                                        event("closed", 20, actor="rev")])
         assert kinds(p) == []
+
+    def test_comment_just_before_window_counts_when_within_a_day(self):
+        p = pr(state="CLOSED", closed_min=20, events=[event("comment", -5, actor="rev"),
+                                                       event("closed", 20, actor="rev")])
+        assert kinds(p) == ["closed_with_reason"]
+
+    def test_bot_closer_does_not_count(self):
+        p = pr(state="CLOSED", closed_min=20, events=[event("comment", 19, actor="rev"),
+                                                       event("closed", 20, actor="github-actions")])
+        assert kinds(p) == []
+
+    def test_author_comment_counts_only_when_author_closes(self):
+        by_other = pr(state="CLOSED", closed_min=20, events=[event("comment", 19, actor="auth"),
+                                                              event("closed", 20, actor="rev")])
+        assert kinds(by_other) == []
+        by_author = pr(state="CLOSED", closed_min=20, events=[event("comment", 19, actor="auth"),
+                                                               event("closed", 20, actor="auth")])
+        assert kinds(by_author) == ["closed_with_reason"]
+
+    def test_close_event_a_second_after_closed_at(self):
+        p = pr(state="CLOSED", closed_min=20, events=[event("comment", 19.9, actor="auth"),
+                                                       event("closed", 20.02, actor="auth")])
+        assert kinds(p) == ["closed_with_reason"]
+
+    def test_review_body_by_non_author_explains_close(self):
+        p = pr(state="CLOSED", closed_min=20, reviews=[review("rev", "COMMENTED", 10)],
+               events=[event("closed", 20, actor="auth")])
+        assert "closed_with_reason" in kinds(p)
 
 
 class TestDecisionLabels:
@@ -138,7 +158,7 @@ class TestFirstOutcomeWins:
     def test_one_count_per_pr_and_list_kept(self):
         p = pr(state="MERGED", merged_min=50,
                reviews=[review("rev", "COMMENTED", 10), review("rev2", "COMMENTED", 20)])
-        outs = outcomes_in_window(p, S, E, BOTS)
+        outs = outcomes_in_window(p, S, E, P)
         assert [o["kind"] for o in outs] == ["feedback_given", "merged_after_review"]
         assert counted_outcome(outs)["kind"] == "feedback_given"
 
@@ -157,7 +177,7 @@ NOW = T0 + timedelta(minutes=120)
 
 
 def turn(p, now=NOW, at_time=None):
-    return classify_turn(p, now, BOTS, 14, at=at_time)
+    return classify_turn(p, now, P, at=at_time)
 
 
 class TestTurns:
@@ -230,10 +250,10 @@ class TestNudges:
 
     def test_plain_comment_on_needs_nudge_pr_is_nudged_not_counted(self):
         p = self.stale_pr(events=[event("comment", 30, actor="rev")])
-        outs = outcomes_in_window(p, S, E, BOTS)
+        outs = outcomes_in_window(p, S, E, P)
         assert [o["kind"] for o in outs] == ["nudged"]
         assert counted_outcome(outs) is None
-        assert review_rounds(p, S, E, BOTS) == []
+        assert review_rounds(p, S, E, P) == []
 
     def test_empty_review_on_needs_nudge_pr_is_nudged(self):
         p = self.stale_pr(reviews=[review("rev", "COMMENTED", 30, substantive=False)])
@@ -241,7 +261,7 @@ class TestNudges:
 
     def test_real_review_on_needs_nudge_pr_is_feedback(self):
         p = self.stale_pr(reviews=[review("rev", "COMMENTED", 30, substantive=True)])
-        outs = outcomes_in_window(p, S, E, BOTS)
+        outs = outcomes_in_window(p, S, E, P)
         assert counted_outcome(outs)["kind"] == "feedback_given"
         assert "nudged" not in [o["kind"] for o in outs]
 
@@ -253,14 +273,14 @@ class TestNudges:
     def test_closing_stale_pr_with_reason_counts(self):
         p = self.stale_pr(state="CLOSED", closed_min=31,
                           events=[event("comment", 30, actor="rev"), event("closed", 31, actor="rev")])
-        assert counted_outcome(outcomes_in_window(p, S, E, BOTS))["kind"] == "closed_with_reason"
+        assert counted_outcome(outcomes_in_window(p, S, E, P))["kind"] == "closed_with_reason"
 
 
 class TestRounds:
     def test_overlapping_reviews_before_author_response_are_one_round(self):
         p = pr(reviews=[review("a", "COMMENTED", 10), review("b", "CHANGES_REQUESTED", 20),
                         review("c", "COMMENTED", 30)], last_commit_days=-3)
-        rounds = review_rounds(p, S, E, BOTS)
+        rounds = review_rounds(p, S, E, P)
         assert len(rounds) == 1 and rounds[0]["points"] == 1.0
 
     def test_rounds_separated_by_author_responses_halve(self):
@@ -268,12 +288,12 @@ class TestRounds:
                         review("b", "COMMENTED", 70)],
                events=[event("push", 20, actor="auth"), event("comment", 50, actor="auth")],
                last_commit_days=-3)
-        assert [r["points"] for r in review_rounds(p, S, E, BOTS)] == [1.0, 0.5, 0.25]
+        assert [r["points"] for r in review_rounds(p, S, E, P)] == [1.0, 0.5, 0.25]
 
     def test_merge_after_response_is_a_new_round(self):
         p = pr(state="MERGED", merged_min=60, reviews=[review("a", "COMMENTED", 10)],
                events=[event("push", 20, actor="auth")], last_commit_days=-3)
-        assert [r["points"] for r in review_rounds(p, S, E, BOTS)] == [1.0, 0.5]
+        assert [r["points"] for r in review_rounds(p, S, E, P)] == [1.0, 0.5]
 
     def test_cap_two_points_per_pr(self):
         revs, evs = [], []
@@ -281,11 +301,11 @@ class TestRounds:
             revs.append(review("a", "COMMENTED", 10 + i * 10))
             evs.append(event("push", 15 + i * 10, actor="auth"))
         p = pr(reviews=revs, events=evs, last_commit_days=-3)
-        rounds = review_rounds(p, S, E, BOTS)
+        rounds = review_rounds(p, S, E, P)
         assert len(rounds) == 12
         assert sum(r["points"] for r in rounds) <= 2.0
         assert abs(sum(r["points"] for r in rounds) - (2.0 - 2.0 ** -11)) < 1e-9
 
     def test_rereview_after_author_response_only(self):
         p = pr(reviews=[review("a", "COMMENTED", 10), review("a", "COMMENTED", 40)], last_commit_days=-3)
-        assert len(review_rounds(p, S, E, BOTS)) == 1
+        assert len(review_rounds(p, S, E, P)) == 1

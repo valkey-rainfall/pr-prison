@@ -6,7 +6,82 @@ each run not seen before (cached by run id, so each run is compared once).
 
 from __future__ import annotations
 
-from .rules import commit_summary, ci_status, plan_commit_ranges
+import re
+
+from .rules import iso, ts
+
+
+# -- mainline CI ----------------------------------------------------------
+
+PASS = {"success"}
+NEUTRAL = {"cancelled", "skipped", "neutral", "stale", ""}
+
+
+def ci_status(runs_newest_first, room_start, global_start):
+    """Passing/failing from completed runs, ignoring cancelled/skipped ones.
+
+    failure_began_at is the finish time of the oldest failing run in the
+    current failure streak; exact is False when the streak runs past the
+    runs we have, so it began even earlier.
+    """
+    decisive = [r for r in runs_newest_first if r.get("conclusion") not in NEUTRAL]
+    if not decisive:
+        return {"state": "unknown", "latest_at": None, "failure_began_at": None,
+                "failure_began_exact": None, "failure_after_room_start": None,
+                "failure_after_global_start": None}
+    latest = decisive[0]
+    if latest["conclusion"] in PASS:
+        return {"state": "passing", "latest_at": latest.get("finished_at") or latest.get("at"),
+                "failure_began_at": None, "failure_began_exact": None,
+                "failure_after_room_start": False, "failure_after_global_start": False}
+    began, exact = None, False
+    for r in decisive:
+        if r["conclusion"] in PASS:
+            exact = True
+            break
+        began = ts(r.get("finished_at") or r.get("at"))
+    return {
+        "state": "failing",
+        "latest_at": latest.get("finished_at") or latest.get("at"),
+        "failure_began_at": iso(began),
+        "failure_began_exact": exact,
+        "failure_after_room_start": bool(exact and began >= room_start),
+        "failure_after_global_start": bool(exact and began >= global_start),
+    }
+
+
+SUPERSEDED = {"cancelled", "skipped"}
+PR_REF = re.compile(r"\(#(\d+)\)")
+
+
+def commit_summary(sha, message):
+    first = (message or "").splitlines()[0] if message else ""
+    m = PR_REF.findall(first)
+    return {"sha": sha[:10], "title": first[:200], "pr": int(m[-1]) if m else None}
+
+
+def plan_commit_ranges(runs_oldest_first):
+    """Decide which commit range each run newly covers.
+
+    A run covers the commits after the head of the nearest earlier run
+    that actually tested something (not cancelled or skipped) up to its
+    own head. A cancelled or skipped run covers nothing itself; its
+    commits move to the next run that is not cancelled. Returns a list of
+    (run, base_sha or None, superseded_run_ids) in the input order. The
+    oldest run has no base and gets None.
+    """
+    plan = []
+    base = None
+    pending_superseded = []
+    for run in runs_oldest_first:
+        if run.get("conclusion") in SUPERSEDED:
+            plan.append((run, None, []))
+            pending_superseded.append(run["id"])
+            continue
+        plan.append((run, base, list(pending_superseded)))
+        pending_superseded = []
+        base = run["head_sha"]
+    return plan
 
 
 def parse_run(r):

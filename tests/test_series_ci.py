@@ -2,61 +2,13 @@ from datetime import timedelta
 
 from helpers import T0
 
-from pr_prison.ci import build_ci
-from pr_prison.rules import (
-    ci_status,
-    commit_summary,
-    plan_commit_ranges,
-    sample_courts,
-    sample_series,
-    ts,
-    update_levels,
-)
-
-TH = [15, 35, 60, 90, 125]
+from pr_prison.ci import build_ci, ci_status, commit_summary, plan_commit_ranges
+from pr_prison.rules import ts
+from pr_prison.series import sample_courts, sample_series
 
 
 def m(minutes):
     return T0 + timedelta(minutes=minutes)
-
-
-def scored(n, points=1.0):
-    return [(m(i), points) for i in range(n)]
-
-
-class TestLevels:
-    def test_threshold_math(self):
-        _, s = update_levels(TH, scored(40), {}, m(100))
-        assert s["level"] == 2 and s["points"] == 40.0 and s["points_floor"] == 40
-        assert s["previous_threshold"] == 35 and s["next_threshold"] == 60
-        assert [r["threshold"] for r in s["reached"]] == [15, 35]
-
-    def test_level_time_is_when_running_total_crossed(self):
-        reached, s = update_levels(TH, scored(20), {}, m(500))
-        assert reached["15"] == m(14).isoformat().replace("+00:00", "Z")
-
-    def test_half_points_and_floor(self):
-        _, s = update_levels(TH, scored(31, 0.5), {}, m(100))
-        assert s["points"] == 15.5 and s["points_floor"] == 15 and s["level"] == 1
-
-    def test_zero(self):
-        _, s = update_levels(TH, [], {}, m(0))
-        assert s["level"] == 0 and s["previous_threshold"] == 0 and s["next_threshold"] == 15
-
-    def test_all_reached(self):
-        _, s = update_levels(TH, scored(130), {}, m(200))
-        assert s["level"] == 5 and s["next_threshold"] is None
-
-    def test_monotonic_when_points_drop(self):
-        reached, s = update_levels(TH, scored(36), {}, m(100))
-        assert s["level"] == 2
-        reached2, s2 = update_levels(TH, scored(10), reached, m(101))
-        assert s2["level"] == 2 and s2["points"] == 10.0
-        assert reached2 == reached
-
-    def test_no_pace_field(self):
-        _, s = update_levels(TH, scored(5), {}, m(10))
-        assert not any("rate" in k or "pace" in k or "per_" in k for k in s)
 
 
 class TestSampleSeries:

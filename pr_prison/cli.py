@@ -23,19 +23,33 @@ def _status_line(state):
             f"remaining={rate['remaining']}")
 
 
+def poll_once(collector, past, state_file, last_state):
+    """One poll that never raises (S3). On any error the last good state
+    is written again with the error and the current generated_at.
+    Returns the new last good state."""
+    try:
+        state = collector.poll()
+        state["history"] = combine_history(past, state)
+        write_state_atomic(state, state_file)
+        print(_status_line(state), file=sys.stderr)
+        return state
+    except Exception as e:  # noqa: BLE001 - the loop must survive anything during the meeting
+        print(f"pr-prison: poll failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+        stale = collector.stale_state(last_state, e)
+        if stale is not None:
+            try:
+                write_state_atomic(stale, state_file)
+            except OSError as w:
+                print(f"pr-prison: cannot write {state_file}: {w}", file=sys.stderr)
+        return last_state
+
+
 def _poll_loop(collector, cfg, state_file):
     past = load_history(cfg.session_log_dir)
     last_state = None
     try:
         while True:
-            try:
-                state = collector.poll()
-                state["history"] = combine_history(past, state)
-                write_state_atomic(state, state_file)
-                last_state = state
-                print(_status_line(state), file=sys.stderr)
-            except (GraphQLError, GitHubError) as e:
-                print(f"pr-prison: poll failed: {e}", file=sys.stderr)
+            last_state = poll_once(collector, past, state_file, last_state)
             time.sleep(cfg.poll["delta_seconds"])
     except KeyboardInterrupt:
         if last_state is not None and last_state["windows"]["room"]["status"] != "before":

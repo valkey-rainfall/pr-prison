@@ -15,7 +15,9 @@ def test_defaults_are_the_meeting():
     assert cfg.global_start == datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
     assert cfg.assignments_sent is None
     assert cfg.poll["page_size"] == 25 and cfg.poll["delta_seconds"] == 60
-    assert cfg.levels["room"] == [15, 35, 60, 90, 125]
+    assert cfg.levels["room"] == {"first_step": 10, "ratio": 1.5}
+    assert cfg.levels["global"] == {"first_step": 30, "ratio": 1.5}
+    assert cfg.policy.summary_rule == "min_chars" and cfg.policy.summary_min_chars == 80
     assert "coderabbitai" in cfg.bot_set
     assert cfg.author_stale_days == 14
 
@@ -51,11 +53,23 @@ def test_unknown_keys_rejected(tmp_path):
         build_config({**BASE, "poll": {"delta_secs": 5}})
 
 
-def test_levels_validated_and_sorted():
-    cfg = build_config({**BASE, "levels": {"room": [30, 10]}})
-    assert cfg.levels["room"] == [10, 30]
-    with pytest.raises(ValueError, match="levels.room"):
-        build_config({**BASE, "levels": {"room": [0, 5]}})
+def test_levels_validated():
+    cfg = build_config({**BASE, "levels": {"room": {"first_step": 5}}})
+    assert cfg.levels["room"] == {"first_step": 5, "ratio": 1.5}
+    for bad in ({"first_step": 0}, {"ratio": 0.9}):
+        with pytest.raises(ValueError, match="levels.room"):
+            build_config({**BASE, "levels": {"room": bad}})
+    with pytest.raises(ValueError, match="unknown levels.room"):
+        build_config({**BASE, "levels": {"room": {"steps": 3}}})
+
+
+def test_summary_review_rule_validated():
+    cfg = build_config({**BASE, "summary_review_rule": "count", "summary_review_min_chars": 40})
+    assert cfg.policy.summary_rule == "count" and cfg.policy.summary_min_chars == 40
+    with pytest.raises(ValueError, match="summary_review_rule"):
+        build_config({**BASE, "summary_review_rule": "judge"})
+    with pytest.raises(ValueError, match="summary_review_min_chars"):
+        build_config({**BASE, "summary_review_min_chars": 0})
 
 
 def test_example_config_loads():

@@ -53,6 +53,7 @@ class GraphQL:
         self.points_total = 0
         self.ledger = []          # [(datetime, cost)], pruned to the last hour
         self.last_rate = None     # last rateLimit object GitHub returned
+        self.partial_errors = []  # S4: messages of errors that came with data; the caller drains it
 
     def execute(self, query, variables=None):
         """Run one query. Returns the `data` object. Retries transient errors."""
@@ -60,35 +61,47 @@ class GraphQL:
         attempt = 0
         while True:
             attempt += 1
-            error = None
             try:
                 resp = self.http.post(GRAPHQL_URL, json=payload, timeout=60)
             except requests.RequestException as e:
                 resp, error = None, f"network error: {type(e).__name__}"
             if resp is not None:
-                if resp.status_code in RETRY_STATUS:
-                    error = f"HTTP {resp.status_code}"
-                elif resp.status_code in (403, 429) and _is_secondary_limit(resp):
-                    error = f"HTTP {resp.status_code} secondary rate limit"
-                    wait = int(resp.headers.get("Retry-After", "0") or 0)
-                    if wait:
-                        self.sleep(min(wait, 120))
-                elif resp.status_code >= 400:
-                    raise GraphQLError(f"HTTP {resp.status_code}: {resp.text[:200]}")
-                else:
-                    body = resp.json()
-                    errors = body.get("errors")
-                    if errors and not body.get("data"):
-                        kinds = {e.get("type") for e in errors}
-                        if "RATE_LIMITED" in kinds:
-                            raise GraphQLError("GraphQL rate limit exhausted")
-                        raise GraphQLError(f"GraphQL errors: {errors[0].get('message', '')[:200]}")
-                    data = body.get("data") or {}
-                    self._record(data.get("rateLimit"))
+                data, error = self._handle(resp)
+                if error is None:
                     return data
             if attempt > self.retries:
                 raise GraphQLError(f"giving up after {attempt} attempts: {error}")
             self.sleep(self.backoff * (2 ** (attempt - 1)))
+
+    def _handle(self, resp):
+        """(data, None) on success, (None, retryable error text) to retry.
+        Raises GraphQLError for errors a retry cannot fix."""
+        if resp.status_code in RETRY_STATUS:
+            return None, f"HTTP {resp.status_code}"
+        if resp.status_code in (403, 429) and _is_secondary_limit(resp):
+            wait = int(resp.headers.get("Retry-After", "0") or 0)
+            if wait:
+                self.sleep(min(wait, 120))
+            return None, f"HTTP {resp.status_code} secondary rate limit"
+        if resp.status_code >= 400:
+            raise GraphQLError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return None, "response body is not a JSON object"
+        errors = body.get("errors")
+        if errors and not body.get("data"):
+            if "RATE_LIMITED" in {e.get("type") for e in errors}:
+                raise GraphQLError("GraphQL rate limit exhausted")
+            raise GraphQLError(f"GraphQL errors: {errors[0].get('message', '')[:200]}")
+        data = body.get("data") or {}
+        if errors:
+            self.partial_errors.append(
+                f"GraphQL partial errors ({len(errors)}): {errors[0].get('message', '')}"[:200])
+        self._record(data.get("rateLimit"))
+        return data, None
 
     def _record(self, rate):
         self.calls += 1

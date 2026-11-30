@@ -4,7 +4,7 @@ from datetime import timedelta
 from helpers import T0
 
 from pr_prison.config import build_config
-from pr_prison.poller import Collector, write_state_atomic
+from pr_prison.poller import Collector, empty_persisted, write_state_atomic
 
 
 def iso(dt):
@@ -28,8 +28,9 @@ def raw_pr(number, state="OPEN", author="writer1", created=-60 * 24 * 40, review
         "labels": {"nodes": [{"name": n} for n in labels]},
         "commits": {"nodes": [{"commit": {"committedDate": iso(m(created)), "statusCheckRollup": {"state": "SUCCESS"}}}]},
         "reviews": {"nodes": [
-            {"state": st, "submittedAt": iso(m(t)), "body": "please fix", "comments": {"totalCount": 1},
-             "author": {"__typename": "User", "login": who}} for who, st, t in reviews]},
+            {"id": f"R{number}-{t}", "state": st, "submittedAt": iso(m(t)), "body": "please fix",
+             "comments": {"totalCount": 1}, "author": {"__typename": "User", "login": who}}
+            for who, st, t in reviews]},
         "timelineItems": {"nodes": list(timeline)},
     }
 
@@ -50,6 +51,9 @@ class FakeGQL:
         self.updated = {}    # number -> node returned by the updated:>= search
         self.queries = []
         self.points_total = 0
+        self.partial_errors = []
+        self.threads = {}    # review id -> nodes() answer
+        self.thread_calls = 0
 
     def execute(self, query, variables=None):
         variables = variables or {}
@@ -64,6 +68,9 @@ class FakeGQL:
             nodes = list(self.updated.values())
             return {"rateLimit": rate, "search": {"issueCount": len(nodes),
                                                   "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}
+        if "nodes(ids:" in query:
+            self.thread_calls += 1
+            return {"rateLimit": rate, "nodes": [self.threads.get(i) for i in variables["ids"]]}
         if "issueCount" in query:
             n = query.count("issueCount")
             return {"rateLimit": rate, **{f"s{i}": {"issueCount": 1} for i in range(n)}}
@@ -107,7 +114,7 @@ def make(tmp_path, clock, assignments=None, overrides=None):
         "assignments_file": str(tmp_path / "assignments.yaml"),
         "cache_file": str(tmp_path / "cache.json"),
         "session_log_dir": str(tmp_path / "sessions"),
-        "levels": {"room": [1, 2], "global": [1, 5]},
+        "levels": {"room": {"first_step": 1, "ratio": 1}, "global": {"first_step": 1, "ratio": 4}},
     }, now=T0, overrides=overrides or {
         "room_start": iso(m(0)), "room_end": iso(m(240)),
         "global_start": iso(m(-60 * 24)), "global_end": iso(m(60 * 24)),
@@ -192,7 +199,8 @@ def test_counts_and_levels_stay_after_reopen(tmp_path):
     state = c.poll()
     room = state["windows"]["room"]
     assert room["prs_with_outcome"] == 2
-    assert room["levels"]["points"] == 1.0 and room["levels"]["level"] == 2
+    # N5: the scored rounds are persisted, so points never drop either
+    assert room["levels"]["points"] == 2.0 and room["levels"]["level"] == 2
 
 
 def test_new_windows_reset_series(tmp_path):
@@ -202,7 +210,7 @@ def test_new_windows_reset_series(tmp_path):
     gql2, rest2, c2 = make(tmp_path, Clock(m(60)), ASSIGN, overrides={
         "room_start": iso(m(10)), "room_end": iso(m(240)),
         "global_start": iso(m(-60 * 24)), "global_end": iso(m(60 * 24))})
-    assert c2.cache["persisted"] == {"series": {}, "levels": {}, "counted": {}}
+    assert c2.cache["persisted"] == empty_persisted()
     assert c2.details  # PR records are kept
 
 
@@ -212,3 +220,138 @@ def test_write_state_atomic(tmp_path):
     write_state_atomic({"x": 2}, str(target))
     assert json.loads(target.read_text()) == {"x": 2}
     assert not [p for p in tmp_path.iterdir() if p.name.startswith(".state-")]
+
+
+# -- S1 thread lookup, S3/S4/N1/N2 errors, levels series, victories ----------
+
+def reply_review(number, t, who="reviewer-z"):
+    return {"id": f"T{number}-{t}", "state": "COMMENTED", "submittedAt": iso(m(t)), "body": "",
+            "comments": {"totalCount": 1}, "author": {"__typename": "User", "login": who}}
+
+
+def thread_node(rid, owner, owner_type="User"):
+    return {"id": rid, "comments": {"totalCount": 1, "nodes": [
+        {"replyTo": {"author": {"__typename": owner_type, "login": owner}}}]}}
+
+
+def test_thread_replies_are_looked_up_once_and_cached(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    node = raw_pr(3)
+    node["reviews"]["nodes"].append(reply_review(3, 20))
+    gql.open[3] = gql.updated[3] = node
+    gql.threads["T3-20"] = thread_node("T3-20", "coderabbitai", "Bot")
+    state = c.poll(force_full=True)
+    assert gql.thread_calls == 1
+    assert state["windows"]["room"]["prs_with_outcome"] == 2  # the bot-thread reply is no outcome
+    assert state["turns"]["assigned_open"]["by_reason"]["first_review"] == 1
+    clock.t = m(61)
+    c.poll()
+    assert gql.thread_calls == 1  # cached by review id
+    assert json.loads((tmp_path / "cache.json").read_text())["threads"] == {"T3-20": "bot"}
+
+
+def test_failed_thread_lookup_is_an_error_and_counts_nothing(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    node = raw_pr(3)
+    node["reviews"]["nodes"].append(reply_review(3, 20))
+    gql.open[3] = gql.updated[3] = node
+    real = gql.execute
+
+    def broken(query, variables=None):
+        if "nodes(ids:" in query:
+            raise RuntimeError("lookup down")
+        return real(query, variables)
+
+    gql.execute = broken
+    state = c.poll(force_full=True)
+    assert any(e["what"] == "review thread lookup" for e in state["errors"])
+    assert state["windows"]["room"]["prs_with_outcome"] == 2
+    gql.execute = real
+    gql.threads["T3-20"] = thread_node("T3-20", "writer1")
+    clock.t = m(61)
+    state = c.poll()
+    assert [e["kind"] for e in state["feed"] if e["number"] == 3] == ["thread_reply"]
+    assert state["windows"]["room"]["prs_with_outcome"] == 2  # thread_reply is never counted
+
+
+def test_partial_errors_count_mismatch_and_search_cap_are_reported(tmp_path):
+    gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+    seed(gql)
+    real = gql.execute
+
+    def lossy(query, variables=None):
+        data = real(query, variables)
+        if "pullRequests(states: OPEN, first:" in query:
+            data["repository"]["pullRequests"]["totalCount"] += 1
+            gql.partial_errors.append("GraphQL partial errors (1): node failed")
+        if "search(query: $q" in query:
+            data["search"]["issueCount"] = 1500
+        return data
+
+    gql.execute = lossy
+    state = c.poll(force_full=True)
+    what = {e["what"] for e in state["errors"]}
+    assert {"open PR snapshot", "GraphQL", "updated PR search"} <= what
+    assert gql.partial_errors == []
+
+
+def test_poll_once_survives_any_error_and_rewrites_last_state(tmp_path, capsys):
+    from pr_prison.cli import poll_once
+    from pr_prison.sessions import load_history
+    past = load_history(tmp_path / "sessions")
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    out = tmp_path / "state.json"
+    good = poll_once(c, past, str(out), None)
+    assert good["data_as_of"] == good["generated_at"] == iso(m(60))
+
+    def boom(query, variables=None):
+        raise TypeError("'NoneType' object is not subscriptable")
+
+    gql.execute = boom
+    clock.t = m(65)
+    assert poll_once(c, past, str(out), good) is good
+    written = json.loads(out.read_text())
+    assert written["generated_at"] == iso(m(65)) and written["data_as_of"] == iso(m(60))
+    assert written["errors"][-1]["what"] == "poll" and "TypeError" in written["errors"][-1]["error"]
+    assert "poll failed" in capsys.readouterr().err
+    assert poll_once(c, past, str(tmp_path / "none.json"), None) is None
+    assert not (tmp_path / "none.json").exists()
+
+
+def test_levels_series_and_victories_persist(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    state = c.poll(force_full=True)
+    room = state["windows"]["room"]["levels"]
+    assert room["series"] == [{"t": iso(m(0)), "points": 0.0}, {"t": iso(m(60)), "points": 2.0}]
+    assert set(room) >= {"level", "points", "points_floor", "prev_threshold", "next_threshold",
+                         "points_in_level", "level_size", "reached", "series"}
+    victories = {v["id"]: v for v in state["victories"]}
+    assert set(victories) == {"room_clear", "inbox_zero", "year_old_cleared"}
+    assert victories["room_clear"]["reached_at"] is None  # PR 3 waits on a reviewer
+    # PR 3 gets a review: no assigned PR waits on a reviewer any more
+    gql.open[3] = gql.updated[3] = raw_pr(3, reviews=[("reviewer-x", "CHANGES_REQUESTED", 61)])
+    clock.t = m(62)
+    c.poll()
+    gql2, rest2, c2 = make(tmp_path, clock, ASSIGN)
+    gql2.open, gql2.updated = gql.open, {}
+    clock.t = m(63)
+    state = c2.poll()
+    victories = {v["id"]: v for v in state["victories"]}
+    assert victories["room_clear"]["reached_at"] == iso(m(62))
+    assert [p["t"] for p in state["windows"]["room"]["levels"]["series"]][-3:] == [iso(m(60)), iso(m(62)), iso(m(63))]
+
+
+def test_truncated_records_are_counted(tmp_path):
+    gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+    seed(gql)
+    gql.open[3]["reviews"]["totalCount"] = 80
+    state = c.poll(force_full=True)
+    assert state["backlog"]["truncated_prs"] == 1

@@ -15,6 +15,12 @@ The cache file (config.cache_file) keeps PR records, the delta
 watermark, sampled series, reached levels, counted PRs, weekly history
 and CI commit ranges, so a restart loses nothing and refetches little.
 It holds no token and no comment text.
+
+Thread replies (S1): after each fetch, new COMMENTED reviews with an
+empty body and inline comments are looked up by id (fetch_review_threads,
+about 1 point per 100 reviews). The answer is cached by review id,
+because a submitted review does not change, and copied onto the review
+records as `thread`.
 """
 
 from __future__ import annotations
@@ -27,12 +33,19 @@ from datetime import datetime, timedelta, timezone
 from . import ci as ci_mod
 from .assignments import load_assignments
 from .config import parse_time  # noqa: F401  (re-exported for callers)
-from .fetch import fetch_open_counts, fetch_open_prs, fetch_search_counts, fetch_updated_prs
+from .fetch import (
+    SEARCH_CAP,
+    fetch_open_counts,
+    fetch_open_prs,
+    fetch_review_threads,
+    fetch_search_counts,
+    fetch_updated_prs,
+)
 from .history import history_anchor, rebuild_weekly
 from .metrics import build_state, data_floor, windows_of
-from .rules import iso, ts
+from .rules import is_reply_candidate, iso, ts
 
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 
 def utcnow():
@@ -60,10 +73,15 @@ def windows_key(cfg):
     return "|".join(f"{n}:{iso(s)}:{iso(e)}" for n, s, e in windows_of(cfg)) + f"|{cfg.primary_repo}"
 
 
+def empty_persisted():
+    """Per-window state that must never go back down, and the series."""
+    return {"series": {}, "levels": {}, "counted": {}, "scored": {}, "points_series": {}, "victories": {}}
+
+
 def empty_cache(cfg):
     return {"version": CACHE_VERSION, "windows_key": windows_key(cfg), "repo": cfg.primary_repo,
-            "coverage_from": None, "watermark": None, "details": {},
-            "persisted": {"series": {}, "levels": {}, "counted": {}},
+            "coverage_from": None, "watermark": None, "details": {}, "threads": {},
+            "persisted": empty_persisted(),
             "weekly": None, "ci_ranges": {}, "secondary_counts": {}}
 
 
@@ -79,7 +97,7 @@ def load_cache(cfg, path):
         # New window times (for example a rehearsal): series, levels and
         # counted sets belong to the old windows. PR records stay valid.
         cache["windows_key"] = windows_key(cfg)
-        cache["persisted"] = {"series": {}, "levels": {}, "counted": {}}
+        cache["persisted"] = empty_persisted()
         cache["weekly"] = None
     return cache
 
@@ -102,7 +120,9 @@ class Collector:
     # -- steps -------------------------------------------------------------
 
     def snapshot(self, now):
-        _, prs = fetch_open_prs(self.gql, self.cfg.primary_repo, self.cfg.poll["page_size"])
+        total, prs = fetch_open_prs(self.gql, self.cfg.primary_repo, self.cfg.poll["page_size"])
+        if len(prs) != total:
+            self._error("open PR snapshot", f"read {len(prs)} open PRs, GitHub reports {total}")
         self.open_prs = {p["number"]: p for p in prs}
         try:
             self.cache["secondary_counts"] = fetch_open_counts(self.gql, self.cfg.secondary_repos)
@@ -125,7 +145,10 @@ class Collector:
             since = min(watermark - overlap, now - lookback)
         else:
             since = watermark - overlap
-        prs = fetch_updated_prs(self.gql, self.cfg.primary_repo, iso(since), self.cfg.poll["page_size"])
+        count, prs = fetch_updated_prs(self.gql, self.cfg.primary_repo, iso(since), self.cfg.poll["page_size"])
+        if count > SEARCH_CAP:
+            self._error("updated PR search", f"{count} PRs updated since {iso(since)}; search returns at most "
+                                             f"{SEARCH_CAP}, so some updates are missing")
         for pr in prs:
             self.details[pr["number"]] = pr
             if self.open_prs is not None:
@@ -135,6 +158,23 @@ class Collector:
                     self.open_prs.pop(pr["number"], None)
         self.cache["watermark"] = iso(now)
         return len(prs)
+
+    def lookup_threads(self):
+        """S1: look up thread replies for reviews not seen before, then
+        copy the cached answer onto every review record."""
+        records = list(self.details.values()) + list((self.open_prs or {}).values())
+        known = self.cache.setdefault("threads", {})
+        todo = {r["id"] for pr in records for r in pr.get("reviews") or []
+                if r.get("id") and is_reply_candidate(r) and r["id"] not in known}
+        if todo:
+            try:
+                known.update(fetch_review_threads(self.gql, sorted(todo), self.cfg.bot_set))
+            except Exception as e:  # noqa: BLE001 - unknown replies stay uncounted until the next poll
+                self._error("review thread lookup", e)
+        for pr in records:
+            for r in pr.get("reviews") or []:
+                if r.get("id") in known:
+                    r["thread"] = known[r["id"]]
 
     def refresh_ci(self, now):
         c = self.cfg.ci
@@ -163,6 +203,15 @@ class Collector:
         except Exception as e:  # noqa: BLE001
             self._error("weekly history", e)
 
+    def stale_state(self, last_state, exc):
+        """S3: the last good state again, with the current generated_at and
+        the error in `errors`, so the screen can show that its data is old.
+        data_as_of stays at the last good poll. None when there is none."""
+        self._error("poll", f"{type(exc).__name__}: {exc}")
+        if last_state is None:
+            return None
+        return dict(last_state, generated_at=iso(self.clock()), errors=list(self.errors))
+
     def _error(self, what, exc):
         self.errors.append({"at": iso(self.clock()), "what": what, "error": str(exc)[:200]})
         self.errors = self.errors[-10:]
@@ -182,12 +231,16 @@ class Collector:
             self.delta(now, lookback=timedelta(minutes=30))
         else:
             self.delta(now)
+        self.lookup_threads()
         if ci_due:
             try:
                 self.refresh_ci(now)
             except Exception as e:  # noqa: BLE001
                 self._error("mainline CI", e)
 
+        for message in self.gql.partial_errors:
+            self._error("GraphQL", message)
+        self.gql.partial_errors.clear()
         assignments = load_assignments(self.cfg.assignments_file)
         weekly = (self.cache.get("weekly") or {}).get("data") or {}
         rate = self.gql.rate_info()
@@ -196,6 +249,7 @@ class Collector:
                             self.cache.get("secondary_counts") or {}, weekly, self.ci,
                             rate, self.cache["persisted"], self.errors)
         state["last_full_snapshot"] = iso(self.last_snapshot)
+        state["data_as_of"] = state["generated_at"]
         self.save_cache()
         return state
 

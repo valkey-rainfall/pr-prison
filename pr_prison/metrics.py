@@ -6,30 +6,24 @@ ever written to the state (tests check this).
 
 from __future__ import annotations
 
+from .levels import merge_scored, sample_points, scored_list, update_levels, update_victories, victory_checks
+from .outcomes import COUNTED_KINDS, counted_outcome, is_decision, outcomes_in_window, review_rounds
 from .rules import (
     AGE_BUCKETS,
-    COUNTED_KINDS,
     PENDING_LABEL,
     TURNS,
     age_bucket,
     classify_turn,
-    counted_outcome,
     has_human_review,
     in_window,
-    is_decision,
     iso,
     labels_at,
-    outcomes_in_window,
-    court_counts,
-    review_rounds,
-    sample_courts,
-    sample_series,
     ts,
-    update_levels,
     was_open_at,
 )
+from .series import court_counts, sample_courts, sample_series
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 FEED_SIZE = 20
 
 
@@ -79,11 +73,11 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
     t0 = min(start, now)
     open_at_start = open_set_at(t0, open_prs, details)
 
-    all_outcomes, scored, nudges, rereviews = {}, [], 0, 0
+    all_outcomes, fresh, nudges, rereviews = {}, {}, 0, 0
     counted = {int(n): dict(o, at=ts(o["at"])) for n, o in (persisted["counted"].get(name) or {}).items()}
     if now >= start:
         for n, pr in details.items():
-            outs = outcomes_in_window(pr, start, end, cfg.bot_set, cfg.author_stale_days)
+            outs = outcomes_in_window(pr, start, end, cfg.policy)
             if not outs:
                 continue
             all_outcomes[n] = outs
@@ -91,10 +85,12 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
             first = counted_outcome(outs)
             if first and n not in counted:
                 counted[n] = {"kind": first["kind"], "at": first["at"]}
-            rounds = review_rounds(pr, start, end, cfg.bot_set, cfg.author_stale_days)
+            rounds = review_rounds(pr, start, end, cfg.policy)
             rereviews += max(0, len(rounds) - 1)
-            scored.extend((r["at"], r["points"]) for r in rounds)
+            if rounds:
+                fresh[str(n)] = [{"at": iso(r["at"]), "points": r["points"]} for r in rounds]
     persisted["counted"][name] = {str(n): {"kind": o["kind"], "at": iso(o["at"])} for n, o in counted.items()}
+    persisted["scored"][name] = merge_scored(persisted["scored"].get(name), fresh)
 
     by_kind = {k: 0 for k in COUNTED_KINDS}
     for o in counted.values():
@@ -133,16 +129,25 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
             "now": court_counts(turns, numbers),
             "series": persisted["series"][key]["series"],
         }
-        reached, summary = update_levels(cfg.levels[name], scored, persisted["levels"].get(name), now)
-        persisted["levels"][name] = reached
-        block["levels"] = summary
+        block["levels"] = levels_block(name, start, end, now, cfg, persisted)
     return block, all_outcomes
+
+
+def levels_block(name, start, end, now, cfg, persisted):
+    """Level fields plus the points series for one window (persisted)."""
+    reached, summary = update_levels(cfg.levels[name], scored_list(persisted["scored"][name]),
+                                     persisted["levels"].get(name), now)
+    persisted["levels"][name] = reached
+    persisted["points_series"][name] = sample_points(
+        persisted["points_series"].get(name), now, start, end, summary["points"],
+        cfg.series[f"{name}_points_seconds"])
+    return dict(summary, series=persisted["points_series"][name])
 
 
 def turns_block(now, cfg, open_prs, assigned):
     """Live whose-turn distribution for all open PRs and assigned open PRs,
     plus PRs handed back to the reviewer during the room / global window."""
-    turns = {n: classify_turn(pr, now, cfg.bot_set, cfg.author_stale_days) for n, pr in open_prs.items()}
+    turns = {n: classify_turn(pr, now, cfg.policy) for n, pr in open_prs.items()}
 
     def dist(numbers):
         counts = {k: 0 for k in TURNS}
@@ -199,8 +204,9 @@ def backlog_block(now, cfg, open_prs, details, persisted):
         "open": len(prs),
         "draft": len(prs) - len(ready),
         "ready": len(ready),
-        "ready_no_human_review": sum(1 for p in ready if not has_human_review(p, cfg.bot_set)),
+        "ready_no_human_review": sum(1 for p in ready if not has_human_review(p, cfg.policy)),
         "major_decision_pending": sum(1 for p in prs if PENDING_LABEL in (p.get("labels") or [])),
+        "truncated_prs": sum(1 for p in prs if any((p.get("truncated") or {}).values())),
         "age_buckets": {"all": ages_all, "ready": ages_ready},
         "open_at_room_start": at_room,
         "open_at_global_start": at_global,
@@ -221,6 +227,8 @@ def feed_block(window_outcomes, details, assigned):
                     "number": n, "title": details[n]["title"], "kind": o["kind"], "at": iso(o["at"]),
                     "windows": [], "assigned": n in assigned,
                 })
+                if o.get("approved_on_older_head"):
+                    e["approved_on_older_head"] = True
                 e["windows"].append(name)
     return sorted(events.values(), key=lambda e: (e["at"], e["number"]), reverse=True)[:FEED_SIZE]
 
@@ -260,6 +268,8 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
     persisted.setdefault("series", {})
     persisted.setdefault("levels", {})
     persisted.setdefault("counted", {})
+    persisted.setdefault("scored", {})
+    persisted.setdefault("points_series", {})
     assigned = assignments.get("assigned") or {}
 
     turns, turn_by_pr = turns_block(now, cfg, open_prs, assigned)
@@ -272,6 +282,9 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
         windows["pre_meeting"] = None
 
     pool = assignments.get("pool") or []
+    persisted["victories"], victories = update_victories(
+        persisted.get("victories"), now, {k: (w or {}).get("status") for k, w in windows.items()},
+        victory_checks(now, open_prs, assigned, turn_by_pr))
     return {
         "schema_version": SCHEMA_VERSION,
         "generated_at": iso(now),
@@ -289,6 +302,7 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
         "backlog": backlog_block(now, cfg, open_prs, details, persisted),
         "feed": feed_block(window_outcomes, details, assigned),
         "turns": turns,
+        "victories": victories,
         "pool": pool_block(now, cfg, open_prs, pool, turn_by_pr),
         "secondary": secondary_block(now, cfg, secondary_counts, weekly, persisted),
         "ci": ci,

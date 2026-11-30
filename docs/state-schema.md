@@ -1,4 +1,4 @@
-# state.json schema (schema_version 2)
+# state.json schema (schema_version 3)
 
 One JSON object, written atomically on every poll. Times are ISO 8601
 UTC strings ending in "Z". A count that cannot be known yet (a window
@@ -9,9 +9,19 @@ Window names: `room` (the meeting), `global` (the week around it),
 `pre_meeting` (from `windows.assignments_sent` to room start; null when
 not configured). Windows are half-open: start <= t < end.
 
+Changes from version 2: `data_as_of`, `victories`, `backlog.truncated_prs`,
+feed kind `thread_reply` and flag `approved_on_older_head`, turn reason
+`reviewer_replied`, and new `levels` fields (geometric levels, points
+series). `levels.max_level`, `levels.thresholds` and
+`levels.previous_threshold` are gone (`prev_threshold` replaces the last).
+
 ```
-schema_version        2
-generated_at          time of this poll
+schema_version        3
+generated_at          time this file was written. After a failed poll
+                      the last good state is written again with a new
+                      generated_at and the error in `errors`
+data_as_of            time of the last successful poll (equal to
+                      generated_at unless the latest poll failed)
 last_full_snapshot    time of the last full open-PR snapshot
 title                 config title
 primary_repo          "owner/name"
@@ -23,7 +33,8 @@ windows.<room|global|pre_meeting>:
   by_kind               {merged_after_review, feedback_given,
                          closed_with_reason, decision_recorded}: the
                          first counted outcome of each PR (sums to
-                         prs_with_outcome)
+                         prs_with_outcome). Show closed_with_reason
+                         apart from reviews if wanted.
   rereviews             review rounds after the first, summed over PRs
   nudges                PRs with a "nudged" event (shown, not counted)
   assigned_total        PRs in assignments.yaml
@@ -44,15 +55,29 @@ windows.<room|global|pre_meeting>:
                           previous sample. Room: sampled on change (at
                           most every series.room_seconds when unchanged);
                           global: every series.global_seconds.
-  levels                (room and global only)
-    level, max_level    levels reached so far (monotonic)
-    points              review-round points in the window (float; can
-                        drop if an outcome is undone, the level does not)
+  levels                (room and global only). Levels never end: step
+                        k costs first_step * ratio^(k-1) points (config
+                        levels.<window>; defaults room 10 / 1.5, global
+                        30 / 1.5); level n needs the sum of n steps
+                        (room: 10, 25, 47.5, 81.25, ...)
+    level               highest level reached (int, monotonic)
+    points              review-round points in the window (float;
+                        scored rounds are persisted, so it never drops)
     points_floor        floor(points), for display
-    previous_threshold  threshold of the current level (0 at level 0)
-    next_threshold      next threshold, or null at the top
-    thresholds          configured thresholds
-    reached             [{level, threshold, at}]
+    prev_threshold      points needed for the current level (0 at level 0)
+    next_threshold      points needed for the next level
+    points_in_level     points - prev_threshold (>= 0)
+    level_size          next_threshold - prev_threshold
+    reached             [{level, at}] every level reached, lowest first;
+                        at = when the running total crossed it
+    series              [{t, points}] points over time: a seed {start, 0},
+                        then at most one sample per bucket of
+                        series.room_points_seconds (60) or
+                        series.global_points_seconds (600) counted from
+                        the window start (a later poll in the same
+                        bucket replaces that bucket's sample); a last
+                        sample at the window end. Persisted across
+                        restarts.
 
 assignments:
   loaded, assigned_total, assigned_open_now, attendees (count only),
@@ -60,6 +85,9 @@ assignments:
 
 backlog (primary repo, now):
   repo, open, draft, ready, ready_no_human_review, major_decision_pending
+  truncated_prs         open PRs with more than 50 reviews or more than
+                        100 timeline items; old events can be missing
+                        for them, so their turn can be wrong
   age_buckets           {all, ready}: {lt_30d, d30_90, d90_365, gt_365d}
                         by creation date
   open_at_room_start, open_at_global_start   (null before the start)
@@ -76,14 +104,38 @@ turns (whose turn, now):
                         waiting first: [{number, title, waiting_since,
                         assigned}]
 
-  turn reasons: draft, major_decision, feedback_given, merge_conflict,
-  ci_failing, needs_nudge, rereview_after_author_response, approved,
-  approval_stale_head, needs_more_approvals, first_review, review
+  turn reasons: draft, major_decision, feedback_given, reviewer_replied
+  (a reviewer's reply in a human thread after an author response),
+  merge_conflict, ci_failing, needs_nudge, rereview_after_author_response,
+  approved, approval_stale_head, needs_more_approvals, first_review,
+  review
 
 feed                  last 20 outcome events, newest first:
-                      [{number, title, kind, at, windows, assigned}];
-                      kind includes "nudged"; windows lists the windows
-                      in which this is the PR's first event of that kind
+                      [{number, title, kind, at, windows, assigned,
+                      approved_on_older_head}]
+                      kind: a counted kind, or "nudged" or
+                      "thread_reply" (a reply in a human's review
+                      thread), which are shown and never counted
+                      windows: the windows in which this is the PR's
+                      first event of that kind
+                      approved_on_older_head: present (true) only on a
+                      merged_after_review event whose approvals were
+                      all on an older head commit. Shown, not counted.
+
+victories             [{id, title, window, reached_at}]: always all three,
+                      in this order; reached_at is null until reached,
+                      then never changes (persisted):
+  room_clear          "Room clear: every assigned PR has a next step";
+                      window room: at least one PR is assigned and no
+                      assigned open PR is in the reviewer's court
+  inbox_zero          "Inbox zero: no PR waiting on a reviewer"; window
+                      global: no open non-draft PR of the primary repo
+                      is in the reviewer's court
+  year_old_cleared    "No year-old PR waiting on a reviewer"; window
+                      global: no reviewer's-court PR was created more
+                      than 365 days ago
+                      A victory is reached at the first poll where its
+                      condition holds while its window is "during".
 
 pool                  up to pool_size pool PRs that are open and not the
                       author's move: [{number, title, age_days, turn,
@@ -109,7 +161,13 @@ ci (primary repo, push-triggered workflow on the configured branch):
 
 rate_limit  {remaining, limit, reset_at, points_last_hour,
              points_since_start, calls_since_start, rest_calls_since_start}
-errors      [{at, what, error}] last 10 partial failures (the poll went on)
+errors      [{at, what, error}] last 10 problems, oldest first. what:
+            "poll" (the whole poll failed; data_as_of is old),
+            "GraphQL" (partial errors: some nodes may be missing),
+            "open PR snapshot" (fewer open PRs read than GitHub reports),
+            "updated PR search" (more than 1000 results; some updates
+            are missing), "review thread lookup", "secondary open
+            counts", "weekly history", "mainline CI"
 history     cross-session totals from sessions/ logs:
             {sessions, total_prs_with_outcome, burndown [{session, end, open_count}]}
 ```

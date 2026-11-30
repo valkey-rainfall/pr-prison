@@ -37,6 +37,12 @@ _UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
 
 def parse_assignments(text):
     raw = yaml.load(text, Loader=_UniqueKeyLoader) or {}  # noqa: S506 - SafeLoader subclass
+    if not isinstance(raw, dict):
+        raise ValueError("the file must be a mapping with 'assignments' and 'pool'")
+    if not isinstance(raw.get("assignments") or {}, dict):
+        raise ValueError("'assignments' must be a mapping of PR number to login")
+    if not isinstance(raw.get("pool") or [], list):
+        raise ValueError("'pool' must be a list of PR numbers")
     unknown = set(raw) - {"assignments", "pool"}
     if unknown:
         raise ValueError(f"unknown keys: {', '.join(sorted(map(str, unknown)))}")
@@ -51,7 +57,10 @@ def parse_assignments(text):
         mapping[n] = login.strip()
     pool = []
     for number in raw.get("pool") or []:
-        n = int(str(number).lstrip("#"))
+        try:
+            n = int(str(number).lstrip("#"))
+        except ValueError:
+            raise ValueError(f"bad pool PR number {number!r}") from None
         if n not in pool:
             pool.append(n)
     warnings = []

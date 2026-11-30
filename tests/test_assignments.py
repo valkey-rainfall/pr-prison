@@ -29,3 +29,12 @@ def test_bad_yaml_warning_does_not_echo_content(tmp_path):
 def test_pool_overlap_warns():
     a = parse_assignments("assignments:\n  1: a\npool: [1, 2]\n")
     assert a["warnings"] == ["1 pool PRs are also assigned"]
+
+
+def test_wrong_shapes_are_rejected(tmp_path):
+    p = tmp_path / "assignments.yaml"
+    for text, words in (("- 1\n- 2\n", "must be a mapping"), ("assignments: [1, 2]\n", "'assignments'"),
+                        ("pool: 7\n", "'pool'"), ("pool: [abc]\n", "bad pool PR number")):
+        p.write_text(text)
+        a = load_assignments(p)
+        assert not a["loaded"] and words in a["warnings"][0], text

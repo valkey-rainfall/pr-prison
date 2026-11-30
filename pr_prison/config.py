@@ -15,6 +15,8 @@ from pathlib import Path
 
 import yaml
 
+from .rules import SUMMARY_RULES, Policy
+
 # Accounts that are automation, not human reviewers. Any login ending in
 # "[bot]" and any GraphQL actor of type Bot is also treated as a bot.
 # Source: research/goal1-milestones.md, section 1 "Review state".
@@ -42,15 +44,19 @@ DEFAULT_POLL = {
     "overlap_seconds": 300,    # delta re-reads this much before the last poll (search index lag)
 }
 
+# Levels are an unbounded geometric series: step k is
+# first_step * ratio**(k-1) points, level n needs the sum of n steps.
 DEFAULT_LEVELS = {
-    "room": [15, 35, 60, 90, 125],
-    "global": [40, 100, 180, 280, 400],
+    "room": {"first_step": 10, "ratio": 1.5},
+    "global": {"first_step": 30, "ratio": 1.5},
 }
 
 DEFAULT_SERIES = {
     "room_seconds": 60,        # min time between burn-down samples, room window
     "global_seconds": 900,     # min time between burn-down samples, global window
     "backlog_seconds": 900,    # min time between open-count samples
+    "room_points_seconds": 60,     # at most one points sample per bucket, room window
+    "global_points_seconds": 600,  # at most one points sample per bucket, global window
 }
 
 DEFAULT_CI = {"workflow": "ci.yml", "branch": "unstable", "runs": 10, "commits_per_run": 30}
@@ -69,11 +75,13 @@ class Config:
     assignments_sent: datetime = None
     assignments_file: str = "assignments.yaml"
     poll: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_POLL))
-    levels: dict = dataclasses.field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_LEVELS.items()})
+    levels: dict = dataclasses.field(default_factory=lambda: {k: dict(v) for k, v in DEFAULT_LEVELS.items()})
     series: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_SERIES))
     ci: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_CI))
     pool_size: int = 8
     author_stale_days: int = 14    # author's court this long with no author activity -> needs_nudge
+    summary_review_rule: str = "min_chars"   # see rules.Policy
+    summary_review_min_chars: int = 80
     history_weeks: int = 8
     session_log_dir: str = "sessions"
     cache_file: str = "cache.json"
@@ -86,9 +94,15 @@ class Config:
     def bot_set(self):
         return {b.lower() for b in self.bots}
 
+    @property
+    def policy(self):
+        return Policy(bots=frozenset(self.bot_set), stale_days=self.author_stale_days,
+                      summary_rule=self.summary_review_rule, summary_min_chars=self.summary_review_min_chars)
+
 
 TOP_KEYS = {"title", "repos", "bots", "windows", "assignments_file", "poll", "levels",
-            "series", "ci", "pool_size", "author_stale_days", "history_weeks", "session_log_dir", "cache_file"}
+            "series", "ci", "pool_size", "author_stale_days", "history_weeks", "session_log_dir", "cache_file",
+            "summary_review_rule", "summary_review_min_chars"}
 
 _REL = re.compile(r"^now(?:([+-])(\d+)([mhd]))?$")
 
@@ -121,6 +135,18 @@ def _merge(defaults, given, name):
     out = dict(defaults)
     out.update(given)
     return out
+
+
+def _levels(given):
+    """{room|global: {first_step > 0, ratio >= 1}}."""
+    levels = _merge(DEFAULT_LEVELS, given, "levels")
+    for name, spec in levels.items():
+        spec = _merge(DEFAULT_LEVELS[name], spec, f"levels.{name}")
+        first, ratio = float(spec["first_step"]), float(spec["ratio"])
+        if first <= 0 or ratio < 1:
+            raise ValueError(f"levels.{name} needs first_step > 0 and ratio >= 1")
+        levels[name] = {"first_step": first, "ratio": ratio}
+    return levels
 
 
 def build_config(raw, now=None, overrides=None):
@@ -162,11 +188,13 @@ def build_config(raw, now=None, overrides=None):
     if parsed["assignments_sent"] and parsed["assignments_sent"] >= parsed["room_start"]:
         raise ValueError("assignments_sent must be before room start")
 
-    levels = _merge(DEFAULT_LEVELS, raw.get("levels"), "levels")
-    for name, values in levels.items():
-        if any(int(v) <= 0 for v in values) or len(set(values)) != len(values):
-            raise ValueError(f"levels.{name} must be distinct positive numbers")
-        levels[name] = sorted(int(v) for v in values)
+    levels = _levels(raw.get("levels"))
+    rule = raw.get("summary_review_rule", "min_chars")
+    if rule not in SUMMARY_RULES:
+        raise ValueError(f"summary_review_rule must be one of {', '.join(SUMMARY_RULES)}")
+    min_chars = int(raw.get("summary_review_min_chars", 80))
+    if min_chars < 1:
+        raise ValueError("summary_review_min_chars must be at least 1")
 
     return Config(
         primary_repo=repos["primary"],
@@ -180,6 +208,8 @@ def build_config(raw, now=None, overrides=None):
         ci=_merge(DEFAULT_CI, raw.get("ci"), "ci"),
         pool_size=int(raw.get("pool_size", 8)),
         author_stale_days=int(raw.get("author_stale_days", 14)),
+        summary_review_rule=rule,
+        summary_review_min_chars=min_chars,
         history_weeks=int(raw.get("history_weeks", 8)),
         session_log_dir=raw.get("session_log_dir", "sessions"),
         cache_file=raw.get("cache_file", "cache.json"),

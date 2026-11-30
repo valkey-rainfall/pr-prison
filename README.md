@@ -30,27 +30,58 @@ during that window:
 
 | Kind | When |
 |------|------|
-| merged_after_review | merged, with at least one human review (not the author, not a bot) before the merge |
-| feedback_given | a human review in CHANGES_REQUESTED or COMMENTED state with a non-empty body or at least one inline comment |
-| closed_with_reason | closed unmerged, with a human comment or review in the window, or closed as DUPLICATE |
-| decision_recorded | a human adds major-decision-approved, major-decision-deferred, stalled, needs-doc-pr or client-changes-needed; or adds major-decision-pending together with a human, non-author comment in the window |
+| merged_after_review | merged, with a human non-author review before the merge that is APPROVED, CHANGES_REQUESTED, or passes the feedback test below. A merge whose approvals are all on an older head commit is flagged `approved_on_older_head` in the feed (shown, not counted) |
+| feedback_given | a human non-author review in CHANGES_REQUESTED or COMMENTED state that opens a new inline thread, has inline comments and a body, or is a summary-only review that passes `summary_review_rule` (default `min_chars`: a body of at least 80 characters) |
+| closed_with_reason | closed unmerged by a human, with a comment or review by the closer or by a non-author human within 24 h before the close, or closed as DUPLICATE |
+| decision_recorded | a human adds major-decision-approved, major-decision-deferred, stalled, needs-doc-pr or client-changes-needed; or adds major-decision-pending with a non-author human comment within 24 h of the label event |
 | nudged | shown only, never counted: a plain human comment on a PR whose turn is needs_nudge |
+| thread_reply | shown only, never counted: a COMMENTED review with no body whose inline comments are all replies in a human's thread |
+
+A COMMENTED review with no body whose inline comments are all replies
+in a bot's thread is no outcome and does not change the turn. Whether a
+comment is a reply is looked up once per review by id (see
+`fetch.fetch_review_threads`), because reading `replyTo` in the main
+query costs 14 times more.
+
+`summary_review_rule` (config) decides when a summary-only review
+(CHANGES_REQUESTED or COMMENTED, a body, no inline comment) counts:
+`count` (always), `min_chars` (body of at least
+`summary_review_min_chars` characters, default 80; shorter ones are
+plain comments) or `on_author_response` (counted when the PR author
+responds after it, at the time of that response; until then it does
+not move the turn).
 
 "Human" means not a bot: not in the `bots` list, not ending in `[bot]`,
 and not a GraphQL actor of type Bot. A PR counts once per window
 (`prs_with_outcome`, monotonic).
 
+**Author response** = a commit whose git author is the PR author (not a
+"Merge branch ..." merge from the base branch), a force push by the PR
+author, or a comment or review by the PR author. Commits by anyone else
+are not author responses, but they still make older approvals stale.
+
 **Points and levels.** A review round is one or more counted outcomes on
 a PR with no author response in between. A new round starts after the
-author responds (commit, force push, comment or review reply). Round k
-is worth 1/2^(k-1) points, capped at 2.0 per PR per window. Levels are
-cumulative point thresholds per window and never go back down.
+author responds. A round that began before the window (a counted event
+before the window start and no author response since) earns nothing
+again inside the window. Round k is worth 1/2^(k-1) points, capped at
+2.0 per PR per window. Scored rounds are kept in the cache, so points
+never go down. Levels never end: step k costs `first_step *
+ratio^(k-1)` points (room 10, 15, 22.5, ...; global 30, 45, 67.5, ...),
+and a reached level is never lost.
+
+**Victories** are room-wide milestones, reached once and kept:
+`room_clear` (during the room window, no assigned PR waits on a
+reviewer), `inbox_zero` (during the global window, no open PR waits on a
+reviewer) and `year_old_cleared` (during the global window, no PR older
+than 365 days waits on a reviewer).
 
 ## Whose turn
 
 `rules.classify_turn` decides, in this order: draft -> `none`; TSC labels
 (major-decision-pending, -deferred, -pending-auto-approve) -> `tsc`;
-human feedback with no author response since -> `author`; merge conflict
+human feedback (or a reviewer's reply in a human thread after an author
+response) with no author response since -> `author`; merge conflict
 or red CI -> `author`; author response after feedback with no review
 since -> `reviewer` (rereview); current-head approval with
 reviewDecision APPROVED -> `merge_ready`; otherwise `reviewer`. A PR in
@@ -69,6 +100,7 @@ smaller, independent implementation.
 
 ```bash
 pip install -e '.[dev]'
+python3 -m pytest -q --cov=pr_prison --cov-report=term-missing
 cp config.example.yaml config.yaml      # edit repos, windows, levels
 export PR_PRISON_TOKEN=$(gh auth token) # read-only access is enough
 
@@ -106,14 +138,20 @@ A PR listed twice is rejected. A missing file is fine.
 | full snapshot of open PRs (25 per page) + secondary counts + 30 min repair delta | 15 min | about 23-25 for 518 PRs |
 | weekly history of secondary repos (search counts, 20 per query) | once a day before the global window, then frozen | about 1 per repo |
 | first run (backfill since the earliest window start) | once | one page per 25 updated PRs |
+| thread lookup for new COMMENTED reviews with no body and inline comments (`nodes(ids:)`, cached by review id) | after each fetch, only new reviews | about 1 per 100 reviews |
 
 That is about 60 + 4 x 25 = 160 points per hour, under the 250 target.
 Mainline CI uses REST: 1 call per 3 minutes plus 1 compare call per new run.
 Every response's `rateLimit` is recorded in `state.json` (`rate_limit`).
 
-The cache file (`cache.json`) keeps PR records, sampled series, reached
-levels and CI commit ranges, so a restart loses nothing. It holds no
-token and no comment text.
+The cache file (`cache.json`) keeps PR records, thread lookups, sampled
+series, scored rounds, reached levels, victories and CI commit ranges,
+so a restart loses nothing. It holds no token and no comment text
+(bodies are reduced to a length when parsed).
+
+The poll loop survives any error: it records the error in `errors` and
+writes the last good state again with the current `generated_at`, so
+the screen can show that `data_as_of` is old.
 
 ## state.json
 
