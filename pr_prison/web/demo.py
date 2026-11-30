@@ -1,0 +1,319 @@
+"""Demo state.json for the room screen, so the page can be checked without GitHub.
+
+    python3 -m pr_prison.web.demo --phase during      # serve on 127.0.0.1:8321
+    python3 -m pr_prison.web.demo --write state.json  # write the file and exit
+
+Numbers come from the collector-v2 real snapshot of 2026-11-30 (518 open,
+112 major-decision-pending, global level 1 at 95 points, turns 310 / 70 /
+102 / 3 / 33). Room numbers are invented but plausible. PR titles are
+made up. The state carries "demo": true, and the page shows "DEMO DATA".
+
+The meeting times are the real ones (Fri Dec 11, 11:00-15:00 PT). The
+printed URL has ?now=<time>, which runs the page clock from that time. In
+serve mode generated_at moves forward with the real clock, so the page
+does not mark the data stale.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from ..server import start_server
+
+ROOM_START = datetime(2026, 12, 11, 19, 0, tzinfo=timezone.utc)   # 11:00 PT
+ROOM_END = ROOM_START + timedelta(hours=4)
+GLOBAL_START = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+GLOBAL_END = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+PRE_START = datetime(2026, 12, 9, 17, 0, tzinfo=timezone.utc)
+NOW = {
+    "before": ROOM_START - timedelta(minutes=40),
+    "during": ROOM_START + timedelta(hours=2, minutes=5),
+    "after": ROOM_END + timedelta(minutes=20),
+}
+# Geometric steps (the collector will move to an unbounded series). The
+# state lists no thresholds; the page reads only previous/next.
+ROOM_THRESHOLDS = [5, 13, 24, 41, 66, 103, 159]
+GLOBAL_THRESHOLDS = [40, 100, 190, 325, 527, 830]
+VICTORIES = [
+    ("room_clear", "Room clear: every assigned PR has a next step", ROOM_START + timedelta(hours=3, minutes=41)),
+    ("inbox_zero", "Inbox zero: no PR waiting on a reviewer", ROOM_START + timedelta(hours=3, minutes=50)),
+    ("year_old_cleared", "No year-old PR waiting on a reviewer", ROOM_START + timedelta(hours=2, minutes=15)),
+]
+
+TITLES = [
+    "Fix replica buffer limit check during full sync",
+    "Add CLUSTER SLOT-STATS memory-bytes column",
+    "Avoid rehash during fork for large dicts",
+    "Defrag: skip keys with active iterators",
+    "Make lazyfree threshold configurable per database",
+    "Report io-threads queue depth in INFO",
+    "Handle MOVED during MULTI in valkey-cli",
+    "Fix memory leak in module key-space notifications",
+    "Use monotonic clock for cluster node timeouts",
+    "Add HGETDEL command",
+    "Reduce latency spike when AOF rewrite starts",
+    "Free client query buffer after large pipeline",
+    "Allow TLS certificate reload without restart",
+    "Fix flaky test: replication with diskless load",
+    "Add RDB checksum verify on replica load",
+    "Expose primary link down time in ROLE output",
+    "Cluster bus: send PONG after failover vote",
+    "Document new config lazyfree-lazy-user-flush",
+    "Lua: limit script cache memory",
+    "Speed up ZRANGESTORE for large ranges",
+    "Fix overflow in OBJECT FREQ for big counters",
+    "valkey-benchmark: add --rps option",
+    "Atomic slot migration: handle target restart",
+    "Remove unused dict scan callback argument",
+]
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _series(rng, until):
+    """Reviewer-court burn-down for the assigned PRs, sampled on change."""
+    c = {"reviewer": 92, "author": 10, "tsc": 14, "merge_ready": 0, "draft": 2}
+    out = [dict(t=iso(ROOM_START), to_author=0, to_reviewer=0, **c)]
+    t = ROOM_START
+    while True:
+        t += timedelta(minutes=rng.choice([3, 4, 5, 6]))
+        if t >= min(until, ROOM_END):
+            break
+        elapsed = (t - ROOM_START).total_seconds() / 3600
+        to_author = rng.choice([1, 1, 2, 2, 3, 3])
+        # authors start answering after the first hour
+        to_reviewer = rng.choice([0, 0, 0, 1, 2]) if elapsed > 0.8 else 0
+        to_reviewer = min(to_reviewer, c["author"])
+        approve = rng.choice([0, 0, 0, 1]) if c["reviewer"] > 5 else 0
+        merged = 1 if c["merge_ready"] and rng.random() < 0.4 else 0
+        to_author = min(to_author, c["reviewer"] - approve)
+        c["reviewer"] += to_reviewer - to_author - approve
+        c["author"] += to_author - to_reviewer
+        c["merge_ready"] += approve - merged
+        out.append(dict(t=iso(t), to_author=to_author, to_reviewer=to_reviewer, **c))
+    return out
+
+
+def _levels(points, thresholds, reached_at):
+    level = sum(1 for th in thresholds if points >= th)
+    return {
+        "level": level,
+        "points": points,
+        "points_floor": int(points),
+        "previous_threshold": thresholds[level - 1] if level else 0,
+        "next_threshold": thresholds[level] if level < len(thresholds) else None,
+        "reached": [{"level": i + 1, "threshold": thresholds[i], "at": iso(reached_at[i])}
+                    for i in range(level)],
+    }
+
+
+def _ci_runs(now):
+    runs = []
+    t = now - timedelta(minutes=7)
+    plan = ["success", "success", "success", "failure", "failure", "success",
+            "success", "success", "success", "success"]
+    rid = 46300000000
+    n = 0
+    if now < ROOM_END:   # one run still going
+        runs.append({"status": "in_progress", "conclusion": None, "started_at": iso(t),
+                     "finished_at": None})
+        t -= timedelta(minutes=31)
+    for c in plan:
+        runs.append({"status": "completed", "conclusion": c, "started_at": iso(t),
+                     "finished_at": iso(t + timedelta(minutes=27))})
+        t -= timedelta(minutes=34)
+    for r in runs:
+        rid -= 1
+        k = 1 + (rid % 3)
+        commits = []
+        for j in range(k):
+            pr = 5560 + (n * 7 + j * 3) % 90
+            commits.append({"sha": "%040x" % (rid * 31 + j), "title": TITLES[(n + j) % len(TITLES)] + " (#%d)" % pr, "pr": pr})
+        n += 1
+        r.update({"id": rid, "head_sha": commits[-1]["sha"], "base_sha": "%040x" % (rid * 17),
+                  "html_url": "", "commits": commits, "total_commits": k, "truncated": False,
+                  "range_known": True, "absorbed_runs": [],
+                  "covers_multiple_commits": k > 1, "superseded_by_later_run": False})
+    return runs
+
+
+def build_demo_state(phase="during", victories=False):
+    now = NOW[phase]
+    rng = random.Random(7)
+    series = _series(rng, now) if phase != "before" else []
+    room_now = dict(series[-1]) if series else {"reviewer": 94, "author": 9, "tsc": 13, "merge_ready": 0, "draft": 2}
+    for k in ("t", "to_author", "to_reviewer"):
+        room_now.pop(k, None)
+    started = phase != "before"
+    points = {"before": 0.0, "during": 34.5, "after": 63.25}[phase]
+    with_outcome = {"before": None, "during": 31, "after": 52}[phase]
+    room_reached = [ROOM_START + timedelta(minutes=m) for m in (24, 58, 91, 152, 0, 0, 0)]
+
+    def window(start, end, status, prs, kinds, rereviews, nudges, decided, pending):
+        return {
+            "start": iso(start), "end": iso(end), "status": status,
+            "prs_with_outcome": prs, "by_kind": kinds, "rereviews": rereviews, "nudges": nudges,
+            "assigned_total": 120, "assigned_open_at_start": 118 if status != "before" else None,
+            "assigned_with_outcome": prs if status != "before" else None,
+            "open_at_start": 515 if status != "before" else None,
+            "decisions": {"pending_at_start": pending, "decided": decided},
+        }
+
+    room_kinds = ({"merged_after_review": 6, "feedback_given": 17, "closed_with_reason": 3, "decision_recorded": 5}
+                  if phase == "during" else
+                  {"merged_after_review": 11, "feedback_given": 26, "closed_with_reason": 6, "decision_recorded": 9}
+                  if phase == "after" else None)
+    room = window(ROOM_START, ROOM_END, phase, with_outcome, room_kinds,
+                  {"before": None, "during": 7, "after": 15}[phase],
+                  {"before": None, "during": 4, "after": 6}[phase],
+                  {"before": None, "during": 9, "after": 21}[phase], 112 if started else None)
+    room["courts"] = {"scope": "assigned open PRs", "now": room_now, "series": series}
+    room["levels"] = _levels(points, ROOM_THRESHOLDS, room_reached)
+
+    gseries = []
+    gt, gv = GLOBAL_START, 322
+    grng = random.Random(3)
+    while gt <= now:
+        gseries.append({"t": iso(gt), "reviewer": gv, "author": 62, "tsc": 101, "merge_ready": 3, "draft": 33,
+                        "to_author": 0, "to_reviewer": 0})
+        gt += timedelta(seconds=900)
+        gv = max(250, gv + grng.choice([-1, 0, 0, 0, 1]))
+    gpoints = {"before": 95.125, "during": 131.625, "after": 162.75}[phase]
+    glob = window(GLOBAL_START, GLOBAL_END, "during", 83 + (with_outcome or 0), None, 30, 10, 3, 114)
+    glob.update({"assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": with_outcome or 0,
+                 "open_at_start": 493})
+    glob["by_kind"] = {"merged_after_review": 24, "feedback_given": 45, "closed_with_reason": 11, "decision_recorded": 3}
+    glob["courts"] = {"scope": "all open PRs in the primary repo",
+                      "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
+                      "series": gseries}
+    glob["levels"] = _levels(gpoints, GLOBAL_THRESHOLDS,
+                             [datetime(2026, 12, 7, 5, 58, tzinfo=timezone.utc),
+                              datetime(2026, 12, 11, 19, 20, tzinfo=timezone.utc)] + [now] * 4)
+    pre = window(PRE_START, ROOM_START, "during" if phase == "before" else "after", 6,
+                 {"merged_after_review": 1, "feedback_given": 4, "closed_with_reason": 1, "decision_recorded": 0},
+                 0, 1, 0, 113)
+
+    feed = []
+    ref = min(now, ROOM_END - timedelta(minutes=1))   # recorded events stop at the room end
+    if started:
+        for i in range(12):
+            at = ref - timedelta(minutes=2 + i * 9)
+            kind = ["feedback_given", "merged_after_review", "feedback_given", "decision_recorded",
+                    "closed_with_reason", "nudged", "feedback_given", "merged_after_review"][i % 8]
+            feed.append({"number": 5650 - i * 37, "title": TITLES[i], "kind": kind, "at": iso(at),
+                         "windows": ["room", "global"] if kind != "nudged" else [], "assigned": i % 3 != 2})
+    else:
+        for i in range(4):
+            feed.append({"number": 5590 - i * 11, "title": TITLES[12 + i], "kind": "feedback_given",
+                         "at": iso(now - timedelta(hours=3 + i)), "windows": ["pre_meeting", "global"],
+                         "assigned": True})
+
+    rerev = [] if not started else [
+        {"number": 5421 + i * 13, "title": TITLES[(i + 5) % len(TITLES)],
+         "waiting_since": iso(ref - timedelta(minutes=34 - i * 7)), "assigned": True} for i in range(5)]
+    reasons = ["first_review", "needs_nudge", "approval_stale_head", "first_review", "review",
+               "needs_more_approvals", "first_review", "review"]
+    pool = [{"number": 4810 + i * 61, "title": TITLES[(i + 14) % len(TITLES)], "age_days": 40 + i * 23,
+             "turn": "reviewer", "reason": reasons[i], "labels": []} for i in range(8)]
+
+    runs = _ci_runs(now)
+    fail = [r for r in runs if r["conclusion"] == "failure"]
+    state = {
+        "schema_version": 2,
+        "demo": True,
+        "generated_at": iso(now),
+        "last_full_snapshot": iso(now - timedelta(minutes=6)),
+        "title": "PR PRISON",
+        "primary_repo": "valkey-io/valkey",
+        "windows": {"room": room, "global": glob, "pre_meeting": pre},
+        "assignments": {"loaded": True, "assigned_total": 120, "assigned_open_now": sum(room_now.values()),
+                        "attendees": 12, "pool_total": 30, "warnings": []},
+        "backlog": {"repo": "valkey-io/valkey", "open": 518 - (with_outcome or 0) // 4, "draft": 33,
+                    "ready": 485 - (with_outcome or 0) // 4, "ready_no_human_review": 208,
+                    "major_decision_pending": 112 - ({"before": 0, "during": 9, "after": 21}[phase]),
+                    "age_buckets": {"all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},
+                                    "ready": {"lt_30d": 167, "d30_90": 140, "d90_365": 129, "gt_365d": 49}},
+                    "open_at_room_start": 515 if started else None, "open_at_global_start": 493,
+                    "delta_since_room_start": (-(with_outcome or 0) // 4) if started else None,
+                    "delta_since_global_start": 25,
+                    "series": [{"t": s["t"], "open": 493 + i // 20} for i, s in enumerate(gseries)]},
+        "turns": {
+            "all_open": {"total": 518, "by_turn": {"author": 70, "reviewer": 310, "tsc": 102, "merge_ready": 3, "none": 33},
+                         "by_reason": {"needs_nudge": 100, "first_review": 110, "rereview_after_author_response": 65},
+                         "needs_nudge": 100, "back_to_reviewer_in_room": 9, "back_to_reviewer_in_global": 40},
+            "assigned_open": {"total": sum(room_now.values()),
+                              "by_turn": {"author": room_now["author"], "reviewer": room_now["reviewer"],
+                                          "tsc": room_now["tsc"], "merge_ready": room_now["merge_ready"],
+                                          "none": room_now["draft"]},
+                              "by_reason": {}, "needs_nudge": 6, "back_to_reviewer_in_room": 9,
+                              "back_to_reviewer_in_global": 12},
+            "ready_for_rereview": rerev,
+        },
+        "feed": feed,
+        "pool": pool,
+        "secondary": [
+            {"repo": "valkey-io/valkey-doc", "open_now": 16,
+             "history": [{"t": iso(GLOBAL_START - timedelta(weeks=8 - i)), "open": v, "source": "weekly"}
+                         for i, v in enumerate([22, 21, 19, 20, 18, 18, 17, 16])]},
+            {"repo": "valkey-io/valkey-io.github.io", "open_now": 36,
+             "history": [{"t": iso(GLOBAL_START - timedelta(weeks=8 - i)), "open": v, "source": "weekly"}
+                         for i, v in enumerate([29, 30, 31, 33, 32, 34, 35, 36])]},
+        ],
+        "ci": {"workflow": "ci.yml", "branch": "unstable",
+               "status": {"state": "passing", "latest_at": runs[1 if runs[0]["status"] != "completed" else 0]["finished_at"],
+                          "failure_began_at": None, "failure_began_exact": True,
+                          "failure_after_room_start": bool(fail) and started,
+                          "failure_after_global_start": bool(fail)},
+               "runs": runs},
+        "rate_limit": {"remaining": 4490, "limit": 5000, "reset_at": iso(now + timedelta(minutes=40)),
+                       "points_last_hour": 160, "points_since_start": 900, "calls_since_start": 400,
+                       "rest_calls_since_start": 60},
+        "errors": [],
+        "victories": [{"id": i, "title": ti, "reached_at": iso(at)} for i, ti, at in VICTORIES] if victories else [],
+        "history": {"sessions": 0, "total_prs_with_outcome": 0, "burndown": []},
+    }
+    return state
+
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python3 -m pr_prison.web.demo",
+                                 description="Serve or write a demo state.json for the room screen.")
+    ap.add_argument("--phase", choices=sorted(NOW), default="during")
+    ap.add_argument("--port", type=int, default=8321, help="loopback port")
+    ap.add_argument("--victories", action="store_true", help="add the three demo victories")
+    ap.add_argument("--write", metavar="PATH", help="write the demo state.json and exit")
+    args = ap.parse_args(argv)
+    state = build_demo_state(args.phase, args.victories)
+    if args.write:
+        Path(args.write).write_text(json.dumps(state, indent=1) + "\n")
+        return 0
+    path = Path(tempfile.mkdtemp(prefix="pr-prison-demo-")) / "state.json"
+    path.write_text(json.dumps(state))
+    _, url = start_server(path, args.port)
+    nominal = NOW[args.phase]
+    print(f"demo ({args.phase}): {url}?now={iso(nominal)}   (add &theme=light for the light theme)",
+          file=sys.stderr)
+    t0 = time.monotonic()
+    try:
+        while True:
+            time.sleep(15)
+            state["generated_at"] = iso(nominal + timedelta(seconds=time.monotonic() - t0))
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(state))
+            tmp.replace(path)
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

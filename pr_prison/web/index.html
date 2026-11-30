@@ -2,250 +2,918 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PR Prison</title>
 <style>
-  :root{color-scheme:dark}
-  body{background:#0a0e14;color:#c9d4e3;font-family:'SF Mono',SFMono-Regular,Consolas,Menlo,monospace;margin:0;padding:18px;min-height:100vh;box-sizing:border-box}
-  *{box-sizing:border-box}
-  a{color:#38bdf8;text-decoration:none}
-  .hdr{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #1c2636;padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap;gap:6px}
-  .hdr h1{margin:0;font-size:22px;letter-spacing:3px;color:#e8eef7}
-  .hdr h1 .lock{color:#f5a623}
-  .meta{font-size:12px;color:#5d7290;text-align:right}
-  .meta b{color:#7fd1b9}
-  .tiles{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:10px;margin-bottom:14px}
-  .tile{background:#101826;border:1px solid #1c2636;border-radius:8px;padding:12px 14px}
-  .tile .lbl{font-size:11px;letter-spacing:2px;color:#5d7290;margin-bottom:4px}
-  .tile .big{font-size:38px;font-weight:700;color:#e8eef7;line-height:1}
-  .tile .sub{font-size:12px;margin-top:6px}
-  .good{color:#4ade80}.warn{color:#f5a623}.accent{color:#38bdf8}.dim2{color:#5d7290}
-  .ticker{background:#0e1a12;border:1px solid #1f4029;border-radius:8px;padding:10px 14px;font-size:14px;margin-bottom:14px;color:#a7e8c3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:20px}
-  .ticker.idle{background:#101826;border-color:#1c2636;color:#5d7290}
-  .cols{display:grid;grid-template-columns:1.1fr 1fr;gap:10px;margin-bottom:14px}
-  .panel{background:#101826;border:1px solid #1c2636;border-radius:8px;padding:12px 14px}
-  .panel h2{margin:0 0 9px;font-size:12px;letter-spacing:2px;color:#5d7290;font-weight:600}
-  .panel h2 .who{color:#c084fc}
-  .panel h2 .who-r{color:#38bdf8}
-  .row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #16202f;font-size:13px;align-items:baseline}
-  .row:last-child{border-bottom:0}
-  .prn{color:#38bdf8;font-weight:700;flex-shrink:0}
-  .ttl{color:#c9d4e3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-  .badge{font-size:10px;letter-spacing:1px;padding:2px 7px;border-radius:99px;flex-shrink:0;white-space:nowrap}
-  .b-merge{background:#14301f;color:#4ade80;border:1px solid #1f4029}
-  .b-close{background:#2b1a1a;color:#f08080;border:1px solid #4a2525}
-  .b-appr{background:#132a3a;color:#38bdf8;border:1px solid #1d3d54}
-  .b-small{background:#2e2512;color:#f5a623;border:1px solid #4a3b1c}
-  .b-ready{background:#241a33;color:#c084fc;border:1px solid #3b2a52}
-  .b-ship{background:#123524;color:#5eead4;border:1px solid #1d5c3f;font-weight:700}
-  .b-final{background:#2e2512;color:#fbbf24;border:1px solid #4a3b1c}
-  .b-stale{background:#1c2636;color:#8aa0bb;border:1px solid #2a3850}
-  .dim{color:#5d7290;font-size:12px;flex-shrink:0}
-  .stack{display:flex;flex-direction:column;gap:10px}
-  .crew{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
-  .card{background:#101826;border:1px solid #1c2636;border-radius:8px;padding:10px 12px}
-  .card .nmrow{display:flex;align-items:center;gap:8px;margin-bottom:7px}
-  .card img{width:28px;height:28px;border-radius:50%;border:1px solid #2a3850}
-  .card .nm{font-size:14px;color:#e8eef7;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .card .mtag{font-size:9px;letter-spacing:1px;color:#c084fc;border:1px solid #3b2a52;border-radius:99px;padding:1px 6px;flex-shrink:0}
-  .card .st{display:flex;justify-content:space-between;font-size:12px;color:#8aa0bb;padding:1.5px 0}
-  .card .st b{color:#7fd1b9;font-weight:600}
-  .foot{margin-top:12px;font-size:11px;color:#3f5068;letter-spacing:1px;text-align:center}
-  .empty{color:#3f5068;font-size:12px;padding:8px 0}
-  .stalewarn{color:#f08080}
+/* Room screen for the PR Prison meeting. Self-contained: no external
+   resources are loaded. Sizes scale with the smaller of viewport width and
+   height, so 1920x1080 (TV) and 1280x720 (Zoom share) both fit one screen.
+   At 1920x1080 the root size is 22px; the smallest text is 0.85rem (about
+   19px). Two views: room (assigned PRs, room window) and world (all open
+   PRs, global window). */
+:root{
+  color-scheme:dark;
+  --bg:#0b0f17; --panel:#151c28; --panel2:#1e2737; --line:#66738a;
+  --text:#f2f5f9; --muted:#c3cdda;
+  --c-rev:#f5b942; --c-auth:#6cb8ff; --c-tsc:#c9a2ff; --c-merge:#4fd08a; --c-draft:#97a1b3;
+  --lvl:#5ec8e8; --lvl-area:#1d4a5a; --band:#3b3420; --pass:#4fd08a; --fail:#ff8a80; --run:#6cb8ff;
+  --stale-bg:#ffcf5c; --stale-text:#1a1300; --win-bg:#173d2a; --win-line:#4fd08a; --link:#8cc8ff;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#e6eaf0; --panel:#ffffff; --panel2:#eef1f6; --line:#7d8a9e;
+  --text:#0e1726; --muted:#36425a;
+  --c-rev:#9a5500; --c-auth:#1b5fae; --c-tsc:#6a3db8; --c-merge:#17703d; --c-draft:#5a6476;
+  --lvl:#0b6a87; --lvl-area:#bfe3ee; --band:#f6e7c4; --pass:#17703d; --fail:#b3261e; --run:#1b5fae;
+  --stale-bg:#8a4b00; --stale-text:#ffffff; --win-bg:#dcf2e4; --win-line:#17703d; --link:#0b4f9c;
+}
+html{font-size:max(13px, min(1.15vw, 2.04vh))}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:system-ui,"DejaVu Sans","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  font-variant-numeric:tabular-nums;line-height:1.2}
+.page{height:100vh;display:grid;gap:0.55rem;padding:0.65rem 0.9rem;
+  grid-template-rows:auto auto minmax(0,1.6fr) minmax(0,1fr) auto auto}
+.panel{background:var(--panel);border-radius:0.5rem;padding:0.65rem 0.9rem;min-height:0;overflow:hidden;
+  border:2px solid var(--panel2)}
+h2{margin:0 0 0.4rem;font-size:0.95rem;font-weight:700;color:var(--muted);letter-spacing:0.04em;text-transform:uppercase}
+.muted{color:var(--muted)}
+.hidden{display:none !important}
+a{color:var(--link)}
+
+/* header */
+.hdr{display:flex;align-items:center;gap:1.1rem;flex-wrap:wrap}
+.brand{font-size:1.7rem;font-weight:800;letter-spacing:0.08em}
+.hdr .repo{font-size:1.1rem;font-weight:600}
+.hdr .win{font-size:1rem;color:var(--muted)}
+.hdr .clock{margin-left:auto;font-size:1.45rem;font-weight:700}
+.hdr .upd{font-size:1rem;color:var(--muted)}
+.views{font-size:0.85rem;display:flex;gap:0.5rem}
+.views a{color:var(--muted);text-decoration:none;padding:0.1rem 0.4rem;border-radius:0.25rem;border:2px solid transparent}
+.views a[aria-current="page"]{color:var(--text);border-color:var(--line)}
+.tag{font-size:0.85rem;font-weight:800;padding:0.15rem 0.5rem;border-radius:0.3rem;border:2px solid var(--text)}
+.stale{background:var(--stale-bg);color:var(--stale-text);font-weight:800;font-size:1rem;
+  padding:0.25rem 0.7rem;border-radius:0.3rem}
+
+/* victories */
+.wins{display:flex;flex-wrap:wrap;gap:0.35rem 0.55rem}
+.win1{flex:1 1 auto;background:var(--win-bg);border-left:0.4rem solid var(--win-line);border-radius:0.35rem;
+  padding:0.4rem 0.9rem;font-size:1.15rem;font-weight:700;display:flex;gap:1rem;align-items:baseline}
+.win1 .meta{font-weight:400}
+.win1.celebrate{animation:cheer 2s ease-out 1}
+@keyframes cheer{0%{box-shadow:0 0 0 0 var(--win-line)}30%{box-shadow:0 0 0 0.4rem var(--win-line)}100%{box-shadow:0 0 0 0 transparent}}
+
+/* row 2 */
+.row2{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:0.55rem;min-height:0}
+.main{display:grid;grid-template-rows:auto auto auto auto minmax(0,1fr);gap:0.4rem}
+.top{display:flex;gap:1.2rem;align-items:flex-end;justify-content:space-between}
+.bigline{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
+.bignum{font-size:4.4rem;font-weight:800;color:var(--c-rev);line-height:0.95}
+.biglabel{font-size:1.25rem;font-weight:700}
+.bigsub{font-size:1rem;color:var(--muted);margin-top:0.2rem}
+.mini{display:flex;align-items:center;gap:0.5rem;font-size:0.85rem;color:var(--muted);flex-shrink:0}
+.mini svg{width:9rem;height:2.6rem;display:block}
+.stack{display:flex;height:1.5rem;border-radius:0.3rem;overflow:hidden;background:var(--panel2);gap:3px}
+.stack div{min-width:0}
+.legend{display:flex;flex-wrap:wrap;gap:0.3rem 1.2rem;margin:0;padding:0;list-style:none;font-size:0.95rem}
+.legend li{display:flex;align-items:center;gap:0.35rem}
+.sw{display:inline-block;width:0.9rem;height:0.9rem;border-radius:0.15rem}
+.chead{display:flex;gap:1.6rem;flex-wrap:wrap;align-items:baseline;font-size:1rem;margin-top:0.2rem}
+.chead b{font-size:1.3rem}
+.chart{min-height:0;position:relative}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.chart text{font-family:inherit}
+
+.level{display:flex;flex-direction:column;gap:0.45rem;position:relative}
+.lvlline{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
+.lvlnum{font-size:3rem;font-weight:800;color:var(--lvl)}
+.lvlpts{font-size:1.5rem;font-weight:700}
+.lvlnext{font-size:1.05rem;color:var(--muted)}
+.lbar{position:relative;height:1.5rem;background:var(--panel2);border-radius:0.3rem;border:2px solid var(--line)}
+.lbar .fill{position:absolute;left:0;top:0;bottom:0;background:var(--lvl);width:0}
+.lends{display:flex;justify-content:space-between;font-size:0.85rem;color:var(--muted);margin-top:-0.2rem}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:0.3rem 0.8rem;margin:0.3rem 0 0;font-size:0.95rem}
+.facts dt{font-weight:800;text-align:right}
+.facts dd{margin:0;color:var(--muted)}
+.lvlup{position:absolute;top:0.6rem;right:0.8rem;font-size:1.1rem;font-weight:800;color:var(--bg);
+  background:var(--lvl);padding:0.2rem 0.6rem;border-radius:0.3rem}
+.level.glow{animation:glow 2s ease-out 1}
+@keyframes glow{0%{box-shadow:0 0 0 0 var(--lvl)}25%{box-shadow:0 0 0 0.35rem var(--lvl)}100%{box-shadow:0 0 0 0 transparent}}
+
+/* cards */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0.55rem;min-height:0}
+.card{display:flex;flex-direction:column;min-height:0}
+ul.list{list-style:none;margin:0 0 0.4rem;padding:0;font-size:0.95rem}
+ul.list li{display:flex;gap:0.5rem;align-items:baseline;padding:0.16rem 0;border-bottom:2px solid var(--panel2);min-width:0}
+ul.list li:last-child{border-bottom:0}
+ul.list li.two{flex-wrap:wrap}
+.prn{font-weight:800;flex-shrink:0}
+.ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.two .ttl{flex-basis:100%}
+.meta{color:var(--muted);flex-shrink:0;font-size:0.9rem}
+.kind{font-weight:700}
+.empty{color:var(--muted);font-size:0.95rem;margin:0 0 0.4rem}
+h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
+.ci-strip{display:flex;gap:4px;margin-bottom:0.3rem}
+.ci-strip div{flex:1;min-width:0;text-align:center;font-size:0.85rem;font-weight:800;padding:0.22rem 0;border-radius:0.2rem;
+  border:2px solid var(--line)}
+.ci-strip .pass{background:var(--pass);color:var(--bg);border-color:var(--pass)}
+.ci-strip .fail{background:var(--fail);color:var(--bg);border-color:var(--fail)}
+.ci-strip div.run{flex:1.9;}
+.ci-strip .run{color:var(--text);border-color:var(--run);border-style:dashed}
+.ci-strip .other{color:var(--muted)}
+.ci-state{font-size:1.05rem;font-weight:800;margin-bottom:0.3rem;display:flex;gap:0.6rem;flex-wrap:wrap;align-items:baseline}
+.ci-state .pass{color:var(--pass)} .ci-state .fail{color:var(--fail)}
+.ci-state a{font-size:0.9rem;font-weight:600;margin-left:auto}
+
+/* bottom */
+.bottom{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0.55rem}
+.repos{display:flex;gap:1.4rem;flex-wrap:wrap;align-items:center}
+.repo1{display:flex;align-items:center;gap:0.6rem;font-size:0.95rem}
+.repo1 b{font-size:1.5rem}
+.repo1 svg{width:6rem;height:2.2rem;display:block}
+.world{display:flex;gap:0.3rem 1.4rem;flex-wrap:wrap;align-items:baseline;font-size:1rem}
+.world b{font-size:1.5rem}
+.commentary{font-size:1.1rem;padding:0.45rem 0.9rem;border-left:0.35rem solid var(--lvl)}
+
+.fade{transition:opacity 350ms ease}
+.dim{opacity:0.25}
+
+@media (max-width:1000px){
+  html{font-size:15px}
+  .page{height:auto;grid-template-rows:none}
+  .row2,.cards,.bottom{grid-template-columns:1fr}
+  .chart{height:16rem}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important}
+}
 </style>
 </head>
 <body>
-  <div class="hdr">
-    <h1><span class="lock">&#128274;</span> <span id="title">PR PRISON</span> &mdash; MISSION CONTROL</h1>
-    <div class="meta">TARGET <b id="repo">&mdash;</b> &nbsp;&middot;&nbsp; STARTED <b id="started">&mdash;</b> &nbsp;&middot;&nbsp; ELAPSED <b id="elapsed">&mdash;</b> &nbsp;&middot;&nbsp; <span id="fresh">&mdash;</span></div>
-  </div>
+<div class="page">
+  <header class="hdr">
+    <span class="brand">PR PRISON</span>
+    <span class="repo" id="repo"></span>
+    <span class="tag hidden" id="demo">DEMO DATA</span>
+    <span class="win" id="win"></span>
+    <span class="stale hidden" id="stale" role="status"></span>
+    <span class="clock" id="clock"></span>
+    <span class="upd" id="upd"></span>
+    <nav class="views" aria-label="View">
+      <a id="v-room" href="?view=room">Room</a>
+      <a id="v-world" href="?view=world">World</a>
+    </nav>
+  </header>
 
-  <div class="tiles">
-    <div class="tile">
-      <div class="lbl">OPEN PRS &mdash; THE BACKLOG</div>
-      <div class="big" id="open-count">&mdash;</div>
-      <div class="sub" id="backlog-sub"></div>
-    </div>
-    <div class="tile">
-      <div class="lbl">FREED</div>
-      <div class="big good" id="freed-count">&mdash;</div>
-      <div class="sub" id="freed-sub"></div>
-    </div>
-    <div class="tile">
-      <div class="lbl">DIFF CLEARED (TEAM)</div>
-      <div class="big accent" id="diff-cleared">&mdash;</div>
-      <div class="sub" id="diff-sub"><span class="accent">this session</span></div>
-    </div>
-    <div class="tile">
-      <div class="lbl">REVIEW COMMENTS</div>
-      <div class="big" id="comment-count">&mdash;</div>
-      <div class="sub" id="comment-sub"></div>
-    </div>
-  </div>
+  <div class="wins" id="wins"></div>
 
-  <div class="ticker idle" id="ticker">Waiting for the first liberation&hellip;</div>
-
-  <div class="cols">
-    <div class="panel">
-      <h2>&#9613;RECENTLY FREED</h2>
-      <div id="freed-list"><div class="empty">Nothing freed yet &mdash; the session just started.</div></div>
-    </div>
-    <div class="stack">
-      <div class="panel">
-        <h2>&#9613;MERGE QUEUE &mdash; <span class="who">MAINTAINERS</span> &middot; closest to done</h2>
-        <div id="merge-queue"><div class="empty">No ship-ready PRs right now.</div></div>
+  <div class="row2">
+    <section class="panel main" aria-label="Open PRs">
+      <div class="top">
+        <div>
+          <div class="bigline">
+            <span class="bignum" id="big">-</span>
+            <span class="biglabel" id="biglabel">Assigned PRs waiting on a reviewer</span>
+          </div>
+          <div class="bigsub" id="bigsub"></div>
+        </div>
+        <div class="mini" id="mini"></div>
       </div>
-      <div class="panel">
-        <h2>&#9613;PICK UP NEXT &mdash; <span class="who-r">REVIEWERS</span> &middot; waiting on review</h2>
-        <div id="review-queue"><div class="empty">Loading&hellip;</div></div>
+      <div class="stack" id="stack" aria-hidden="true"></div>
+      <ul class="legend" id="legend"></ul>
+      <div class="chead" id="chead"></div>
+      <div class="chart" id="chart"><svg id="burn" role="img" aria-label="Points still needed for the next level"></svg></div>
+    </section>
+
+    <section class="panel level" id="levelp" aria-label="Level">
+      <h2 id="levelh">Room level</h2>
+      <span class="lvlup hidden" id="lvlup"></span>
+      <div class="lvlline">
+        <span class="lvlnum" id="lvl">Level -</span>
+        <span class="lvlpts" id="pts"></span>
       </div>
-    </div>
+      <div class="lvlnext" id="lvlnext"></div>
+      <div class="lbar"><div class="fill" id="lfill"></div></div>
+      <div class="lends"><span id="lfrom"></span><span id="lto"></span></div>
+      <dl class="facts" id="facts"></dl>
+    </section>
   </div>
 
-  <div class="panel">
-    <h2>&#9613;CREW &mdash; UNRANKED &middot; DEPTH OVER SPEED</h2>
-    <div class="crew" id="crew"><div class="empty">No session activity yet.</div></div>
+  <div class="cards">
+    <section class="panel card">
+      <h2>Ready for re-review (author replied)</h2>
+      <ul class="list fade" id="rereview"></ul>
+      <h2>Finished your batch? Shared pool</h2>
+      <ul class="list fade" id="pool"></ul>
+    </section>
+    <section class="panel card">
+      <h2>Recent outcomes</h2>
+      <ul class="list fade" id="feed"></ul>
+    </section>
+    <section class="panel card">
+      <h2>Mainline CI on <span id="cibranch">unstable</span></h2>
+      <div class="ci-state"><span id="cistate"></span>
+        <a href="https://rainsupreme.github.io/valkey-daily-dashboard/#heatmap" target="_blank" rel="noopener noreferrer">Flaky test history (updated daily)</a></div>
+      <div class="ci-strip" id="cistrip"></div>
+      <div id="cidetail" class="fade"></div>
+    </section>
   </div>
 
-  <div class="foot" id="foot">PR PRISON</div>
+  <div class="bottom">
+    <section class="panel">
+      <h2>Other repos, open PRs</h2>
+      <div class="repos" id="repos"></div>
+    </section>
+    <section class="panel">
+      <h2 id="otherh"></h2>
+      <div class="world" id="other"></div>
+    </section>
+  </div>
+
+  <div class="panel commentary hidden" id="commentary"></div>
+</div>
 
 <script>
 "use strict";
-let state = null;
+// All recorded text (titles, commit subjects, repo names, victory titles)
+// goes in with textContent or createTextNode, never as an HTML string.
+var TZ = "America/Los_Angeles", TZ_LABEL = "PT";
+var POLL_MS = 15000, STALE_MS = 3 * 60 * 1000;
+var SVGNS = "http://www.w3.org/2000/svg";
+var params = new URLSearchParams(location.search);
+if (params.get("theme") === "light") document.documentElement.setAttribute("data-theme", "light");
+var forcedView = ["room", "world"].indexOf(params.get("view")) >= 0 ? params.get("view") : null;
+// ?now=<ISO time> runs the page clock from that time (demo and screenshots).
+var clockOffset = 0;
+(function () {
+  var n = params.get("now");
+  if (n && !isNaN(Date.parse(n))) clockOffset = Date.parse(n) - Date.now();
+})();
+function now() { return Date.now() + clockOffset; }
+function reduced() { return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); }
 
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
-  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const num = (n) => Number(n || 0).toLocaleString("en-US");
+var state = null, loadError = null, pageError = null;
 
-function prLink(repo, n, cls) {
-  return `<a class="${cls}" href="https://github.com/${esc(repo)}/pull/${n}" target="_blank" rel="noopener noreferrer">${n}</a>`;
+function $(id) { return document.getElementById(id); }
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = String(text);
+  return e;
+}
+function svg(tag, attrs, text) {
+  var e = document.createElementNS(SVGNS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = String(text);
+  return e;
+}
+function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+function num(v) { return (v === null || v === undefined || v === "" || isNaN(v)) ? null : Number(v); }
+function show(v) { return v === null || v === undefined ? "-" : String(v); }
+function t(s) { if (!s) return null; var x = Date.parse(s); return isNaN(x) ? null : x; }
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) {} return null; }
+function trimNum(v) { return Math.round(v * 100) / 100; }
+
+var fmtHM = new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+var fmtDay = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short", month: "short", day: "numeric"});
+var fmtWd = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short", day: "numeric"});
+var fmtWk = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short"});
+function hm(ms) { return ms === null ? "-" : fmtHM.format(new Date(ms)); }
+function day(ms) { return ms === null ? "-" : fmtDay.format(new Date(ms)).replace(",", ""); }
+function dur(ms) {
+  var m = Math.max(0, Math.round(ms / 60000));
+  if (m < 60) return m + " min";
+  var h = Math.floor(m / 60);
+  if (h >= 48) return Math.floor(h / 24) + " days " + (h % 24) + " h";
+  return h + " h " + (m % 60) + " min";
 }
 
-function badgeClass(entry) {
-  if (entry.tier === "ship") return "b-ship";
-  if (entry.tier === "near") return "b-final";
-  if (entry.tier === "small_stale") return "b-small";
-  if (entry.tier === "zero_reviews") return "b-appr";
-  if (entry.tier === "dense") return "b-ready";
-  return "b-stale";
-}
-
-function fmtElapsed(seconds) {
-  const h = String(Math.floor(seconds / 3600)).padStart(2, "0");
-  const m = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
-  const s = String(Math.floor(seconds % 60)).padStart(2, "0");
-  return `${h}:${m}:${s}`;
-}
-
-function render() {
-  if (!state) return;
-  const repo = state.repo;
-  const hist = state.history || null;  // present once session logs exist
-
-  $("title").textContent = state.title || "PR PRISON";
-  $("repo").textContent = repo;
-  $("started").textContent = new Date(state.session.start).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-
-  const b = state.backlog;
-  $("open-count").textContent = num(b.open_count);
-  const allDelta = hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">&#9660; ${num(hist.total_freed)} across all sessions</span>` : "";
-  const arrow = b.session_delta <= 0 ? "&#9660;" : "&#9650;";
-  $("backlog-sub").innerHTML = `<span class="good">${arrow} ${num(Math.abs(b.session_delta))} this session</span>${allDelta}`;
-
-  const f = state.freed;
-  $("freed-count").textContent = num(f.merged + f.closed);
-  const allFreed = hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">${num(hist.total_freed)} all sessions</span>` : "";
-  $("freed-sub").innerHTML = `<span class="good">${f.merged} merged</span> &middot; <span class="warn">${f.closed} closed</span>${allFreed}`;
-
-  $("diff-cleared").textContent = num(state.diff_cleared);
-  $("diff-sub").innerHTML = `<span class="accent">this session</span>` +
-    (hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">${num(hist.total_diff_cleared)} all sessions</span>` : "");
-
-  $("comment-count").textContent = num(state.comments.count);
-  $("comment-sub").innerHTML = `${num(state.comments.prs_touched)} PRs touched` +
-    (hist ? ` &nbsp;&middot;&nbsp; <span class="dim2">${num(hist.total_comments)} all sessions</span>` : "");
-
-  // ticker: latest freed event
-  const events = f.events || [];
-  if (events.length) {
-    const e = events[0];
-    const verb = e.merged ? "MERGED" : "CLOSED";
-    $("ticker").className = "ticker";
-    $("ticker").innerHTML = `&#127881; <b>PR ${prLink(repo, e.number, "prn")} ${verb}</b> &mdash; ${esc(e.title)} (+${num(e.loc)} lines cleared)`;
+// Count-up for numbers; a direct set when motion is reduced.
+function setNum(node, v, suffix) {
+  suffix = suffix || "";
+  if (v === null) { node._v = null; node.textContent = "-" + suffix; return; }
+  var from = node._v;
+  node._v = v;
+  if (from === null || from === undefined || from === v || reduced() || document.hidden) {
+    node.textContent = v + suffix; return;
   }
-
-  $("freed-list").innerHTML = events.length ? events.slice(0, 10).map((e) => `
-    <div class="row"><span class="dim">${e.closed_at ? new Date(e.closed_at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : ""}</span>
-      ${prLink(repo, e.number, "prn")}<span class="ttl">${esc(e.title)}</span>
-      <span class="badge ${e.merged ? "b-merge" : "b-close"}">${e.merged ? "MERGED" : "CLOSED"}</span>
-      <span class="dim">+${num(e.loc)}</span></div>`).join("")
-    : '<div class="empty">Nothing freed yet &mdash; the session just started.</div>';
-
-  const q = state.queues || {merge: [], review: []};
-  $("merge-queue").innerHTML = q.merge.length ? q.merge.map((e) => `
-    <div class="row">${prLink(repo, e.number, "prn")}<span class="ttl">${esc(e.title)}</span>
-      <span class="badge ${badgeClass(e)}">${esc(e.badge)}</span><span class="dim">+${num(e.loc)}</span></div>`).join("")
-    : '<div class="empty">No ship-ready PRs right now.</div>';
-
-  $("review-queue").innerHTML = q.review.length ? q.review.map((e) => `
-    <div class="row">${prLink(repo, e.number, "prn")}<span class="ttl">${esc(e.title)}</span>
-      ${e.badge ? `<span class="badge ${badgeClass(e)}">${esc(e.badge)}</span>` : ""}
-      <span class="dim">${e.age_days}d</span></div>`).join("")
-    : '<div class="empty">Review queue is empty. Incredible.</div>';
-
-  const crew = Object.entries(state.crew || {});
-  $("crew").innerHTML = crew.length ? crew.map(([login, c]) => `
-    <div class="card">
-      <div class="nmrow">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ""}
-        <span class="nm" title="${esc(login)}">${esc(c.display || login)}</span>
-        ${c.merger ? '<span class="mtag">MERGER</span>' : ""}</div>
-      <div class="st"><span>comments</span><b>${num(c.comments)}</b></div>
-      <div class="st"><span>PRs touched</span><b>${num(c.prs_touched)}</b></div>
-      <div class="st"><span>merges</span><b>${num(c.merges)}</b></div>
-    </div>`).join("")
-    : '<div class="empty">No session activity yet.</div>';
-
-  $("foot").textContent = `${state.title} · CREW WALL IS UNRANKED — DEPTH OVER SPEED`;
+  var t0 = performance.now(), d = 400;
+  (function step(ts) {
+    if (node._v !== v) return;
+    var f = Math.min(1, Math.max(0, (ts - t0) / d));
+    node.textContent = Math.round(from + (v - from) * f) + suffix;
+    if (f < 1) requestAnimationFrame(step);
+  })(t0);
+}
+// Short fade when a list's content changes.
+function fadeIn(node) {
+  if (reduced()) return;
+  node.classList.add("dim");
+  requestAnimationFrame(function () { requestAnimationFrame(function () { node.classList.remove("dim"); }); });
+}
+function fillList(ul, items, row, emptyText, max) {
+  items = (items || []).slice(0, max);
+  var key = JSON.stringify([items, emptyText]);
+  if (ul._key === key) return;
+  var first = ul._key === undefined;
+  ul._key = key;
+  clear(ul);
+  if (!items.length) { ul.appendChild(el("li", "empty", emptyText)); }
+  items.forEach(function (it) { ul.appendChild(row(it)); });
+  if (!first) fadeIn(ul);
 }
 
-function tick() {
-  if (!state) return;
-  const startMs = new Date(state.session.start).getTime();
-  $("elapsed").textContent = fmtElapsed(Math.max(0, (Date.now() - startMs) / 1000));
-  const ageS = (Date.now() - new Date(state.generated_at).getTime()) / 1000;
-  $("fresh").innerHTML = ageS > 120
-    ? `<span class="stalewarn">DATA ${Math.floor(ageS / 60)}m STALE</span>`
-    : `<span class="dim2">data ${Math.floor(ageS)}s ago</span>`;
+function phaseOf(w) {
+  var s = t(w.start), e = t(w.end), n = now();
+  if (s !== null && n < s) return "before";
+  if (e !== null && n >= e) return "after";
+  return "during";
+}
+// Room view during the room window, world view at any other time.
+function currentView() {
+  if (forcedView) return forcedView;
+  return phaseOf(state.windows.room) === "during" ? "room" : "world";
+}
+// The global window is one calendar week anywhere on Earth: its first day is
+// the start seen at UTC+14, its last day the end seen at UTC-12.
+function weekLabel(g) {
+  var f = new Intl.DateTimeFormat("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric"});
+  var a = t(g.start), b = t(g.end);
+  if (a === null || b === null) return "";
+  return f.format(new Date(a + 14 * 3600000)).replace(",", "") + " to " + f.format(new Date(b - 12 * 3600000 - 1)).replace(",", "");
+}
+function roomLabel(room) {
+  var rs = t(room.start);
+  return fmtWk.format(new Date(rs)) + " " + hm(rs) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
 }
 
-// Stopgap: map the schema v2 state.json (collector v2) onto the fields
-// this page reads, so it keeps rendering until the new screen replaces it.
-// Only room-level numbers; no per-person data exists in v2.
-function legacyView(s) {
-  if (!s || s.schema_version !== 2) return s;
-  const room = s.windows.room, k = room.by_kind;
+// A view = which window and which numbers it shows.
+function viewModel(s, view) {
+  var room = s.windows.room, g = s.windows.global || {};
+  if (view === "room") return {
+    key: "room", w: room, courts: room.courts || {}, levels: room.levels || {},
+    bigLabel: "Assigned PRs waiting on a reviewer", totalWord: "assigned",
+    startWord: "at " + hm(t(room.start)), levelTitle: "Room level"
+  };
   return {
-    title: s.title, repo: s.primary_repo, generated_at: s.generated_at,
-    session: {start: room.start},
-    backlog: {open_count: s.backlog.open, session_delta: s.backlog.delta_since_room_start || 0},
-    freed: {merged: k.merged_after_review, closed: k.closed_with_reason, events: []},
-    diff_cleared: 0,
-    comments: {count: (k.review_given || 0) + (k.comment_given || 0), prs_touched: room.prs_with_outcome},
-    crew: {}, queues: {merge: [], review: []}, history: null,
+    key: "world", w: g, courts: g.courts || {}, levels: g.levels || {},
+    bigLabel: "Open PRs waiting on a reviewer", totalWord: "open PRs in " + (s.primary_repo || "the repo"),
+    startWord: "at the start of the week", levelTitle: "Worldwide level", band: room
   };
 }
 
-async function refresh() {
-  try {
-    const resp = await fetch("state.json", {cache: "no-store"});
-    if (resp.ok) { state = legacyView(await resp.json()); render(); }
-  } catch (err) { /* poller may be mid-write or down; keep last render */ }
+// ---------- header ----------
+function renderHeader() {
+  var s = state, stale = $("stale"), msg = null;
+  if (pageError) msg = "PAGE ERROR: " + pageError;
+  else if (loadError) msg = "STALE DATA: cannot load state.json" + (s ? " - showing " + hm(t(s.generated_at)) : "");
+  else if (s && t(s.generated_at) !== null && now() - t(s.generated_at) > STALE_MS)
+    msg = "STALE DATA: last update " + hm(t(s.generated_at)) + " (" + dur(now() - t(s.generated_at)) + " ago)";
+  stale.textContent = msg || "";
+  stale.classList.toggle("hidden", !msg);
+  if (!s) { $("clock").textContent = "Waiting for data"; return; }
+  var view = currentView(), room = s.windows.room, g = s.windows.global || {};
+  $("repo").textContent = s.primary_repo || "";
+  $("demo").classList.toggle("hidden", !s.demo);
+  ["room", "world"].forEach(function (v) {
+    var a = $("v-" + v), p = new URLSearchParams(location.search);
+    p.set("view", v);
+    a.setAttribute("href", "?" + p.toString());
+    if (v === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  var w = view === "room" ? room : g, ws = t(w.start), we = t(w.end), ph = phaseOf(w), c;
+  if (view === "room") {
+    $("win").textContent = day(ws) + ", " + hm(ws) + "-" + hm(we) + " " + TZ_LABEL;
+    if (ph === "before") c = "Starts at " + hm(ws) + (ws - now() < 86400000 ? " (in " + dur(ws - now()) + ")" : " on " + day(ws));
+    else if (ph === "during") c = dur(we - now()) + " left";
+    else c = "Finished at " + hm(we) + " - final numbers";
+  } else {
+    $("win").textContent = "Worldwide, " + weekLabel(g);
+    if (ph === "before") c = "Week starts in " + dur(ws - now());
+    else if (ph === "during") c = dur(we - now()) + " left in the week";
+    else c = "Week finished - final numbers";
+  }
+  $("clock").textContent = c;
+  $("upd").textContent = "updated " + hm(t(s.generated_at));
 }
 
+// ---------- victories ----------
+var VICTORY_VIEW = {room_clear: "room", inbox_zero: "world", year_old_cleared: "world"};
+function renderVictories(s, view) {
+  var box = $("wins");
+  var list = (Array.isArray(s.victories) ? s.victories : []).filter(function (v) {
+    var where = v.view || VICTORY_VIEW[v.id];
+    return v && v.id && (!where || where === view);
+  });
+  var key = JSON.stringify([view, list]);
+  if (box._key === key) return;
+  box._key = key; clear(box);
+  list.forEach(function (v) {
+    var d = el("div", "win1");
+    d.appendChild(el("span", null, v.title || v.id));
+    var at = t(v.reached_at);
+    if (at !== null) d.appendChild(el("span", "meta", "reached " + day(at) + " " + hm(at)));
+    box.appendChild(d);
+    // one short effect the first time this victory is seen in this browser session
+    if (ss("prp-victory-" + v.id) === null) {
+      ss("prp-victory-" + v.id, "1");
+      if (!reduced()) { d.classList.add("celebrate"); setTimeout(function () { d.classList.remove("celebrate"); }, 2100); }
+    }
+  });
+}
+
+// ---------- main panel ----------
+var COURTS = [
+  ["reviewer", "reviewer's court", "--c-rev"],
+  ["author", "author's court", "--c-auth"],
+  ["tsc", "TSC's court", "--c-tsc"],
+  ["merge_ready", "ready to merge", "--c-merge"],
+  ["draft", "draft", "--c-draft"]
+];
+function renderMain(vm, ph) {
+  var cn = vm.courts.now || {}, series = vm.courts.series || [], w = vm.w;
+  var total = 0;
+  COURTS.forEach(function (c) { total += num(cn[c[0]]) || 0; });
+  $("biglabel").textContent = vm.bigLabel;
+  setNum($("big"), num(cn.reviewer));
+  var atStart = null;
+  if (series.length && t(series[0].t) - t(w.start) < 30 * 60000) atStart = num(series[0].reviewer);
+  $("bigsub").textContent = ph === "before"
+    ? "of " + total + " " + vm.totalWord + " now - counting starts " + (vm.key === "room" ? "at " + hm(t(w.start)) : day(t(w.start)))
+    : "of " + total + " " + vm.totalWord + ", " + show(atStart) + " " + vm.startWord;
+
+  // small secondary chart: waiting on a reviewer over the window
+  var mini = $("mini"); clear(mini);
+  var rp = series.map(function (p) { return [t(p.t), num(p.reviewer)]; });
+  if (rp.length >= 2) {
+    mini.appendChild(el("span", null, "since " + (vm.key === "room" ? hm(t(w.start)) : "start")));
+    mini.appendChild(spark(rp));
+  }
+
+  var stack = $("stack"); clear(stack);
+  var lg = $("legend"); clear(lg);
+  COURTS.forEach(function (c) {
+    var v = num(cn[c[0]]) || 0;
+    if (v > 0) {
+      var d = el("div");
+      d.style.flex = v + " 0 0";
+      d.style.background = "var(" + c[2] + ")";
+      stack.appendChild(d);
+    }
+    var li = el("li");
+    var sw = el("span", "sw"); sw.style.background = "var(" + c[2] + ")";
+    li.appendChild(sw);
+    li.appendChild(el("span", null, c[1] + " "));
+    li.appendChild(el("b", null, v));
+    lg.appendChild(li);
+  });
+  drawLevelChart(vm, ph);
+}
+
+// Points over time. Uses levels.series [{t, points}] when the collector
+// provides it. Otherwise it is rebuilt from what state.json has: 0 at the
+// window start, the threshold at each level-up time (levels.reached), the
+// current points now, plus points samples this browser recorded while open.
+// shortcut: between those anchors the line is straight; upgrade when the
+// collector writes levels.series.
+function recordPoints(vm) {
+  var lv = vm.levels, p = num(lv.points), g = t(state.generated_at);
+  if (p === null || g === null || phaseOf(vm.w) !== "during") return;
+  var k = "prp-pts-" + vm.key + "-" + vm.w.start, arr = [];
+  try { arr = JSON.parse(ss(k) || "[]"); } catch (e) { arr = []; }
+  var last = arr[arr.length - 1];
+  if (!last || last[0] !== g) { arr.push([g, p]); if (arr.length > 600) arr = arr.slice(-600); ss(k, JSON.stringify(arr)); }
+}
+function pointSamples(vm, ph) {
+  var lv = vm.levels, start = t(vm.w.start), end = t(vm.w.end), out = [], exact = false;
+  if (Array.isArray(lv.series) && lv.series.length) {
+    exact = true;
+    lv.series.forEach(function (p) { var x = t(p.t), v = num(p.points); if (x !== null && v !== null) out.push([x, v]); });
+  } else {
+    out.push([start, 0]);
+    (lv.reached || []).forEach(function (r) { var x = t(r.at), v = num(r.threshold); if (x !== null && v !== null && x >= start) out.push([x, v]); });
+    var arr = [];
+    try { arr = JSON.parse(ss("prp-pts-" + vm.key + "-" + vm.w.start) || "[]"); } catch (e) {}
+    arr.forEach(function (p) { if (p[0] >= start && p[0] <= end) out.push(p); });
+    var g = t(state.generated_at), p = num(lv.points);
+    if (p !== null && g !== null) out.push([Math.min(Math.max(g, start), end), p]);
+  }
+  out.sort(function (a, b) { return a[0] - b[0]; });
+  return {pts: out, exact: exact};
+}
+// Known thresholds: those already reached plus the next one. Nothing assumes a fixed list.
+function thresholdsOf(lv) {
+  var th = {}, lvOf = {};
+  (lv.reached || []).forEach(function (r) { var v = num(r.threshold); if (v !== null) { th[v] = 1; lvOf[v] = num(r.level); } });
+  var prev = num(lv.previous_threshold), next = num(lv.next_threshold);
+  if (prev !== null && prev > 0) { th[prev] = 1; if (lvOf[prev] == null) lvOf[prev] = num(lv.level); }
+  if (next !== null) { th[next] = 1; lvOf[next] = (num(lv.level) || 0) + 1; }
+  var list = Object.keys(th).map(Number).sort(function (a, b) { return a - b; });
+  list.forEach(function (v, i) { if (lvOf[v] == null) lvOf[v] = i + 1; });
+  return {list: list, level: lvOf};
+}
+function nextAbove(list, p) { for (var i = 0; i < list.length; i++) if (list[i] > p + 1e-9) return list[i]; return null; }
+function prevAtOrBelow(list, p) { var r = 0; for (var i = 0; i < list.length; i++) if (list[i] <= p + 1e-9) r = list[i]; return r; }
+
+function drawLevelChart(vm, ph) {
+  var box = $("chart"), s = $("burn"), lv = vm.levels, w = vm.w;
+  var start = t(w.start), end = t(w.end);
+  var W = Math.max(200, box.clientWidth), H = Math.max(80, box.clientHeight);
+  s.setAttribute("viewBox", "0 0 " + W + " " + H);
+  clear(s);
+  var fs = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  var text = cssVar("--text"), muted = cssVar("--muted"), line = cssVar("--line");
+  var padL = fs * 2.6, padR = fs * 1.0, padT = fs * 1.7, padB = fs * 1.5;
+  var th = thresholdsOf(lv), samples = pointSamples(vm, ph);
+
+  // chart header numbers
+  var head = $("chead"); clear(head);
+  var p = num(lv.points), prev = num(lv.previous_threshold), next = num(lv.next_threshold), level = num(lv.level);
+  function hitem(big, label) { var sp = el("span"); sp.appendChild(el("b", null, big)); sp.appendChild(document.createTextNode(" " + label)); head.appendChild(sp); }
+  hitem(show(p === null ? null : Math.floor(p)), "review points in this " + (vm.key === "room" ? "room window" : "week"));
+  if (p !== null && next !== null) hitem(Math.floor(p - (prev || 0)) + " of " + trimNum(next - (prev || 0)), "toward level " + ((level || 0) + 1));
+
+  // sawtooth: points still needed for the next level
+  var pts = samples.pts, needed = [], ups = [];
+  if (pts.length && ph !== "before") {
+    var a = pts[0];
+    needed.push([a[0], (nextAbove(th.list, a[1]) || a[1]) - a[1]]);
+    for (var i = 1; i < pts.length; i++) {
+      var b = pts[i];
+      th.list.forEach(function (x) {
+        if (x > a[1] + 1e-9 && x <= b[1] + 1e-9) {
+          var tc = b[1] === a[1] ? b[0] : a[0] + (b[0] - a[0]) * (x - a[1]) / (b[1] - a[1]);
+          needed.push([tc, 0]);
+          ups.push([tc, th.level[x]]);
+          var nx = nextAbove(th.list, x);
+          if (nx !== null) needed.push([tc, nx - x]);
+        }
+      });
+      var nb = nextAbove(th.list, b[1]);
+      needed.push([b[0], nb === null ? 0 : nb - b[1]]);
+      a = b;
+    }
+  }
+  var maxV = 1;
+  needed.forEach(function (q) { if (q[1] > maxV) maxV = q[1]; });
+  maxV = Math.ceil(maxV * 1.1);
+  function X(ms) { return padL + (W - padL - padR) * Math.min(1, Math.max(0, (ms - start) / (end - start))); }
+  function Y(v) { return padT + (H - padT - padB) * (1 - v / maxV); }
+
+  // room band on the world chart
+  if (vm.band && t(vm.band.start) !== null) {
+    var bx0 = X(t(vm.band.start)), bx1 = Math.max(X(t(vm.band.end)), bx0 + fs * 0.4);
+    s.appendChild(svg("rect", {x: bx0, y: padT, width: bx1 - bx0, height: H - padT - padB, fill: cssVar("--band"), stroke: cssVar("--c-rev"), "stroke-width": 2}));
+    var label = "PR Prison room, " + roomLabel(vm.band), lx = (bx0 + bx1) / 2;
+    var anchor = lx > W - fs * 10 ? "end" : (lx < padL + fs * 10 ? "start" : "middle");
+    s.appendChild(svg("text", {x: anchor === "end" ? bx1 : (anchor === "start" ? bx0 : lx), y: padT - fs * 0.35, "text-anchor": anchor,
+      fill: text, "font-size": fs * 0.85, "font-weight": 700}, label));
+  }
+  [0, maxV / 2, maxV].forEach(function (v) {
+    s.appendChild(svg("line", {x1: padL, x2: W - padR, y1: Y(v), y2: Y(v), stroke: line, "stroke-width": v === 0 ? 3 : 2}));
+    s.appendChild(svg("text", {x: padL - fs * 0.4, y: Y(v) + fs * 0.35, "text-anchor": "end", fill: muted, "font-size": fs * 0.85}, Math.round(v)));
+  });
+  // x axis across the whole window: hours for the room, days for the week
+  var span = end - start, step = span <= 12 * 3600000 ? 3600000 : 86400000;
+  for (var h = start; h <= end + 1; h += step) {
+    s.appendChild(svg("line", {x1: X(h), x2: X(h), y1: H - padB, y2: H - padB + fs * 0.3, stroke: line, "stroke-width": 2}));
+    s.appendChild(svg("text", {x: X(h), y: H - fs * 0.2, "text-anchor": h === start ? "start" : "middle", fill: muted, "font-size": fs * 0.85},
+      step === 3600000 ? hm(h) : fmtWd.format(new Date(h)).replace(",", "")));
+  }
+  if (!vm.band) s.appendChild(svg("text", {x: padL, y: fs * 0.95, fill: muted, "font-size": fs * 0.85},
+    "Points still needed for the next level" + (samples.exact ? "" : " (straight between level-ups)")));
+  var n = now();
+  if (ph === "before") {
+    s.appendChild(svg("text", {x: (padL + W - padR) / 2, y: (padT + H - padB) / 2, "text-anchor": "middle", fill: text,
+      "font-size": fs * 1.2, "font-weight": 700, stroke: cssVar("--panel"), "stroke-width": 6, "paint-order": "stroke"},
+      "Starts " + (vm.key === "room" ? "at " + hm(start) : day(start))));
+    return;
+  }
+  if (needed.length) {
+    var d = "M" + X(needed[0][0]) + " " + Y(0);
+    needed.forEach(function (q) { d += " L" + X(q[0]) + " " + Y(q[1]); });
+    var lastX = X(needed[needed.length - 1][0]);
+    var area = d + " L" + lastX + " " + Y(0) + " Z";
+    s.appendChild(svg("path", {d: area, fill: cssVar("--lvl-area"), stroke: "none"}));
+    var top = "M" + X(needed[0][0]) + " " + Y(needed[0][1]);
+    needed.slice(1).forEach(function (q) { top += " L" + X(q[0]) + " " + Y(q[1]); });
+    s.appendChild(svg("path", {d: top, fill: "none", stroke: cssVar("--lvl"), "stroke-width": 4, "stroke-linejoin": "round"}));
+  }
+  if (ph === "during") {
+    var xn = X(n);
+    s.appendChild(svg("line", {x1: xn, x2: xn, y1: padT, y2: H - padB, stroke: muted, "stroke-width": 3, "stroke-dasharray": "8 6"}));
+    s.appendChild(svg("text", {x: xn + fs * 0.3, y: padT + fs * 0.8, fill: muted, "font-size": fs * 0.85}, "now"));
+  }
+  var lastLabel = -1e9;
+  ups.forEach(function (u) {
+    var x = X(u[0]), y = Y(0);
+    s.appendChild(svg("circle", {cx: x, cy: y, r: fs * 0.33, fill: cssVar("--lvl"), stroke: text, "stroke-width": 2}));
+    if (x - lastLabel > fs * 4.5) {
+      s.appendChild(svg("text", {x: x, y: y - fs * 0.55, "text-anchor": "middle", fill: text, "font-size": fs * 0.85, "font-weight": 700,
+        stroke: cssVar("--panel"), "stroke-width": 5, "paint-order": "stroke"}, "Level " + show(u[1])));
+      lastLabel = x;
+    }
+  });
+}
+
+// ---------- level panel ----------
+var lvlTimer = null;
+function renderLevel(vm, s, ph) {
+  var lv = vm.levels, w = vm.w;
+  var level = num(lv.level), pts = num(lv.points), prev = num(lv.previous_threshold) || 0, next = num(lv.next_threshold);
+  $("levelh").textContent = vm.levelTitle;
+  $("lvl").textContent = "Level " + show(level);
+  setNum($("pts"), pts === null ? null : Math.floor(pts), " points");
+  $("lvlnext").textContent = next === null ? (level === null ? "" : "highest level reached") : "next level at " + trimNum(next) + " points";
+  var f = $("lfill");
+  var frac = (next === null || pts === null) ? (level ? 1 : 0) : Math.max(0, Math.min(1, (pts - prev) / (next - prev)));
+  f.style.width = (100 * frac) + "%";
+  if (!reduced() && !f.style.transition) f.style.transition = "width 400ms ease";
+  $("lfrom").textContent = level === null ? "" : "Level " + level + (prev ? " at " + trimNum(prev) : "");
+  $("lto").textContent = next === null ? "" : "Level " + (level + 1) + " at " + trimNum(next);
+
+  var dl = $("facts"); clear(dl);
+  function fact(v, label) { dl.appendChild(el("dt", null, v)); dl.appendChild(el("dd", null, label)); }
+  var dec = w.decisions || {};
+  if (vm.key === "room") {
+    var aw = num(w.assigned_with_outcome), ao = num(w.assigned_open_at_start);
+    var pct = (aw !== null && ao) ? Math.round(100 * aw / ao) + "%" : "-";
+    fact(show(aw), ao === null ? "PRs with a clear next step, counted from " + hm(t(w.start)) + " (target 35%)"
+      : "PRs with a clear next step, of " + ao + " assigned (" + pct + ", target 35%)");
+    fact(show(num(dec.decided)), "TSC decisions recorded (target 25)");
+    fact(show(num(w.rereviews)), "re-reviews after author replies");
+    var pre = s.windows.pre_meeting;
+    fact(show(pre ? num(pre.prs_with_outcome) : null), "PRs moved before " + hm(t(w.start)) + " (not counted)");
+  } else {
+    fact(show(num(w.prs_with_outcome)), "PRs with a clear next step this week");
+    fact(show(num(dec.decided)), "TSC decisions recorded, of " + show(num(dec.pending_at_start)) + " pending at the start");
+    fact(show(num(w.rereviews)), "re-reviews after author replies");
+    fact(show(num(w.nudges)), "PRs nudged (not counted)");
+  }
+
+  // Level-up effect: once, about 2 s, when the level rises while the page is open.
+  if (level !== null) {
+    var k = "prp-level-" + vm.key + "-" + w.start, seen = num(ss(k));
+    if (seen !== null && level > seen && ph !== "before") {
+      var p = $("levelp"), up = $("lvlup");
+      up.textContent = "Level " + level + " reached";
+      up.classList.remove("hidden");
+      if (!reduced()) { p.classList.remove("glow"); void p.offsetWidth; p.classList.add("glow"); }
+      clearTimeout(lvlTimer);
+      lvlTimer = setTimeout(function () { up.classList.add("hidden"); p.classList.remove("glow"); }, 2000);
+    }
+    ss(k, String(level));
+  }
+}
+
+// ---------- cards ----------
+var KIND = {
+  merged_after_review: "merged after review",
+  feedback_given: "feedback given",
+  closed_with_reason: "closed with reason",
+  decision_recorded: "decision recorded",
+  nudged: "nudged (not counted)"
+};
+var REASON = {
+  first_review: "no review yet",
+  review: "needs review",
+  needs_nudge: "author quiet 14+ days",
+  rereview_after_author_response: "author replied",
+  approval_stale_head: "approval is on an old commit",
+  needs_more_approvals: "needs another approval",
+  approved: "approved",
+  major_decision: "TSC decision"
+};
+function prRow(number, title, meta, two) {
+  var li = el("li", two ? "two" : null);
+  li.appendChild(el("span", "prn", "#" + number));
+  if (two) { li.appendChild(el("span", "kind", meta[0])); li.appendChild(el("span", "meta", meta[1])); }
+  li.appendChild(el("span", "ttl", title || ""));
+  if (!two && meta) li.appendChild(el("span", "meta", meta));
+  return li;
+}
+function renderCards(s, vm) {
+  var room = s.windows.room, rph = phaseOf(room);
+  var rr = (s.turns || {}).ready_for_rereview || [];
+  fillList($("rereview"), rr, function (p) {
+    var w = t(p.waiting_since);
+    return prRow(p.number, p.title, w === null ? "" : "waiting " + dur(now() - w));
+  }, rph === "before" ? "Fills during the room window." : "None right now.", 5);
+  fillList($("pool"), s.pool || [], function (p) {
+    return prRow(p.number, p.title, REASON[p.reason] || p.reason || "");
+  }, "Pool is empty.", 5);
+
+  var wname = vm.key === "room" ? "room" : "global", ws = t(vm.w.start), vph = phaseOf(vm.w);
+  var feed = (s.feed || []).filter(function (e) {
+    if (vph === "before") return true;
+    return (e.windows || []).indexOf(wname) >= 0 || (e.kind === "nudged" && t(e.at) >= ws);
+  });
+  fillList($("feed"), feed, function (e) {
+    return prRow(e.number, e.title, [KIND[e.kind] || e.kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true);
+  }, vph === "before" ? "Outcomes appear here from " + (vm.key === "room" ? hm(ws) : day(ws)) + "." : "No outcomes yet.", 8);
+
+  renderCI(s.ci || {});
+}
+function runWord(r) {
+  if (r.status !== "completed") return ["run", "running"];
+  if (r.conclusion === "success") return ["pass", "pass"];
+  if (r.conclusion === "failure" || r.conclusion === "timed_out") return ["fail", "FAIL"];
+  return ["other", r.conclusion || "other"];
+}
+function commitList(r, max) {
+  var ul = el("ul", "list"), cs = r.commits || [];
+  cs.slice(0, max).forEach(function (c) {
+    ul.appendChild(prRow(c.pr === null || c.pr === undefined ? "-" : c.pr, c.title, null));
+  });
+  var more = (num(r.total_commits) || cs.length) - Math.min(max, cs.length);
+  if (more > 0) ul.appendChild(el("li", "meta", "+" + more + " more commits"));
+  if (!cs.length) ul.appendChild(el("li", "meta", r.range_known === false ? "commit range unknown" : "no new commits"));
+  return ul;
+}
+function renderCI(ci) {
+  $("cibranch").textContent = ci.branch || "unstable";
+  var st = ci.status || {}, cs = $("cistate"); clear(cs);
+  if (st.state === "failing") {
+    cs.appendChild(el("span", "fail", "FAILING"));
+    cs.appendChild(document.createTextNode(" since " + hm(t(st.failure_began_at)) + (st.failure_began_exact === false ? " or earlier" : "")));
+  } else if (st.state === "passing") {
+    cs.appendChild(el("span", "pass", "PASSING"));
+    cs.appendChild(document.createTextNode(" - latest " + hm(t(st.latest_at))));
+  } else cs.textContent = "CI status unknown";
+  var runs = (ci.runs || []).slice();
+  var strip = $("cistrip"); clear(strip);
+  // newest first in state.json; the strip reads oldest to newest, left to right
+  runs.slice(0, 10).reverse().forEach(function (r) {
+    var w = runWord(r);
+    strip.appendChild(el("div", w[0], w[1]));
+  });
+  var det = $("cidetail");
+  var latest = runs[0], fail = null;
+  runs.forEach(function (r) { if (!fail && r.status === "completed" && (r.conclusion === "failure" || r.conclusion === "timed_out")) fail = r; });
+  var key = JSON.stringify([latest && latest.id, latest && latest.status, fail && fail.id]);
+  if (det._key === key) return;
+  var first = det._key === undefined;
+  det._key = key; clear(det);
+  if (!latest) { det.appendChild(el("p", "empty", "No runs yet.")); return; }
+  det.appendChild(el("h3", null, "Latest run: " + runWord(latest)[1] + ", started " + hm(t(latest.started_at))));
+  det.appendChild(commitList(latest, fail && fail !== latest ? 2 : 4));
+  if (fail && fail !== latest) {
+    det.appendChild(el("h3", null, "Most recent failure: started " + hm(t(fail.started_at))));
+    det.appendChild(commitList(fail, 2));
+  }
+  if (!first) fadeIn(det);
+}
+
+// Drop whole rows from the end of a card until it fits, so no line is cut in half.
+function fitCards() {
+  Array.prototype.forEach.call(document.querySelectorAll(".card"), function (card) {
+    var lists = Array.prototype.slice.call(card.querySelectorAll("ul.list")).reverse();
+    var guard = 50;
+    while (card.scrollHeight > card.clientHeight + 1 && guard--) {
+      var ul = null;
+      for (var i = 0; i < lists.length; i++) if (lists[i].children.length > 1) { ul = lists[i]; break; }
+      if (!ul) {
+        // last resort in the CI card: drop the older run block (heading and list)
+        var det = card.querySelector("#cidetail"), ls = det ? det.querySelectorAll("ul.list") : [];
+        if (ls.length < 2) break;
+        var last = ls[ls.length - 1];
+        if (last.previousElementSibling) det.removeChild(last.previousElementSibling);
+        det.removeChild(last);
+        lists = Array.prototype.slice.call(card.querySelectorAll("ul.list")).reverse();
+        continue;
+      }
+      ul.removeChild(ul.lastElementChild);
+      if (ul.lastElementChild && ul.lastElementChild.classList.contains("meta") && ul.children.length > 1) ul.removeChild(ul.lastElementChild);
+    }
+  });
+}
+function resetLists() { Array.prototype.forEach.call(document.querySelectorAll("ul.list, #cidetail"), function (n) { n._key = undefined; }); }
+
+// ---------- small line charts ----------
+// Outline box and a baseline, so a near-flat line still reads after video compression.
+function spark(pts) {
+  var w = 150, h = 50, s = svg("svg", {viewBox: "0 0 " + w + " " + h, "aria-hidden": "true"});
+  s.appendChild(svg("rect", {x: 1, y: 1, width: w - 2, height: h - 2, rx: 3, fill: "none", stroke: cssVar("--line"), "stroke-width": 2}));
+  pts = pts.filter(function (p) { return p[0] !== null && p[1] !== null; });
+  if (pts.length < 2) return s;
+  var t0 = pts[0][0], t1 = pts[pts.length - 1][0], lo = Infinity, hi = -Infinity;
+  pts.forEach(function (p) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); });
+  var pad = Math.max(1, (hi - lo) * 0.15); lo -= pad; hi += pad;
+  var Y = function (v) { return 6 + (h - 12) * (1 - (v - lo) / (hi - lo)); };
+  s.appendChild(svg("line", {x1: 6, x2: w - 6, y1: Y(pts[0][1]), y2: Y(pts[0][1]), stroke: cssVar("--line"), "stroke-width": 2, "stroke-dasharray": "4 4"}));
+  var d = pts.map(function (p, i) {
+    return (i ? "L" : "M") + (8 + (w - 16) * (p[0] - t0) / (t1 - t0 || 1)).toFixed(1) + " " + Y(p[1]).toFixed(1);
+  }).join(" ");
+  s.appendChild(svg("path", {d: d, fill: "none", stroke: cssVar("--text"), "stroke-width": 3, "stroke-linejoin": "round"}));
+  return s;
+}
+function trendWord(first, last) {
+  if (first === null || last === null) return "";
+  if (last === first) return "flat";
+  return (last < first ? "down" : "up") + " from " + first;
+}
+
+// ---------- bottom row ----------
+function renderBottom(s, vm) {
+  var rp = $("repos");
+  var key = JSON.stringify(s.secondary || []);
+  if (rp._key !== key) {
+    rp._key = key; clear(rp);
+    (s.secondary || []).forEach(function (r) {
+      var d = el("div", "repo1");
+      var hist = (r.history || []).map(function (p) { return [t(p.t), num(p.open)]; });
+      var cur = num(r.open_now), first = hist.length ? hist[0][1] : null;
+      if (cur !== null && hist.length && hist[hist.length - 1][1] !== cur) hist.push([t(s.generated_at), cur]);
+      d.appendChild(el("span", null, String(r.repo || "").replace(/^valkey-io\//, "")));
+      d.appendChild(spark(hist));
+      d.appendChild(el("b", null, show(cur)));
+      d.appendChild(el("span", "muted", trendWord(first, cur)));
+      rp.appendChild(d);
+    });
+    if (!(s.secondary || []).length) rp.appendChild(el("span", "muted", "No other repos configured."));
+  }
+  var o = $("other"); clear(o);
+  function item(big, label) { var sp = el("span"); sp.appendChild(el("b", null, big)); sp.appendChild(document.createTextNode(" " + label)); o.appendChild(sp); }
+  var room = s.windows.room, g = s.windows.global || {};
+  var w = vm.key === "room" ? g : room, lv = w.levels || {}, wc = w.courts || {}, ph = phaseOf(w);
+  if (vm.key === "room") {
+    $("otherh").textContent = "Worldwide, " + weekLabel(g);
+    var gs = (wc.series || [])[0];
+    item("Level " + show(num(lv.level)), show(num(lv.points) === null ? null : Math.floor(lv.points)) + " points" +
+      (num(lv.next_threshold) !== null ? ", next level at " + trimNum(lv.next_threshold) : ""));
+    item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer (" + show(gs ? num(gs.reviewer) : null) + " at start)");
+  } else {
+    $("otherh").textContent = "PR Prison room, " + day(t(room.start)) + " " + hm(t(room.start)) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
+    if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()) + "; " + show(num((wc.now || {}).reviewer)) + " assigned PRs waiting on a reviewer now");
+    else {
+      item(ph === "during" ? "Live now" : "Finished", "");
+      item("Level " + show(num(lv.level)), show(num(lv.points) === null ? null : Math.floor(lv.points)) + " points");
+      item(show(num(w.assigned_with_outcome)), "of " + show(num(w.assigned_open_at_start)) + " assigned PRs with a clear next step");
+    }
+  }
+  var c = $("commentary");
+  var txt = typeof s.commentary === "string" ? s.commentary.trim() : "";
+  c.textContent = txt;
+  c.classList.toggle("hidden", !txt);
+}
+
+function render() {
+  try {
+    pageError = null;
+    if (state) {
+      var view = currentView(), vm = viewModel(state, view), ph = phaseOf(vm.w);
+      document.body.setAttribute("data-view", view);
+      recordPoints(viewModel(state, "room"));
+      recordPoints(viewModel(state, "world"));
+      renderVictories(state, view);
+      renderBottom(state, vm);
+      renderCards(state, vm);
+      renderLevel(vm, state, ph);
+      renderMain(vm, ph);
+      fitCards();
+    }
+  } catch (e) {
+    pageError = String(e && e.message || e);
+  }
+  renderHeader();
+}
+
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    var r = await fetch("state.json", {cache: "no-store"});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    var s = await r.json();
+    if (!s || s.schema_version !== 2 || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
+    state = s; loadError = null;
+  } catch (e) {
+    loadError = String(e && e.message || e);   // keep the last good data on screen
+  }
+  render();
+}
+
+var shownView = null;
 refresh();
-setInterval(refresh, 5000);
-setInterval(tick, 1000);
+setInterval(refresh, POLL_MS);
+setInterval(function () {
+  if (document.hidden || !state) return;
+  if (currentView() !== shownView) render();   // switch at the room start and end
+  else renderHeader();
+  shownView = currentView();
+}, 5000);
+document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+var rsz = null;
+window.addEventListener("resize", function () { clearTimeout(rsz); rsz = setTimeout(function () { resetLists(); render(); }, 200); });
+// Redraw the chart when its box changes size (rows settle after the first render).
+if (window.ResizeObserver) {
+  var lastBox = "";
+  new ResizeObserver(function () {
+    var b = $("chart"), k = b.clientWidth + "x" + b.clientHeight;
+    if (k !== lastBox && state) { lastBox = k; var vm = viewModel(state, currentView()); drawLevelChart(vm, phaseOf(vm.w)); }
+  }).observe($("chart"));
+}
 </script>
 </body>
 </html>
