@@ -472,12 +472,13 @@ function renderMain(vm, ph) {
   drawLevelChart(vm, ph);
 }
 
-// Points over time. Uses levels.series [{t, points}] when the collector
-// provides it. Otherwise it is rebuilt from what state.json has: 0 at the
-// window start, the threshold at each level-up time (levels.reached), the
-// current points now, plus points samples this browser recorded while open.
-// shortcut: between those anchors the line is straight; upgrade when the
-// collector writes levels.series.
+// Points over time, measured values only: levels.series [{t, points}] when
+// the collector writes it, plus these anchors that state.json always has:
+// 0 at the window start, the threshold at each level-up (levels.reached),
+// and the current points at generated_at. Without levels.series the page
+// adds the points samples it recorded itself while open. The chart draws a
+// step line (a value holds until the next measured value); it never draws
+// a value between two measurements.
 function recordPoints(vm) {
   var lv = vm.levels, p = num(lv.points), g = t(state.generated_at);
   if (p === null || g === null || phaseOf(vm.w) !== "during") return;
@@ -487,21 +488,19 @@ function recordPoints(vm) {
   if (!last || last[0] !== g) { arr.push([g, p]); if (arr.length > 600) arr = arr.slice(-600); ss(k, JSON.stringify(arr)); }
 }
 function pointSamples(vm, ph) {
-  var lv = vm.levels, start = t(vm.w.start), end = t(vm.w.end), out = [], exact = false;
-  if (Array.isArray(lv.series) && lv.series.length) {
-    exact = true;
-    lv.series.forEach(function (p) { var x = t(p.t), v = num(p.points); if (x !== null && v !== null) out.push([x, v]); });
-  } else {
-    out.push([start, 0]);
-    (lv.reached || []).forEach(function (r) { var x = t(r.at), v = num(r.threshold); if (x !== null && v !== null && x >= start) out.push([x, v]); });
+  var lv = vm.levels, start = t(vm.w.start), end = t(vm.w.end), out = [[start, 0]];
+  var series = Array.isArray(lv.series) && lv.series.length > 0;
+  function add(x, v) { if (x !== null && v !== null && x >= start && x <= end) out.push([x, v]); }
+  if (series) lv.series.forEach(function (p) { add(t(p.t), num(p.points)); });
+  (lv.reached || []).forEach(function (r) { add(t(r.at), num(r.threshold)); });
+  if (!series) {
     var arr = [];
     try { arr = JSON.parse(ss("prp-pts-" + vm.key + "-" + vm.w.start) || "[]"); } catch (e) {}
-    arr.forEach(function (p) { if (p[0] >= start && p[0] <= end) out.push(p); });
-    var g = t(state.generated_at), p = num(lv.points);
-    if (p !== null && g !== null) out.push([Math.min(Math.max(g, start), end), p]);
+    arr.forEach(function (p) { add(p[0], p[1]); });
   }
+  add(t(state.generated_at), num(lv.points));
   out.sort(function (a, b) { return a[0] - b[0]; });
-  return {pts: out, exact: exact};
+  return {pts: out, series: series};
 }
 // Known thresholds: those already reached plus the next one. Nothing assumes a fixed list.
 function thresholdsOf(lv) {
@@ -535,24 +534,21 @@ function drawLevelChart(vm, ph) {
   hitem(show(p === null ? null : Math.floor(p)), "review points in this " + (vm.key === "room" ? "room window" : "week"));
   if (p !== null && next !== null) hitem(Math.floor(p - (prev || 0)) + " of " + trimNum(next - (prev || 0)), "toward level " + ((level || 0) + 1));
 
-  // sawtooth: points still needed for the next level
+  // Step sawtooth: points still needed for the next level. Each value holds
+  // until the next measured value. A level-up is drawn at the first measured
+  // time at or above its threshold: down to 0 there, then up to the new step.
   var pts = samples.pts, needed = [], ups = [];
+  function need(p) { var nx = nextAbove(th.list, p); return nx === null ? 0 : nx - p; }
   if (pts.length && ph !== "before") {
     var a = pts[0];
-    needed.push([a[0], (nextAbove(th.list, a[1]) || a[1]) - a[1]]);
+    needed.push([a[0], need(a[1])]);
     for (var i = 1; i < pts.length; i++) {
       var b = pts[i];
+      needed.push([b[0], need(a[1])]);   // hold the previous value
       th.list.forEach(function (x) {
-        if (x > a[1] + 1e-9 && x <= b[1] + 1e-9) {
-          var tc = b[1] === a[1] ? b[0] : a[0] + (b[0] - a[0]) * (x - a[1]) / (b[1] - a[1]);
-          needed.push([tc, 0]);
-          ups.push([tc, th.level[x]]);
-          var nx = nextAbove(th.list, x);
-          if (nx !== null) needed.push([tc, nx - x]);
-        }
+        if (x > a[1] + 1e-9 && x <= b[1] + 1e-9) { needed.push([b[0], 0]); ups.push([b[0], th.level[x]]); }
       });
-      var nb = nextAbove(th.list, b[1]);
-      needed.push([b[0], nb === null ? 0 : nb - b[1]]);
+      needed.push([b[0], need(b[1])]);
       a = b;
     }
   }
@@ -583,7 +579,7 @@ function drawLevelChart(vm, ph) {
       step === 3600000 ? hm(h) : fmtWd.format(new Date(h)).replace(",", "")));
   }
   if (!vm.band) s.appendChild(svg("text", {x: padL, y: fs * 0.95, fill: muted, "font-size": fs * 0.85},
-    "Points still needed for the next level" + (samples.exact ? "" : " (straight between level-ups)")));
+    "Points still needed for the next level" + (samples.series ? "" : " (steps at level-ups and page samples only)")));
   var n = now();
   if (ph === "before") {
     s.appendChild(svg("text", {x: (padL + W - padR) / 2, y: (padT + H - padB) / 2, "text-anchor": "middle", fill: text,

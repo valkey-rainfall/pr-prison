@@ -105,6 +105,23 @@ def test_demo_state_shape(phase):
     assert s["windows"]["room"]["status"] == phase
 
 
+@pytest.mark.parametrize("phase", ["during", "after"])
+def test_demo_levels_series(phase):
+    s = build_demo_state(phase, levels_series=True)
+    for w in ("room", "global"):
+        win, lv = s["windows"][w], s["windows"][w]["levels"]
+        series = lv["series"]
+        assert all(set(p) == {"t", "points"} for p in series)
+        times = [p["t"] for p in series]
+        assert times == sorted(times) and times[0] == win["start"]
+        pts = [p["points"] for p in series]
+        assert pts == sorted(pts) and pts[-1] == lv["points"]
+        # every level-up anchor is a measured sample at its threshold
+        for r in lv["reached"]:
+            assert {"t": r["at"], "points": float(r["threshold"])} in series
+    assert "series" not in build_demo_state(phase)["windows"]["room"]["levels"]
+
+
 def test_fixture_matches_generator():
     assert json.loads(FIXTURE.read_text()) == build_demo_state("during")
 

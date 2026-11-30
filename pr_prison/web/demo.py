@@ -146,7 +146,26 @@ def _ci_runs(now):
     return runs
 
 
-def build_demo_state(phase="during", victories=False):
+def _points_series(levels, start, now, rng):
+    """levels.series [{t, points}] in the shape the collector follow-up will
+    write: measured values only, here one sample per change between the
+    window start, each level-up and now."""
+    anchors = [(start, 0.0)] + [(datetime.strptime(r["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc),
+                                 float(r["threshold"])) for r in levels["reached"]] + [(now, levels["points"])]
+    out = [{"t": iso(start), "points": 0.0}]
+    for (t0, p0), (t1, p1) in zip(anchors, anchors[1:]):
+        if t1 <= t0:
+            continue
+        k = max(1, int((p1 - p0) / 0.75))
+        span = int((t1 - t0).total_seconds())
+        times = sorted(rng.sample(range(1, span), min(k - 1, span - 1))) if k > 1 else []
+        for j, sec in enumerate(times, 1):
+            out.append({"t": iso(t0 + timedelta(seconds=sec)), "points": round(p0 + (p1 - p0) * j / k, 3)})
+        out.append({"t": iso(t1), "points": p1})
+    return out
+
+
+def build_demo_state(phase="during", victories=False, levels_series=False):
     now = NOW[phase]
     rng = random.Random(7)
     series = _series(rng, now) if phase != "before" else []
@@ -227,6 +246,10 @@ def build_demo_state(phase="during", victories=False):
 
     runs = _ci_runs(now)
     fail = [r for r in runs if r["conclusion"] == "failure"]
+    if levels_series and phase != "before":
+        srng = random.Random(11)
+        room["levels"]["series"] = _points_series(room["levels"], ROOM_START, min(now, ROOM_END), srng)
+        glob["levels"]["series"] = _points_series(glob["levels"], GLOBAL_START, now, srng)
     state = {
         "schema_version": 2,
         "demo": True,
@@ -291,9 +314,11 @@ def main(argv=None):
     ap.add_argument("--phase", choices=sorted(NOW), default="during")
     ap.add_argument("--port", type=int, default=8321, help="loopback port")
     ap.add_argument("--victories", action="store_true", help="add the three demo victories")
+    ap.add_argument("--levels-series", action="store_true",
+                    help="add levels.series [{t, points}] (planned collector field)")
     ap.add_argument("--write", metavar="PATH", help="write the demo state.json and exit")
     args = ap.parse_args(argv)
-    state = build_demo_state(args.phase, args.victories)
+    state = build_demo_state(args.phase, args.victories, args.levels_series)
     if args.write:
         Path(args.write).write_text(json.dumps(state, indent=1) + "\n")
         return 0
