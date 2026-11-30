@@ -251,6 +251,60 @@ console.log(JSON.stringify([run(8), run(6), run(4), run(3)]));
     assert json.loads(out.stdout) == [[3, 5], [3, 3], [1, 3], [1, 2]]
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_big_subtitle_drops_an_unknown_start_count(tmp_path):
+    # A collector started mid-week has no court sample near the week start:
+    # the subtitle then ends after the total instead of reading ", - waiting".
+    fn = re.search(r"^function bigSubText\(.*?\n\}", _script(), re.S | re.M).group(0)
+    cases = [[517, "open PRs in valkey-io/valkey", 322, "at the start of the week"],
+             [517, "open PRs in valkey-io/valkey", None, "at the start of the week"],
+             [118, "assigned", 0, "at 11:00"]]
+    script = tmp_path / "sub.js"
+    script.write_text(fn + "\nconsole.log(JSON.stringify(" + json.dumps(cases)
+                      + ".map(function (c) { return bigSubText.apply(null, c); })));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    assert json.loads(out.stdout) == ["of 517 open PRs in valkey-io/valkey, 322 waiting at the start of the week",
+                                      "of 517 open PRs in valkey-io/valkey",
+                                      "of 118 assigned, 0 waiting at 11:00"]
+    assert '", " + show(atStart)' not in PAGE
+    # The count is known only from a court sample within 30 min of the window
+    # start; the "N at start" in the bottom card uses the same rule.
+    js = _script()
+    fns = "\n".join([re.search(r"^function %s\(.*$" % n, js, re.M).group(0) for n in ("t", "num")]
+                    + [re.search(r"^function reviewerAtStart\(.*?\n\}", js, re.S | re.M).group(0)])
+    w = {"start": "2026-12-07T08:00:00Z"}
+    cases = [[[{"t": "2026-12-07T08:10:00Z", "reviewer": 322}], w],
+             [[{"t": "2026-11-30T23:08:00Z", "reviewer": 244}], {"start": "2026-11-25T23:08:00Z"}],
+             [[], w], [None, w]]
+    script = tmp_path / "start.js"
+    script.write_text(fns + "\nconsole.log(JSON.stringify(" + json.dumps(cases)
+                      + ".map(function (c) { return reviewerAtStart(c[0], c[1]); })));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    assert json.loads(out.stdout) == [322, None, None, None]
+    assert js.count("reviewerAtStart(") == 3 and "gs.reviewer" not in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_room_band_label_stays_inside_the_plot(tmp_path):
+    # The world chart's room-band label was cut at the right edge when the room
+    # was near the end of the week. It goes right of the band, else left of it
+    # (not over the chart title), else it ends at the plot's right edge.
+    fn = re.search(r"^function bandLabelAt\(.*?\n\}", _script(), re.S | re.M).group(0)
+    # [bx0, bx1, width, left, right, gap]
+    cases = [[300, 320, 200, 150, 1000, 5],   # room fits on the right
+             [700, 720, 400, 150, 1000, 5],   # cut on the right, fits on the left
+             [550, 570, 600, 150, 1000, 5]]   # fits on neither side
+    script = tmp_path / "band.js"
+    script.write_text(fn + "\nconsole.log(JSON.stringify(" + json.dumps(cases)
+                      + ".map(function (c) { return bandLabelAt.apply(null, c); })));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    got = json.loads(out.stdout)
+    assert got == [{"x": 325, "anchor": "start"}, {"x": 695, "anchor": "end"}, {"x": 1000, "anchor": "end"}]
+    for (bx0, bx1, width, left, right, gap), at in zip(cases, got):   # always inside [left, right]
+        x0 = at["x"] if at["anchor"] == "start" else at["x"] - width
+        assert x0 + width <= right and (x0 >= left or at["x"] == right)
+
+
 def test_page_reads_only_schema_3_or_4():
     # The collector writes schema 4 (schema 3 plus optional keys, so a schema 3
     # state still renders); the page keeps no schema 2 or pre-2ea6dfd fallback.
