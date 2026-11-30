@@ -53,12 +53,19 @@ and not a GraphQL actor of type Bot. A PR counts once per window
 
 **Bot comments from a human account.** Issue comments and
 thread-reply-only reviews by a login in `bot_comment_accounts` (default
-`[rainsupreme]`) are bot activity: 0 points, not a `nudged` outcome, no
-feed entry, not a human review. Submitted reviews by that account
-(approve, request changes, a comment with a body or a new thread) still
-count as human. When `bot_comment_markers` is set, only comments that
-contain one of the markers are bot activity; that account's other
-comments stay human. The collector keeps only a `marker_match` flag per
+`[rainsupreme]`) that contain a `bot_comment_markers` string (default
+`["robo-rain"]`, case-insensitive substring; the owner's automation signs
+"Comment by Robo-Rain, for my human") are bot activity: 0 points, not a
+`nudged` outcome, no feed entry, not a human review. That account's
+other comments and all its submitted reviews stay human. With an empty
+marker list, every comment of the account is bot activity.
+
+**Template comments.** A substantial human comment whose normalized text
+(quoted lines, @mentions and numbers removed, lower case, spaces
+collapsed) appears on at least `template_comment_min_prs` (3) PRs in a
+window is a template: shown as `nudged`, 0 points. Only a 16-character
+hash of the text is kept. Copies scored before the third one appeared
+keep their points (scores are locked). The collector keeps only a `marker_match` flag per
 comment, never the text (the flag is computed when a comment is fetched,
 so a marker change applies to comments fetched after it).
 

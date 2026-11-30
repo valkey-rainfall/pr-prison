@@ -37,6 +37,8 @@ class Policy:
     comment_accounts: lower-case logins of human accounts whose issue
     comments and thread replies are bot activity (when comment_markers
     is set, only comments whose marker_match flag is true).
+    template_min_prs: a substantial comment whose text hash is on at
+    least this many PRs in a window is a template (0 = off).
     """
     bots: frozenset = frozenset()
     stale_days: int = 14
@@ -49,6 +51,8 @@ class Policy:
     pr_cap: float = 2.0
     comment_accounts: frozenset = frozenset()
     comment_markers: tuple = ()
+    template_min_prs: int = 0
+    template_hashes: frozenset = frozenset()   # set per window (outcomes.template_hashes)
 
 
 def ts(value):

@@ -20,7 +20,9 @@ Comment and review bodies are reduced to a length (comments: without
 quoted lines) and a has-suggestion flag at parse time; no body text is
 kept in memory, the cache or state.json. size = additions + deletions.
 marker_match: the comment contains one of the configured
-bot_comment_markers (computed at fetch time; only the flag is kept).
+bot_comment_markers, case-insensitive (computed at fetch time; only the
+flag is kept). text_hash: a short hash of the normalized comment text
+(template detection); the text itself is not kept.
 
 Thread replies: whether a review's inline comments are replies (and in
 whose thread) is not in PR_FIELDS, because `replyTo` there costs 14
@@ -32,6 +34,8 @@ same way (about 1 point per 100 reviews, body included; measured
 
 from __future__ import annotations
 
+import hashlib
+import re
 from datetime import timedelta
 
 from .gql import RATE_FIELDS
@@ -151,9 +155,24 @@ def measure_comment(body):
 
 
 def has_marker(body, markers):
-    """Does the text contain one of the markers? Only this flag is kept."""
-    text = body or ""
-    return any(m in text for m in markers)
+    """Does the text contain one of the markers (case-insensitive
+    substring)? Only this flag is kept."""
+    text = (body or "").lower()
+    return any(m.lower() in text for m in markers)
+
+
+_MENTION = re.compile(r"@[\w-]+")
+_DIGITS = re.compile(r"\d+")
+_SPACE = re.compile(r"\s+")
+
+
+def text_hash(body):
+    """16 hex chars of sha256 over the normalized text: quoted lines,
+    @mentions and numbers removed, lower case, spaces collapsed. Two
+    copies of one template on different PRs get the same hash."""
+    own = "\n".join(line for line in (body or "").splitlines() if not line.lstrip().startswith(">"))
+    norm = _SPACE.sub(" ", _DIGITS.sub("", _MENTION.sub("", own.lower()))).strip()
+    return hashlib.sha256(norm.encode()).hexdigest()[:16]
 
 
 def _commit_login(commit):
@@ -194,7 +213,8 @@ def parse_event(item, markers=()):
         if not (item.get("body") or "").strip():
             return None
         return {"type": "comment", "at": item["createdAt"], "body_len": length, "suggestion": suggestion,
-                "marker_match": has_marker(item.get("body"), markers), **base}
+                "marker_match": has_marker(item.get("body"), markers), "text_hash": text_hash(item.get("body")),
+                **base}
     if kind == "HeadRefForcePushedEvent":
         return {"type": "push", "at": item["createdAt"], **base}
     if kind == "PullRequestCommit":

@@ -112,3 +112,61 @@ class TestNudgeClock:
         bot = comment("coderabbitai", days=-20, actor_type="Bot")
         p = pr(ci="FAILURE", last_commit_days=-40, created_days=-40, events=[bot])
         assert classify_turn(p, m(), ACCT)["turn"] == "abandoned_candidate"
+
+
+class TestRoboRainMarker:
+    """Owner decision: only rainsupreme comments signed by Robo-Rain are bot activity."""
+
+    def node(self, body):
+        return {"__typename": "IssueComment", "createdAt": "2026-12-11T19:10:00Z", "body": body,
+                "author": {"__typename": "User", "login": "rainsupreme"}}
+
+    def test_default_marker_is_matched_case_insensitively(self):
+        from pr_prison.fetch import parse_event
+        from pr_prison.rulebook import build_rules
+        policy = build_rules({}).policy
+        signed = parse_event(self.node("Any update?\n\nComment by Robo-Rain, for my human"), policy.comment_markers)
+        plain = parse_event(self.node("I reviewed the cluster bus change and the slot math. " * 3),
+                            policy.comment_markers)
+        assert signed["marker_match"] and not plain["marker_match"]
+        p = pr(events=[dict(signed, at="2026-12-11T19:10:00Z"), dict(plain, at="2026-12-11T19:20:00Z")])
+        assert [o["kind"] for o in outcome_events(p, START, END, policy)] == ["comment_given"]
+        assert parse_event(self.node("ROBO-RAIN"), policy.comment_markers)["marker_match"]
+
+
+class TestTemplateComments:
+    TEXT = "Hi @%s, friendly reminder: this PR has been waiting on you for %d days. Please take a look at the review."
+
+    def prs(self, n, policy):
+        from pr_prison.fetch import measure_comment, text_hash
+        out = []
+        for i in range(n):
+            body = self.TEXT % (f"user{i}", 10 + i)
+            length, sug = measure_comment(body)
+            e = event("comment", 10 + i, actor="helper", body_len=length, suggestion=sug, text_hash=text_hash(body))
+            out.append((str(i), pr(number=i, events=[e])))
+        return out
+
+    def test_same_text_on_three_prs_is_nudged_with_no_points(self):
+        from pr_prison.outcomes import template_hashes
+        records = self.prs(3, P3)
+        templates = template_hashes(records, START, END, P3)
+        assert len(templates) == 1
+        import dataclasses
+        pol = dataclasses.replace(P3, template_hashes=templates)
+        for _, p in records:
+            assert [o["kind"] for o in outcome_events(p, START, END, pol)] == ["nudged"]
+            assert review_rounds(p, START, END, pol) == []
+
+    def test_two_copies_or_rule_off_still_count(self):
+        from pr_prison.outcomes import template_hashes
+        assert template_hashes(self.prs(2, P3), START, END, P3) == frozenset()
+        assert template_hashes(self.prs(5, ACCT), START, END, ACCT) == frozenset()   # template_min_prs 0
+
+    def test_hash_ignores_mentions_numbers_case_and_quotes(self):
+        from pr_prison.fetch import text_hash
+        assert text_hash("Hi @a, 3 days\n> quoted") == text_hash("hi   @bob-x, 41 DAYS")
+        assert text_hash("one text") != text_hash("another text")
+
+
+P3 = Policy(bots=frozenset(BOTS), template_min_prs=3)

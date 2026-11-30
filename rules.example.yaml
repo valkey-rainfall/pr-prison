@@ -16,15 +16,23 @@ bots:
   - github-actions
   - valkeyrie-ops
 
-# Human accounts whose issue comments and thread replies are automation:
-# 0 points, no "nudged" outcome, no feed entry. Their submitted reviews
-# still count as human.
+# Human accounts that also post automated comments. Their issue
+# comments and thread replies that contain a marker below are bot
+# activity: 0 points, no "nudged" outcome, no feed entry. Their other
+# comments and all their submitted reviews stay human.
 bot_comment_accounts:
   - rainsupreme
-# When set, only comments containing one of these strings are bot
-# activity; the account's other comments stay human. Only a match flag
-# is kept, never the text.
-bot_comment_markers: []
+# Case-insensitive substrings. The owner's automation signs its comments
+# "Comment by Robo-Rain, for my human". An empty list makes every
+# comment of these accounts bot activity. Only a match flag is kept,
+# never the text.
+bot_comment_markers:
+  - robo-rain
+
+# A substantial human comment whose normalized text (no quoted lines,
+# @mentions or numbers; lower case) appears on at least this many PRs in
+# a window is a template: shown as "nudged", 0 points. 0 = off.
+template_comment_min_prs: 3
 
 # Author's court this long without an author response -> needs_nudge.
 # After a nudge (any non-author comment), this long again without an

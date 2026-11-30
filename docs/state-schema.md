@@ -17,7 +17,9 @@ in `courts.now` and `courts.series`; `turns.*.by_turn` has an
 `abandoned_candidate` key; errors "rules file", "review backfill", "PR
 file lookup", "secondary open PRs". Points are now locked per scored
 round (see "Rule versions" below). Comments and thread replies by
-`bot_comment_accounts` are bot activity.
+`bot_comment_accounts` that contain a `bot_comment_markers` string
+(default "robo-rain", case-insensitive) are bot activity. New window
+field `template_comments`.
 
 Changes from version 2: `data_as_of`, `victories`, `backlog.truncated_prs`,
 outcome kinds `review_given` (replaces `feedback_given`) and
@@ -111,6 +113,12 @@ windows.<room|global|pre_meeting>:
                         (repos.secondary) earn points by the same rules
                         (owner decision); levels.points is the sum
   rereviews             primary-repo review rounds after the first
+  template_comments     distinct template texts in the window: a
+                        substantial human comment whose normalized text
+                        is on at least template_comment_min_prs (3) PRs.
+                        Each copy is a "nudged" event, 0 points. A copy
+                        scored before the third copy appeared keeps its
+                        locked points
   nudges                PRs with a "nudged" event (shown, not counted):
                         a short human comment or reply on an inactive PR
                         (turn needs_nudge, or nothing happened on it for

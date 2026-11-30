@@ -21,6 +21,8 @@ Edge cases (documented in docs/state-schema.md):
 
 from __future__ import annotations
 
+import dataclasses
+
 from .bounty import NO_BOUNTY, bounty_for
 from .outcomes import review_rounds
 from .rules import classify_turn, iso, ts
@@ -32,14 +34,16 @@ def _in_span(t, start, end):
     return (start is None or t >= start) and (end is None or t < end)
 
 
-def fresh_entries(pr, start, end, book):
+def fresh_entries(pr, start, end, book, templates=frozenset()):
     """[(entry, version)] of review_rounds entries, each from the rule
-    version in force at its time."""
+    version in force at its time. templates: the window's template
+    comment hashes (outcomes.template_hashes)."""
     out = []
     for version, vstart, vend in book.spans():
         if (vend is not None and vend <= start) or (vstart is not None and vstart >= end):
             continue
-        for e in review_rounds(pr, start, end, book.rules(version).policy):
+        policy = dataclasses.replace(book.rules(version).policy, template_hashes=templates)
+        for e in review_rounds(pr, start, end, policy):
             if _in_span(e["at"], vstart, vend):
                 out.append((e, version))
     return sorted(out, key=lambda x: x[0]["at"])
@@ -58,12 +62,12 @@ def _bounty(pr, key, repo, entry, rules, index):
     return bounty_for(pr, key, repo, turn, rules, index, at=entry["at"])
 
 
-def score_pr(pr, key, repo, start, end, book, locked, index):
+def score_pr(pr, key, repo, start, end, book, locked, index, templates=frozenset()):
     """New locked entry list for one PR in [start, end). locked: the
     entries from earlier polls (not modified)."""
     entries = [dict(e) for e in locked or []]
     seen = {entry_key(e) for e in entries}
-    for e, version in fresh_entries(pr, start, end, book):
+    for e, version in fresh_entries(pr, start, end, book, templates):
         if entry_key(e) in seen:
             continue
         rules = book.rules(version)

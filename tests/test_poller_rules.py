@@ -147,3 +147,18 @@ class TestBounties:
     def test_measure_k_needs_8_weeks_of_backfill(self, tmp_path, capsys):
         clock, gql, c = self.setup(tmp_path, {"poll": {"review_backfill_days": 30}})
         assert measure_k_command(c) == 2
+
+
+def test_template_comment_on_three_prs_earns_nothing(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    body = "Friendly reminder from the review rota: please rebase and answer the open questions on this PR."
+    for n in (6, 7, 8):
+        node = {"__typename": "IssueComment", "createdAt": iso(m(20 + n)), "body": body,
+                "author": {"__typename": "User", "login": "rota-helper"}}
+        gql.open[n] = gql.updated[n] = raw_pr(n, timeline=[node])
+    room = c.poll(force_full=True)["windows"]["room"]
+    assert room["template_comments"] == 1
+    assert room["levels"]["points"] == 2.0          # only PRs 1 and 2, as in seed()
+    assert room["by_kind"]["comment_given"] == 0

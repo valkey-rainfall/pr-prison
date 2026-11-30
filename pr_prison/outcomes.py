@@ -6,6 +6,7 @@ rules.Policy (bots, stale days, comment length, size weight).
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from .rules import (
@@ -66,21 +67,41 @@ def _comment_items(pr, policy):
 
 
 def human_comments(pr, policy):
-    """[(time, substantial)] of human non-author comments: issue comments
-    and review-thread replies (reviews whose inline comments are all
-    replies). Substantial = at least comment_min_chars without quoted
-    lines, or a suggestion block."""
+    """[(time, substantial, template)] of human non-author comments:
+    issue comments and review-thread replies (reviews whose inline
+    comments are all replies). Substantial = at least comment_min_chars
+    without quoted lines, or a suggestion block. template = an issue
+    comment whose text hash is in policy.template_hashes."""
     author, out = pr.get("author", ""), []
     for e in pr.get("events") or []:
         if human_comment_event(e, author, policy):
-            out.append((ts(e["at"]), is_substantial(e.get("body_len"), e.get("suggestion"), policy)))
+            out.append((ts(e["at"]), is_substantial(e.get("body_len"), e.get("suggestion"), policy),
+                        e.get("text_hash") in policy.template_hashes))
     for r in pr.get("reviews") or []:
         kind = review_kind(r, author, policy)
         if kind in ("reply_human", "reply_bot"):
-            out.append((ts(r["at"]), is_substantial(r.get("reply_len"), r.get("reply_suggestion"), policy)))
+            out.append((ts(r["at"]), is_substantial(r.get("reply_len"), r.get("reply_suggestion"), policy), False))
         elif kind == "plain":
-            out.append((ts(r["at"]), False))
+            out.append((ts(r["at"]), False, False))
     return out
+
+
+def template_hashes(records, start, end, policy):
+    """Text hashes of substantial human non-author issue comments in
+    [start, end) that appear on at least policy.template_min_prs distinct
+    PRs. records: iterable of (PR key, record). Empty when the rule is
+    off. shortcut: thread replies are not hashed; add their hash to the
+    thread lookup if template replies show up."""
+    if not policy.template_min_prs:
+        return frozenset()
+    prs = defaultdict(set)
+    for key, pr in records:
+        author = pr.get("author", "")
+        for e in pr.get("events") or []:
+            if (e.get("text_hash") and in_window(e["at"], start, end) and human_comment_event(e, author, policy)
+                    and is_substantial(e.get("body_len"), e.get("suggestion"), policy)):
+                prs[e["text_hash"]].add(key)
+    return frozenset(h for h, keys in prs.items() if len(keys) >= policy.template_min_prs)
 
 
 # -- one rule per kind -----------------------------------------------------
@@ -142,17 +163,17 @@ def _decision_events(pr, start, end, policy):
 
 
 def _comment_events(pr, start, end, policy, shown):
-    """comment_given for each substantial human non-author comment; one
-    "nudged" (shown, never counted) for the first short comment made
-    while the PR was inactive (rules.inactive_at). Other short comments
-    are ignored."""
+    """comment_given for each substantial human non-author comment that
+    is not a template; one "nudged" (shown, never counted) for the first
+    template comment or the first short comment made while the PR was
+    inactive (rules.inactive_at). Other short comments are ignored."""
     out, nudged = [], not shown
-    for t, substantial in sorted(human_comments(pr, policy)):
+    for t, substantial, template in sorted(human_comments(pr, policy)):
         if not in_window(t, start, end):
             continue
-        if substantial:
+        if substantial and not template:
             out.append({"kind": "comment_given", "at": t})
-        elif not nudged and inactive_at(pr, t, policy):
+        elif not nudged and (template or inactive_at(pr, t, policy)):
             out.append({"kind": "nudged", "at": t})
             nudged = True
     return out
