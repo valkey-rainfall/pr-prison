@@ -15,7 +15,7 @@
   color-scheme:dark;
   --bg:#0b0f17; --panel:#151c28; --panel2:#1e2737; --line:#66738a;
   --text:#f2f5f9; --muted:#c3cdda;
-  --c-rev:#f5b942;
+  --c-rev:#f5b942; --c-merge:#4fd08a; --c-auth:#5aa9f0; --c-tsc:#e07fd0; --c-draft:#dfe3e8;
   --lvl:#5ec8e8; --lvl-area:#1d4a5a; --band:#3b3420; --pass:#4fd08a; --fail:#ff8a80; --run:#6cb8ff;
   --stale-bg:#ffcf5c; --stale-text:#1a1300; --win-bg:#173d2a; --win-line:#4fd08a; --link:#8cc8ff;
 }
@@ -23,7 +23,7 @@
   color-scheme:light;
   --bg:#e6eaf0; --panel:#ffffff; --panel2:#eef1f6; --line:#7d8a9e;
   --text:#0e1726; --muted:#36425a;
-  --c-rev:#9a5500;
+  --c-rev:#9a5500; --c-merge:#17703d; --c-auth:#1b5fae; --c-tsc:#9c2f8c; --c-draft:#3b4250;
   --lvl:#0b6a87; --lvl-area:#bfe3ee; --band:#f6e7c4; --pass:#17703d; --fail:#b3261e; --run:#1b5fae;
   --stale-bg:#8a4b00; --stale-text:#ffffff; --win-bg:#dcf2e4; --win-line:#17703d; --link:#0b4f9c;
 }
@@ -65,7 +65,12 @@ a{color:var(--link)}
 
 /* row 2 */
 .row2{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:0.55rem;min-height:0}
-.main{display:grid;grid-template-rows:auto minmax(0,1.3fr) auto minmax(0,1fr);gap:0.3rem}
+.main{display:grid;grid-template-rows:auto auto minmax(0,1.3fr) auto minmax(0,1fr);gap:0.3rem}
+.legend{display:flex;flex-wrap:wrap;gap:0.25rem 1.3rem;margin:0;padding:0;list-style:none;font-size:0.95rem;color:var(--muted)}
+.legend li{display:flex;align-items:center;gap:0.4rem}
+.legend li.focus{color:var(--text);font-weight:700}
+.legend b{color:var(--text)}
+.sw{display:inline-block;width:1rem;height:1rem;border-radius:0.15rem}
 .top{display:flex;gap:1.2rem;align-items:flex-end;justify-content:space-between}
 .bigline{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
 .bignum{font-size:3.8rem;font-weight:800;color:var(--c-rev);line-height:0.95}
@@ -172,6 +177,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
           <div class="bigsub" id="bigsub"></div>
         </div>
       </div>
+      <ul class="legend" id="clegend" aria-label="Whose turn now"></ul>
       <div class="chart" id="cchart"><svg id="courts" role="img" aria-label="Whose turn over time"></svg></div>
       <div class="chead" id="chead"></div>
       <div class="chart" id="chart"><svg id="burn" role="img" aria-label="Points still needed for the next level"></svg></div>
@@ -416,14 +422,17 @@ function renderVictories(s, view) {
 }
 
 // ---------- main panel ----------
-// Bottom layer first. Only the reviewer's court has a color; the layers
-// above are one neutral color at falling opacity.
+// Stack order, bottom layer first, which is also the legend order. Each
+// court has its own color; the two focus layers (ready to merge, reviewer's
+// court) are full strength, the other three softer but still distinct.
+var SOFT = 0.6;
 var COURTS = [
-  ["reviewer", "reviewer's court", 1],
-  ["author", "author's court", 0.46],
-  ["tsc", "TSC's court", 0.34],
-  ["merge_ready", "ready to merge", 0.24],
-  ["draft", "draft", 0.15]
+  // [state key, label, color variable, focus]
+  ["merge_ready", "ready to merge", "--c-merge", true],
+  ["reviewer", "reviewer's court", "--c-rev", true],
+  ["author", "author's court", "--c-auth", false],
+  ["tsc", "TSC's court", "--c-tsc", false],
+  ["draft", "draft", "--c-draft", false]
 ];
 // The ONE source for "N assigned" anywhere on the page: assigned PRs open at
 // the room start (windows.room.assigned_open_at_start), the denominator of the
@@ -448,6 +457,7 @@ function renderMain(vm, ph) {
     ? "of " + total + " " + vm.totalWord + " now - counting starts " + (vm.key === "room" ? "at " + hm(t(w.start)) : day(t(w.start)))
     : "of " + total + " " + vm.totalWord + ", " + show(atStart) + " waiting " + vm.startWord;
 
+  renderCourtLegend(vm);
   drawCourtsChart(vm, ph);
   drawLevelChart(vm, ph);
 }
@@ -532,7 +542,6 @@ function drawCourtsChart(vm, ph) {
   maxV = Math.ceil(maxV / unit) * unit;
   var c = chartFrame($("cchart"), s, vm, ph, maxV, "Whose turn, " + (vm.key === "room" ? "assigned open PRs" : "all open PRs"), true);
   if (c.before || !pts.length) { c.nowLine(); return; }
-  var rev = cssVar("--c-rev"), grey = cssVar("--muted");
   var tops = pts.map(function (p) { var acc = 0; return p[1].map(function (v) { acc += v; return acc; }); });
   function edge(i) {   // step edge on top of layer i; i = -1 is the x axis
     var e = [];
@@ -545,26 +554,29 @@ function drawCourtsChart(vm, ph) {
   }
   function path(a) { return a.map(function (q, j) { return (j ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1); }).join(" "); }
   COURTS.forEach(function (layer, i) {
-    var top = edge(i);
+    var top = edge(i), color = cssVar(layer[2]);
     s.appendChild(svg("path", {d: path(top.concat(edge(i - 1).reverse())) + " Z",
-      fill: i === 0 ? rev : grey, "fill-opacity": layer[2], stroke: "none"}));
-    // reviewer layer gets a strong top line; a panel-colored edge keeps the grey layers apart
-    s.appendChild(svg("path", {d: path(top), fill: "none", stroke: i === 0 ? rev : c.panel, "stroke-width": i === 0 ? 4 : 2}));
+      fill: color, "fill-opacity": layer[3] ? 1 : SOFT, stroke: "none"}));
+    // focus layers get a strong top line in their own color; a panel-colored edge separates the rest
+    s.appendChild(svg("path", {d: path(top), fill: "none", stroke: layer[3] ? color : c.panel, "stroke-width": layer[3] ? 3 : 2}));
   });
   c.nowLine(false);
-  // current counts beside the latest sample, pushed apart so none overlap
-  var last = pts[pts.length - 1], at = c.labelAt(c.X(last[0]), c.fs * 10), below = 0, ys = [];
-  last[1].forEach(function (v, i) {
-    var y = c.Y(below + v / 2) + c.fs * 0.3;
-    below += v;
-    ys.push(Math.min(y, i ? ys[i - 1] - c.fs * 0.95 : c.H - c.padB - c.fs * 0.4));
-  });
-  var over = c.padT + c.fs * 0.2 - ys[ys.length - 1];
-  if (over > 0) ys = ys.map(function (y) { return y + over; });
-  COURTS.forEach(function (layer, i) {
-    s.appendChild(svg("text", {x: at.x, y: ys[i], "text-anchor": at.anchor, fill: i === 0 ? c.text : c.muted,
-      "font-size": c.fs * (i === 0 ? 0.95 : 0.85), "font-weight": i === 0 ? 800 : 400,
-      stroke: c.panel, "stroke-width": 4, "paint-order": "stroke"}, layer[1] + " " + last[1][i]));
+}
+
+// Legend for the whose-turn chart: swatch + name + current count, in stack
+// order (the focus layers first). Counts are the latest poll (courts.now).
+function renderCourtLegend(vm) {
+  var ul = $("clegend"), cn = vm.courts.now || {};
+  clear(ul);
+  COURTS.forEach(function (layer) {
+    var li = el("li", layer[3] ? "focus" : null);
+    var sw = el("span", "sw");
+    sw.style.background = "var(" + layer[2] + ")";
+    if (!layer[3]) sw.style.opacity = String(SOFT);
+    li.appendChild(sw);
+    li.appendChild(el("span", null, layer[1]));
+    li.appendChild(el("b", null, show(num(cn[layer[0]]))));
+    ul.appendChild(li);
   });
 }
 

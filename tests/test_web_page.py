@@ -68,7 +68,8 @@ TEXT_PAIRS = [
     ("bg", "lvl"), ("text", "win-bg"), ("muted", "win-bg"), ("text", "panel2"),
 ]
 GRAPHIC_PAIRS = [
-    ("c-rev", "panel"), ("lvl", "panel"), ("lvl", "lvl-area"), ("line", "panel"),
+    ("c-rev", "panel"), ("c-merge", "panel"), ("c-auth", "panel"), ("c-tsc", "panel"), ("c-draft", "panel"),
+    ("lvl", "panel"), ("lvl", "lvl-area"), ("line", "panel"),
     ("win-line", "win-bg"), ("run", "panel"), ("c-rev", "band"),
 ]
 
@@ -86,6 +87,24 @@ def contrast_table():
 def test_contrast_wcag_aa():
     low = [r for r in contrast_table() if r[3] < r[4]]
     assert not low, low
+
+
+def test_court_layers_order_and_colors():
+    # Stack (and legend) order bottom to top, with the two focus layers first.
+    rows = re.findall(r'\["(\w+)", "[^"]+", "--([\w-]+)", (true|false)\]', PAGE)
+    assert [r[0] for r in rows] == ["merge_ready", "reviewer", "author", "tsc", "draft"]
+    assert [r[2] for r in rows] == ["true", "true", "false", "false", "false"]
+    soft = float(re.search(r"var SOFT = ([0-9.]+);", PAGE).group(1))
+    assert 0 < soft < 1
+    for theme, v in theme_vars().items():
+        panel = _hex(v["panel"])
+        # the color each layer is drawn with: full strength, or SOFT blended over the panel
+        drawn = [[c if focus == "true" else soft * c + (1 - soft) * p for c, p in zip(_hex(v[var]), panel)]
+                 for _, var, focus in rows]
+        for i in range(len(drawn)):
+            for j in range(i + 1, len(drawn)):
+                dist = sum((a - b) ** 2 for a, b in zip(drawn[i], drawn[j])) ** 0.5 * 255
+                assert dist >= 60, (theme, rows[i][0], rows[j][0], round(dist))
 
 
 @pytest.mark.parametrize("phase", sorted(NOW))
