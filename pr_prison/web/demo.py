@@ -30,6 +30,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+# The level rule and the time format are the collector's own, not copies.
+from ..levels import threshold
+from ..rules import iso
 from ..server import start_server
 
 ROOM_START = datetime(2026, 12, 11, 19, 0, tzinfo=timezone.utc)   # 11:00 PT
@@ -53,11 +56,6 @@ VICTORIES = [
     ("year_old_cleared", "No year-old PR waiting on a reviewer", "global", ROOM_START + timedelta(hours=2, minutes=15)),
 ]
 
-
-def threshold(n, spec):
-    """Points needed for level n (0 for level 0)."""
-    first, ratio = spec
-    return first * (ratio ** n - 1) / (ratio - 1)
 
 TITLES = [
     "Fix replica buffer limit check during full sync",
@@ -87,10 +85,6 @@ TITLES = [
 ]
 
 
-def iso(dt):
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _series(rng, until):
     """Reviewer-court burn-down for the assigned PRs, sampled on change."""
     c = {"reviewer": 92, "author": 10, "tsc": 14, "merge_ready": 0, "draft": 2}
@@ -118,9 +112,9 @@ def _series(rng, until):
 def _levels(points, spec, reached_at):
     """Schema 3 levels block; reached_at[i] is when level i+1 was reached."""
     level = 0
-    while threshold(level + 1, spec) <= points:
+    while threshold(level + 1, *spec) <= points:
         level += 1
-    prev, nxt = threshold(level, spec), threshold(level + 1, spec)
+    prev, nxt = threshold(level, *spec), threshold(level + 1, *spec)
     return {
         "level": level,
         "points": points,
@@ -129,7 +123,7 @@ def _levels(points, spec, reached_at):
         "next_threshold": round(nxt, 4),
         "points_in_level": round(points - prev, 4),
         "level_size": round(nxt - prev, 4),
-        "reached": [{"level": i + 1, "at": iso(reached_at[i]), "threshold": round(threshold(i + 1, spec), 4)}
+        "reached": [{"level": i + 1, "at": iso(reached_at[i]), "threshold": round(threshold(i + 1, *spec), 4)}
                     for i in range(level)],
     }
 
@@ -137,8 +131,9 @@ def _levels(points, spec, reached_at):
 def _ci_runs(now):
     runs = []
     t = now - timedelta(minutes=7)
-    plan = ["success", "success", "success", "failure", "failure", "success",
-            "success", "success", "success", "success"]
+    # cancelled and skipped runs happen on real data (mainline pushes cancel older runs)
+    plan = ["success", "cancelled", "success", "failure", "failure", "success",
+            "skipped", "success", "cancelled", "success"]
     rid = 46300000000
     n = 0
     if now < ROOM_END:   # one run still going
@@ -168,7 +163,7 @@ def _points_series(levels, spec, start, now, rng):
     """levels.series [{t, points}] (schema 3): a seed {start, 0}, then
     samples between each level-up (at its threshold) and now."""
     anchors = [(start, 0.0)] + [(datetime.strptime(r["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc),
-                                 round(threshold(r["level"], spec), 4)) for r in levels["reached"]] + [(now, levels["points"])]
+                                 round(threshold(r["level"], *spec), 4)) for r in levels["reached"]] + [(now, levels["points"])]
     out = [{"t": iso(start), "points": 0.0}]
     for (t0, p0), (t1, p1) in zip(anchors, anchors[1:]):
         if t1 <= t0:

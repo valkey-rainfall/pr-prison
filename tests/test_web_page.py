@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from pr_prison.server import BIND_HOST, start_server
-from pr_prison.web.demo import GLOBAL_LEVELS, NOW, ROOM_LEVELS, build_demo_state, threshold
+from pr_prison.levels import threshold
+from pr_prison.web.demo import GLOBAL_LEVELS, NOW, ROOM_LEVELS, build_demo_state
 
 WEB = Path(__file__).resolve().parent.parent / "pr_prison" / "web"
 PAGE = (WEB / "index.html").read_text()
@@ -163,28 +164,9 @@ def test_demo_levels_series(phase):
         assert pts == sorted(pts) and pts[-1] == lv["points"]
         # every level-up is a measured sample at its threshold
         for r in lv["reached"]:
-            assert {"t": r["at"], "points": round(threshold(r["level"], spec), 4)} in series
-        assert lv["prev_threshold"] == round(threshold(lv["level"], spec), 4)
-        assert lv["next_threshold"] == round(threshold(lv["level"] + 1, spec), 4)
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_page_threshold_fit_matches_the_collector(tmp_path):
-    # Schema 3 drops reached[].threshold; the page rebuilds past thresholds from
-    # level, prev_threshold and next_threshold. Run its own function in node.
-    from pr_prison import levels
-    fn = re.search(r"function geometricThresholds\(level, prev, next\) \{.*?\n\}", PAGE, re.S).group(0)
-    cases = []
-    for spec in ((10, 1.5), (30, 1.5), (5, 2.0), (10, 1.0)):
-        for n in range(0, 7):
-            prev, nxt = levels.threshold(n, *spec), levels.threshold(n + 1, *spec)
-            cases.append([n, prev, nxt, [levels.threshold(k, *spec) for k in range(1, n + 2)]])
-    script = tmp_path / "fit.js"
-    script.write_text(fn + "\nvar cases = " + json.dumps(cases) + ";\n"
-                      "console.log(JSON.stringify(cases.map(function (c) { return geometricThresholds(c[0], c[1], c[2]); })));\n")
-    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
-    for case, got in zip(cases, json.loads(out.stdout)):
-        assert got == pytest.approx(case[3], rel=1e-6), case
+            assert {"t": r["at"], "points": round(threshold(r["level"], *spec), 4)} in series
+        assert lv["prev_threshold"] == round(threshold(lv["level"], *spec), 4)
+        assert lv["next_threshold"] == round(threshold(lv["level"] + 1, *spec), 4)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -215,6 +197,48 @@ def test_feed_points_text(tmp_path):
     assert 'nudged: "nudged, not counted"' in PAGE
 
 
+def test_page_reads_only_schema_3():
+    # The collector on main writes schema 3 with levels.series and reached[].threshold;
+    # the page keeps no schema 2 or pre-2ea6dfd fallback.
+    js = _script()
+    assert "s.schema_version !== 3" in js and "unexpected state.json" in js
+    for gone in ("previous_threshold", "geometricThresholds", "recordPoints", "prp-pts-",
+                 "feedback_given", "thread_reply", "page samples only"):
+        assert gone not in PAGE, gone
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_ci_strip_words_fit_their_box(tmp_path):
+    # A strip box holds about 4 characters; a long conclusion such as "cancelled"
+    # used to overlap its neighbours on real data.
+    fn = re.search(r"^function runWord\(r\) \{.*?\n\}", _script(), re.S | re.M).group(0)
+    runs = [{"status": "in_progress", "conclusion": None}] + [
+        {"status": "completed", "conclusion": c}
+        for c in ("success", "failure", "timed_out", "cancelled", "skipped", "neutral", "action_required", None)]
+    script = tmp_path / "ci.js"
+    script.write_text(fn + "\nconsole.log(JSON.stringify(" + json.dumps(runs) + ".map(runWord)));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    words = json.loads(out.stdout)
+    assert [w[1] for w in words] == ["running", "pass", "FAIL", "FAIL", "skip", "skip", "skip", "skip", "skip"]
+    assert all(len(w[1]) <= 4 for w in words[1:])   # "running" sits in the double-width box
+    assert words[4][2] == "cancelled"                # the long word stays for the latest-run line
+    assert "text-overflow:clip" in PAGE
+    # the demo covers it, so the screenshots show cancelled and skipped runs
+    conclusions = {r["conclusion"] for r in build_demo_state("during")["ci"]["runs"]}
+    assert {"cancelled", "skipped"} <= conclusions
+
+
+def test_header_stays_on_one_line():
+    # The stale mark must not push the clock and the view links to a second row on a TV.
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    wide = css.split("@media (max-width:1000px)")[0]
+    assert re.search(r"\.hdr\{[^}]*flex-wrap:nowrap", wide)
+    assert re.search(r"\.hdr \.win\{[^}]*flex-shrink:1[^}]*text-overflow:ellipsis", wide)
+    js = _script()
+    stale = re.findall(r'msg = "(STALE[^"]*)"', js)
+    assert stale and all(len(m) <= 20 for m in stale), stale
+
+
 @pytest.mark.parametrize("make, phase", STATES)
 def test_demo_points_per_repo_and_feed(make, phase):
     s = make()
@@ -234,14 +258,6 @@ def test_demo_points_per_repo_and_feed(make, phase):
         assert e["assigned"] is False or e["repo"] == s["primary_repo"]
         if e["kind"] == "nudged":
             assert all(v["points"] == 0 for v in e["score"].values())
-
-
-def test_demo_level_rule_matches_the_collector():
-    # The demo, and the page's threshold fit, use the collector's own level rule.
-    from pr_prison import levels
-    for spec in (ROOM_LEVELS, GLOBAL_LEVELS):
-        for n in range(0, 8):
-            assert threshold(n, spec) == pytest.approx(levels.threshold(n, *spec))
 
 
 def _script():

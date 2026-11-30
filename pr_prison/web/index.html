@@ -33,7 +33,7 @@ body{margin:0;background:var(--bg);color:var(--text);
   font-family:system-ui,"DejaVu Sans","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   font-variant-numeric:tabular-nums;line-height:1.2}
 .page{height:100vh;display:grid;gap:0.55rem;padding:0.65rem 0.9rem;
-  grid-template-rows:auto auto minmax(0,1.6fr) minmax(0,1fr) auto auto}
+  grid-template-rows:auto auto minmax(0,1.6fr) minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr)}
 .panel{background:var(--panel);border-radius:0.5rem;padding:0.65rem 0.9rem;min-height:0;overflow:hidden;
   border:2px solid var(--panel2)}
 h2{margin:0 0 0.4rem;font-size:0.95rem;font-weight:700;color:var(--muted);letter-spacing:0.04em;text-transform:uppercase}
@@ -42,7 +42,11 @@ h2{margin:0 0 0.4rem;font-size:0.95rem;font-weight:700;color:var(--muted);letter
 a{color:var(--link)}
 
 /* header */
-.hdr{display:flex;align-items:center;gap:1.1rem;flex-wrap:wrap}
+/* One line on a TV: only the window label may shrink (with an ellipsis), so a
+   stale mark never pushes the clock and links to a second row. */
+.hdr{display:flex;align-items:center;gap:1.1rem;flex-wrap:nowrap;white-space:nowrap;min-width:0;overflow:hidden}
+.hdr > *{flex-shrink:0}
+.hdr .win{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .brand{font-size:1.7rem;font-weight:800;letter-spacing:0.08em}
 .hdr .repo{font-size:1.1rem;font-weight:600}
 .hdr .win{font-size:1rem;color:var(--muted)}
@@ -115,7 +119,7 @@ ul.list li.two{flex-wrap:wrap}
 h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .ci-strip{display:flex;gap:4px;margin-bottom:0.3rem}
 .ci-strip div{flex:1;min-width:0;text-align:center;font-size:0.85rem;font-weight:800;padding:0.22rem 0;border-radius:0.2rem;
-  border:2px solid var(--line)}
+  border:2px solid var(--line);overflow:hidden;white-space:nowrap;text-overflow:clip}
 .ci-strip .pass{background:var(--pass);color:var(--bg);border-color:var(--pass)}
 .ci-strip .fail{background:var(--fail);color:var(--bg);border-color:var(--fail)}
 .ci-strip div.run{flex:1.9;}
@@ -144,6 +148,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
   .page{height:auto;grid-template-rows:none}
   .row2,.cards,.bottom{grid-template-columns:1fr}
   .chart{height:16rem}
+  .hdr{flex-wrap:wrap;white-space:normal}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
@@ -274,12 +279,10 @@ function t(s) { if (!s) return null; var x = Date.parse(s); return isNaN(x) ? nu
 function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) {} return null; }
 function trimNum(v) { return Math.round(v * 100) / 100; }
-// Time of the data on screen: data_as_of (schema 3: the last successful
-// poll) or generated_at. After a failed poll generated_at moves on while the
-// data does not, so staleness and every "now" sample use this.
-function dataAt(s) { return t(s.data_as_of) !== null ? t(s.data_as_of) : t(s.generated_at); }
-// Threshold of the current level: prev_threshold (schema 3) or previous_threshold (schema 2).
-function prevTh(lv) { return num(lv.prev_threshold) !== null ? num(lv.prev_threshold) : num(lv.previous_threshold); }
+// Time of the data on screen: data_as_of, the last successful poll. After a
+// failed poll generated_at moves on while the data does not, so staleness and
+// every "now" sample use this.
+function dataAt(s) { return t(s.data_as_of); }
 
 var fmtHM = new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 var fmtDay = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short", month: "short", day: "numeric"});
@@ -378,9 +381,9 @@ function viewModel(s, view) {
 function renderHeader() {
   var s = state, stale = $("stale"), msg = null;
   if (pageError) msg = "PAGE ERROR: " + pageError;
-  else if (loadError) msg = "STALE DATA: cannot load state.json" + (s ? " - showing " + hm(dataAt(s)) : "");
+  else if (loadError) msg = "STALE: no new data" + (s ? ", showing " + hm(dataAt(s)) : "");
   else if (s && dataAt(s) !== null && now() - dataAt(s) > STALE_MS)
-    msg = "STALE DATA: last update " + hm(dataAt(s)) + " (" + dur(now() - dataAt(s)) + " ago)";
+    msg = "STALE: " + hm(dataAt(s)) + ", " + dur(now() - dataAt(s)) + " ago";
   stale.textContent = msg || "";
   stale.classList.toggle("hidden", !msg);
   if (!s) { $("clock").textContent = "Waiting for data"; return; }
@@ -554,7 +557,7 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
 }
 
 // Whose turn over time, from recorded samples only: courts.series plus
-// courts.now at generated_at (the latest poll). Each sample holds until the
+// courts.now at data_as_of (the latest poll). Each sample holds until the
 // next one; nothing is drawn before the first sample or after the latest poll.
 function courtSamples(vm) {
   var start = t(vm.w.start), end = t(vm.w.end), out = [];
@@ -617,69 +620,28 @@ function renderCourtLegend(vm) {
   });
 }
 
-// Points over time, measured values only: levels.series [{t, points}] when
-// the collector writes it, plus these anchors that state.json always has:
-// 0 at the window start, the threshold at each level-up (levels.reached),
-// and the current points at generated_at. Without levels.series the page
-// adds the points samples it recorded itself while open. The chart draws a
-// step line (a value holds until the next measured value); it never draws
-// a value between two measurements.
-function recordPoints(vm) {
-  var lv = vm.levels, p = num(lv.points), g = dataAt(state);
-  if (p === null || g === null || phaseOf(vm.w) !== "during") return;
-  var k = "prp-pts-" + vm.key + "-" + vm.w.start, arr = [];
-  try { arr = JSON.parse(ss(k) || "[]"); } catch (e) { arr = []; }
-  var last = arr[arr.length - 1];
-  if (!last || last[0] !== g) { arr.push([g, p]); if (arr.length > 600) arr = arr.slice(-600); ss(k, JSON.stringify(arr)); }
-}
-function pointSamples(vm, ph) {
+// Points over time, measured values only: levels.series [{t, points}], 0 at
+// the window start, the threshold at each level-up (levels.reached) and the
+// current points at data_as_of. The chart draws a step line (a value holds
+// until the next measured value); it never draws a value between two
+// measurements.
+function pointSamples(vm) {
   var lv = vm.levels, start = t(vm.w.start), end = t(vm.w.end), out = [[start, 0]];
-  var series = Array.isArray(lv.series) && lv.series.length > 0;
   function add(x, v) { if (x !== null && v !== null && x >= start && x <= end) out.push([x, v]); }
-  if (series) lv.series.forEach(function (p) { add(t(p.t), num(p.points)); });
+  (lv.series || []).forEach(function (p) { add(t(p.t), num(p.points)); });
   (lv.reached || []).forEach(function (r) { add(t(r.at), num(r.threshold)); });
-  if (!series) {
-    var arr = [];
-    try { arr = JSON.parse(ss("prp-pts-" + vm.key + "-" + vm.w.start) || "[]"); } catch (e) {}
-    arr.forEach(function (p) { add(p[0], p[1]); });
-  }
   add(dataAt(state), num(lv.points));
   out.sort(function (a, b) { return a[0] - b[0]; });
-  return {pts: out, series: series};
-}
-// Known thresholds: those already reached plus the next one. Nothing assumes a fixed list.
-// Thresholds of every level up to the next one. reached[].threshold is used
-// when present; schema 3 drops it, so the rest follow from the documented
-// level rule (docs/state-schema.md: step k costs first_step * ratio^(k-1))
-// fitted to the current level's prev_threshold and next_threshold.
-function geometricThresholds(level, prev, next) {
-  if (level === null || next === null) return null;
-  var size = next - (prev || 0);
-  if (!(size > 0)) return null;
-  if (level === 0) return [next];
-  // prev = size * (1 - r^-n) / (r - 1); solve for the ratio r by bisection
-  var n = level, lo = 1 + 1e-9, hi = 100;
-  function f(r) { return size * (1 - Math.pow(r, -n)) / (r - 1) - prev; }
-  if (Math.abs(prev - size * n) < 1e-6) {   // ratio 1: equal steps
-    var eq = [];
-    for (var e = 1; e <= n + 1; e++) eq.push(size * e);
-    return eq;
-  }
-  if (f(lo) * f(hi) > 0) return null;
-  for (var i = 0; i < 80; i++) { var mid = (lo + hi) / 2; if (f(lo) * f(mid) <= 0) hi = mid; else lo = mid; }
-  var r = (lo + hi) / 2, first = size / Math.pow(r, n), out = [], acc = 0;
-  for (var k = 1; k <= n + 1; k++) { acc += first * Math.pow(r, k - 1); out.push(acc); }
-  out[n - 1] = prev; out[n] = next;   // exact values where the state gives them
   return out;
 }
+// Thresholds of every level reached (levels.reached[].threshold) plus the
+// next one. Nothing assumes a fixed list.
 function thresholdsOf(lv) {
-  var th = {}, lvOf = {}, level = num(lv.level), prev = prevTh(lv), next = num(lv.next_threshold);
-  var given = (lv.reached || []).filter(function (r) { return num(r.threshold) !== null; });
-  if (given.length) {
-    given.forEach(function (r) { th[num(r.threshold)] = 1; lvOf[num(r.threshold)] = num(r.level); });
-  } else {
-    (geometricThresholds(level, prev, next) || []).forEach(function (v, i) { th[v] = 1; lvOf[v] = i + 1; });
-  }
+  var th = {}, lvOf = {}, level = num(lv.level), prev = num(lv.prev_threshold), next = num(lv.next_threshold);
+  (lv.reached || []).forEach(function (r) {
+    var v = num(r.threshold);
+    if (v !== null) { th[v] = 1; lvOf[v] = num(r.level); }
+  });
   if (prev !== null && prev > 0) { th[prev] = 1; lvOf[prev] = level; }
   if (next !== null) { th[next] = 1; lvOf[next] = (level || 0) + 1; }
   var list = Object.keys(th).map(Number).sort(function (a, b) { return a - b; });
@@ -687,15 +649,14 @@ function thresholdsOf(lv) {
   return {list: list, level: lvOf};
 }
 function nextAbove(list, p) { for (var i = 0; i < list.length; i++) if (list[i] > p + 1e-9) return list[i]; return null; }
-function prevAtOrBelow(list, p) { var r = 0; for (var i = 0; i < list.length; i++) if (list[i] <= p + 1e-9) r = list[i]; return r; }
 
 function drawLevelChart(vm, ph) {
   var s = $("burn"), lv = vm.levels;
-  var th = thresholdsOf(lv), samples = pointSamples(vm, ph);
+  var th = thresholdsOf(lv), samples = pointSamples(vm);
 
   // chart header numbers
   var head = $("chead"); clear(head);
-  var p = num(lv.points), prev = prevTh(lv), next = num(lv.next_threshold), level = num(lv.level);
+  var p = num(lv.points), prev = num(lv.prev_threshold), next = num(lv.next_threshold), level = num(lv.level);
   function hitem(big, label) { var sp = el("span"); sp.appendChild(el("b", null, big)); sp.appendChild(document.createTextNode(" " + label)); head.appendChild(sp); }
   hitem(show(p === null ? null : Math.floor(p)), "review points in this " + (vm.key === "room" ? "room window" : "week"));
   if (p !== null && next !== null) hitem(Math.floor(p - (prev || 0)) + " of " + trimNum(next - (prev || 0)), "toward level " + ((level || 0) + 1));
@@ -703,7 +664,7 @@ function drawLevelChart(vm, ph) {
   // Step sawtooth: points still needed for the next level. Each value holds
   // until the next measured value. A level-up is drawn at the first measured
   // time at or above its threshold: down to 0 there, then up to the new step.
-  var pts = samples.pts, needed = [], ups = [];
+  var pts = samples, needed = [], ups = [];
   function need(p) { var nx = nextAbove(th.list, p); return nx === null ? 0 : nx - p; }
   if (pts.length && ph !== "before") {
     var a = pts[0];
@@ -721,7 +682,6 @@ function drawLevelChart(vm, ph) {
   var maxV = 1;
   needed.forEach(function (q) { if (q[1] > maxV) maxV = q[1]; });
   maxV = Math.ceil(maxV * 1.1);
-  if (!samples.series && ph !== "before") head.appendChild(el("span", "muted", "chart: level-ups and page samples only"));
   var c = chartFrame($("chart"), s, vm, ph, maxV, "Points still needed for the next level");
   if (c.before) return;
   var X = c.X, Y = c.Y, fs = c.fs, text = c.text;
@@ -756,7 +716,7 @@ function drawLevelChart(vm, ph) {
 var lvlTimer = null;
 function renderLevel(vm, s, ph) {
   var lv = vm.levels, w = vm.w;
-  var level = num(lv.level), pts = num(lv.points), prev = prevTh(lv) || 0, next = num(lv.next_threshold);
+  var level = num(lv.level), pts = num(lv.points), prev = num(lv.prev_threshold) || 0, next = num(lv.next_threshold);
   $("levelh").textContent = vm.levelTitle;
   $("lvl").textContent = "Level " + show(level);
   setNum($("pts"), pts === null ? null : Math.floor(pts), " points");
@@ -809,10 +769,7 @@ var KIND = {
   comment_given: "comment given",
   closed_with_reason: "closed with reason",
   decision_recorded: "decision recorded",
-  nudged: "nudged, not counted",
-  // older states: schema 2 and the first schema 3
-  feedback_given: "feedback given",
-  thread_reply: "thread reply (not counted)"
+  nudged: "nudged, not counted"
 };
 var REASON = {
   first_review: "no review yet",
@@ -872,7 +829,7 @@ function renderCards(s, vm) {
   var wname = vm.key === "room" ? "room" : "global", ws = t(vm.w.start), vph = phaseOf(vm.w);
   var feed = (s.feed || []).filter(function (e) {
     if (vph === "before") return true;
-    return (e.windows || []).indexOf(wname) >= 0 || ((e.kind === "nudged" || e.kind === "thread_reply") && t(e.at) >= ws);
+    return (e.windows || []).indexOf(wname) >= 0 || (e.kind === "nudged" && t(e.at) >= ws);
   });
   fillList($("feed"), feed, function (e) {
     var kind = (KIND[e.kind] || e.kind) + (e.approved_on_older_head ? " (approval on an older commit)" : "");
@@ -882,11 +839,13 @@ function renderCards(s, vm) {
 
   renderCI(s.ci || {});
 }
+// [css class, strip word, long word]. A strip box holds about 4 characters,
+// so every other conclusion (cancelled, skipped, neutral, ...) is "skip".
 function runWord(r) {
-  if (r.status !== "completed") return ["run", "running"];
-  if (r.conclusion === "success") return ["pass", "pass"];
-  if (r.conclusion === "failure" || r.conclusion === "timed_out") return ["fail", "FAIL"];
-  return ["other", r.conclusion || "other"];
+  if (r.status !== "completed") return ["run", "running", "running"];
+  if (r.conclusion === "success") return ["pass", "pass", "pass"];
+  if (r.conclusion === "failure" || r.conclusion === "timed_out") return ["fail", "FAIL", "FAIL"];
+  return ["other", "skip", r.conclusion || "other"];
 }
 function commitList(r, max) {
   var ul = el("ul", "list"), cs = r.commits || [];
@@ -912,8 +871,9 @@ function renderCI(ci) {
   var strip = $("cistrip"); clear(strip);
   // newest first in state.json; the strip reads oldest to newest, left to right
   runs.slice(0, 10).reverse().forEach(function (r) {
-    var w = runWord(r);
-    strip.appendChild(el("div", w[0], w[1]));
+    var w = runWord(r), box = el("div", w[0], w[1]);
+    box.setAttribute("aria-label", w[2]);
+    strip.appendChild(box);
   });
   var det = $("cidetail");
   var latest = runs[0], fail = null;
@@ -923,7 +883,7 @@ function renderCI(ci) {
   var first = det._key === undefined;
   det._key = key; clear(det);
   if (!latest) { det.appendChild(el("p", "empty", "No runs yet.")); return; }
-  det.appendChild(el("h3", null, "Latest run: " + runWord(latest)[1] + ", started " + hm(t(latest.started_at))));
+  det.appendChild(el("h3", null, "Latest run: " + runWord(latest)[2] + ", started " + hm(t(latest.started_at))));
   det.appendChild(commitList(latest, fail && fail !== latest ? 2 : 4));
   if (fail && fail !== latest) {
     det.appendChild(el("h3", null, "Most recent failure: started " + hm(t(fail.started_at))));
@@ -1040,8 +1000,6 @@ function render() {
     if (state) {
       var view = currentView(), vm = viewModel(state, view), ph = phaseOf(vm.w);
       document.body.setAttribute("data-view", view);
-      recordPoints(viewModel(state, "room"));
-      recordPoints(viewModel(state, "world"));
       renderVictories(state, view);
       renderBottom(state, vm);
       renderCards(state, vm);
@@ -1061,7 +1019,7 @@ async function refresh() {
     var r = await fetch("state.json", {cache: "no-store"});
     if (!r.ok) throw new Error("HTTP " + r.status);
     var s = await r.json();
-    if (!s || [2, 3].indexOf(s.schema_version) < 0 || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
+    if (!s || s.schema_version !== 3 || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
     state = s; loadError = null;
   } catch (e) {
     loadError = String(e && e.message || e);   // keep the last good data on screen
