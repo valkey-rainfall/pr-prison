@@ -15,7 +15,7 @@
   color-scheme:dark;
   --bg:#0b0f17; --panel:#151c28; --panel2:#1e2737; --line:#66738a;
   --text:#f2f5f9; --muted:#c3cdda;
-  --c-rev:#f5b942; --c-merge:#4fd08a; --c-auth:#5aa9f0; --c-tsc:#e07fd0; --c-draft:#dfe3e8;
+  --c-rev:#f5b942; --c-merge:#4fd08a; --c-auth:#5aa9f0; --c-tsc:#e07fd0; --c-aban:#f08a5d; --c-draft:#dfe3e8;
   --lvl:#5ec8e8; --lvl-area:#1d4a5a; --band:#3b3420; --pass:#4fd08a; --fail:#ff8a80; --run:#6cb8ff;
   --stale-bg:#ffcf5c; --stale-text:#1a1300; --win-bg:#173d2a; --win-line:#4fd08a; --link:#8cc8ff;
 }
@@ -23,7 +23,7 @@
   color-scheme:light;
   --bg:#e6eaf0; --panel:#ffffff; --panel2:#eef1f6; --line:#7d8a9e;
   --text:#0e1726; --muted:#36425a;
-  --c-rev:#9a5500; --c-merge:#17703d; --c-auth:#1b5fae; --c-tsc:#9c2f8c; --c-draft:#3b4250;
+  --c-rev:#9a5500; --c-merge:#17703d; --c-auth:#1b5fae; --c-tsc:#9c2f8c; --c-aban:#a8441a; --c-draft:#3b4250;
   --lvl:#0b6a87; --lvl-area:#bfe3ee; --band:#f6e7c4; --pass:#17703d; --fail:#b3261e; --run:#1b5fae;
   --stale-bg:#8a4b00; --stale-text:#ffffff; --win-bg:#dcf2e4; --win-line:#17703d; --link:#0b4f9c;
 }
@@ -116,6 +116,12 @@ ul.list li.two{flex-wrap:wrap}
 .meta{color:var(--muted);flex-shrink:0;font-size:0.9rem}
 .kind{font-weight:700}
 .pts{font-weight:700;color:var(--lvl)}
+.bounty{font-weight:800;font-size:0.85rem;color:var(--c-rev);border:2px solid var(--c-rev);border-radius:0.25rem;
+  padding:0 0.3rem;flex-shrink:0}
+.bountynote{font-size:0.85rem;color:var(--muted);margin:-0.2rem 0 0.25rem}
+.rulesnote{font-size:0.85rem;font-weight:700;color:var(--muted);border:2px solid var(--line);border-radius:0.3rem;
+  padding:0.1rem 0.5rem}
+.rulesnote.warn{color:var(--text);border-color:var(--stale-bg)}
 .empty{color:var(--muted);font-size:0.95rem;margin:0 0 0.4rem}
 h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .ci-strip{display:flex;gap:4px;margin-bottom:0.3rem}
@@ -164,6 +170,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
     <span class="tag hidden" id="demo">DEMO DATA</span>
     <span class="win" id="win"></span>
     <span class="stale hidden" id="stale" role="status"></span>
+    <span class="rulesnote hidden" id="rulesnote" role="status"></span>
     <span class="clock" id="clock"></span>
     <span class="upd" id="upd"></span>
     <nav class="views" aria-label="View">
@@ -210,6 +217,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
       <h2>Ready for re-review (author replied)</h2>
       <ul class="list fade" id="rereview"></ul>
       <h2>Finished your batch? Shared pool</h2>
+      <div class="bountynote hidden" id="bountynote"></div>
       <ul class="list fade" id="pool"></ul>
     </section>
     <section class="panel card">
@@ -411,6 +419,21 @@ function renderHeader() {
   }
   $("clock").textContent = c;
   $("upd").textContent = "updated " + hm(dataAt(s));
+  var rn = rulesNote(s, now()), note = $("rulesnote");
+  note.textContent = rn ? rn.text : "";
+  note.classList.toggle("hidden", !rn);
+  note.classList.toggle("warn", !!(rn && rn.warn));
+}
+
+// Small header note about the scoring rules (schema 4), or null. A rules file
+// error wins; the error text itself stays off the public screen.
+var RULES_NOTE_MS = 10 * 60 * 1000;
+function rulesNote(s, at) {
+  var r = s.rules || {};
+  if (r.file_error) return {text: "Rules file error, using previous rules", warn: true};
+  var ch = t(s.rules_changed_at);
+  if (ch !== null && at - ch >= 0 && at - ch <= RULES_NOTE_MS) return {text: "Rules updated " + hm(ch), warn: false};
+  return null;
 }
 
 // ---------- victories ----------
@@ -453,6 +476,7 @@ var COURTS = [
   ["reviewer", "reviewer's court", "--c-rev", true],
   ["author", "author's court", "--c-auth", false],
   ["tsc", "TSC's court", "--c-tsc", false],
+  ["possibly_abandoned", "possibly abandoned", "--c-aban", false],
   ["draft", "draft", "--c-draft", false]
 ];
 // The ONE source for "N assigned" anywhere on the page: assigned PRs open at
@@ -845,12 +869,33 @@ function eventPoints(e, win) {
   if (e.kind === "decision_recorded" && round === null) why = p > 0 ? "decision" : "decision already counted";
   else why = round !== null ? "round " + round : (sc.round === undefined ? null : "same round");
   if (w !== null && w !== 1) why = (why ? why + ", " : "") + "size x" + trimNum(w);
+  var b = num(sc.bounty);   // schema 4: the multiplier locked into the round
+  if (b !== null && Math.abs(b - 1) > 1e-9) why = (why ? why + ", " : "") + "bounty " + bountyTag(b);
   return txt + (why ? " (" + why + ")" : "");
 }
 // Short repo name for an event outside the primary repo ("valkey-doc"), else "".
 function otherRepo(s, repo) {
   if (!repo || repo === s.primary_repo) return "";
   return String(repo).split("/").pop();
+}
+// Kind word for a feed event. A nudge that is a template copy says so when the
+// event marks it (template: true, or nudge: "template").
+function feedKind(e) {
+  if (e.kind === "nudged" && (e.template === true || e.nudge === "template")) return "nudged (template), not counted";
+  return KIND[e.kind] || e.kind;
+}
+// Bounty multiplier as a tag: "x2.4".
+var BOUNTY_NOTE = "Bounty: hard PRs that have waited long";
+function bountyTag(m) { return "x" + (Math.round(m * 10) / 10).toFixed(1); }
+// Pool PRs (primary repo) with their live bounty from `bounties`, or null;
+// sorted by multiplier, highest first, the pool's own order otherwise.
+function poolWithBounties(s) {
+  var by = {};
+  (s.bounties || []).forEach(function (b) {
+    if ((b.repo || s.primary_repo) === s.primary_repo && num(b.multiplier) !== null) by[b.number] = num(b.multiplier);
+  });
+  return (s.pool || []).map(function (p, i) { return {p: p, i: i, bounty: by[p.number] === undefined ? null : by[p.number]}; })
+    .sort(function (a, b) { return (b.bounty || 0) - (a.bounty || 0) || a.i - b.i; });
 }
 function prRow(number, title, meta, two, repo, pts) {
   var li = el("li", two ? "two" : null);
@@ -871,8 +916,14 @@ function renderCards(s, vm) {
     var w = t(p.waiting_since);
     return prRow(p.number, p.title, w === null ? "" : "waiting " + dur(now() - w));
   }, rph === "before" ? "Fills during the room window." : "None right now.", 5);
-  fillList($("pool"), s.pool || [], function (p) {
-    return prRow(p.number, p.title, REASON[p.reason] || p.reason || "");
+  // Shared pool, bounty PRs first (highest multiplier first), each with its tag.
+  var tagged = poolWithBounties(s);
+  $("bountynote").textContent = BOUNTY_NOTE;
+  $("bountynote").classList.toggle("hidden", !tagged.some(function (x) { return x.bounty !== null; }));
+  fillList($("pool"), tagged, function (x) {
+    var li = prRow(x.p.number, x.p.title, REASON[x.p.reason] || x.p.reason || "");
+    if (x.bounty !== null) li.insertBefore(el("span", "bounty", bountyTag(x.bounty)), li.children[1]);
+    return li;
   }, "Pool is empty.", 5);
 
   var wname = vm.key === "room" ? "room" : "global", ws = t(vm.w.start), vph = phaseOf(vm.w);
@@ -881,7 +932,7 @@ function renderCards(s, vm) {
     return (e.windows || []).indexOf(wname) >= 0 || (e.kind === "nudged" && t(e.at) >= ws);
   });
   fillList($("feed"), feed, function (e) {
-    var kind = (KIND[e.kind] || e.kind) + (e.approved_on_older_head ? " (approval on an older commit)" : "");
+    var kind = feedKind(e) + (e.approved_on_older_head ? " (approval on an older commit)" : "");
     return prRow(e.number, e.title, [kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true,
       otherRepo(s, e.repo), eventPoints(e, wname));
   }, vph === "before" ? "Outcomes appear here from " + (vm.key === "room" ? hm(ws) : startLabel(vm)) + "." : "No outcomes yet.", 8);

@@ -1,6 +1,15 @@
 {
- "schema_version": 3,
+ "schema_version": 4,
  "demo": true,
+ "rules": {"current_version": 2, "file_error": null, "versions": [
+  {"version": 1, "effective_at": "2026-12-06T10:00:00Z", "changed": []},
+  {"version": 2, "effective_at": "2026-12-11T21:01:00Z", "changed": ["bounty"]}]},
+ "rules_changed_at": "2026-12-11T21:01:00Z",
+ "bounties": [
+  {"number": 4932, "repo": "valkey-io/valkey", "title": "Cluster bus: send PONG after failover vote", "multiplier": 2.4},
+  {"number": 4810, "repo": "valkey-io/valkey", "title": "Add RDB checksum verify on replica load", "multiplier": 1.8},
+  {"number": 377, "repo": "valkey-io/valkey-doc", "title": "Explain cluster bus ports", "multiplier": 1.7}
+ ],
  "generated_at": "2026-12-11T21:05:00Z",
  "data_as_of": "2026-12-11T21:05:00Z",
  "last_full_snapshot": "2026-12-11T20:59:00Z",
@@ -11,7 +20,7 @@
    "start": "2026-12-11T19:00:00Z", "end": "2026-12-11T23:00:00Z", "status": "during",
    "prs_with_outcome": 31,
    "by_kind": {"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "decision_recorded": 5},
-   "rereviews": 7, "nudges": 4,
+   "rereviews": 7, "nudges": 4, "template_comments": 1,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
    "open_at_start": 515,
    "decisions": {"pending_at_start": 112, "decided": 9},
@@ -22,12 +31,12 @@
    ],
    "courts": {
     "scope": "assigned open PRs",
-    "now": {"reviewer": 49, "author": 43, "tsc": 14, "merge_ready": 2, "draft": 2},
+    "now": {"reviewer": 49, "author": 42, "tsc": 14, "merge_ready": 2, "possibly_abandoned": 1, "draft": 2},
     "series": [
-     {"t": "2026-12-11T19:00:00Z", "reviewer": 92, "author": 10, "tsc": 14, "merge_ready": 0, "draft": 2, "to_author": 0, "to_reviewer": 0},
-     {"t": "2026-12-11T20:00:00Z", "reviewer": 70, "author": 30, "tsc": 14, "merge_ready": 2, "draft": 2, "to_author": 3, "to_reviewer": 1},
-     {"t": "2026-12-11T20:40:00Z", "reviewer": 58, "author": 38, "tsc": 14, "merge_ready": 2, "draft": 2, "to_author": 2, "to_reviewer": 0},
-     {"t": "2026-12-11T21:04:00Z", "reviewer": 49, "author": 43, "tsc": 14, "merge_ready": 2, "draft": 2, "to_author": 2, "to_reviewer": 1}
+     {"t": "2026-12-11T19:00:00Z", "reviewer": 92, "author": 9, "tsc": 14, "merge_ready": 0, "possibly_abandoned": 1, "draft": 2, "to_author": 0, "to_reviewer": 0},
+     {"t": "2026-12-11T20:00:00Z", "reviewer": 70, "author": 29, "tsc": 14, "merge_ready": 2, "possibly_abandoned": 1, "draft": 2, "to_author": 3, "to_reviewer": 1},
+     {"t": "2026-12-11T20:40:00Z", "reviewer": 58, "author": 37, "tsc": 14, "merge_ready": 2, "possibly_abandoned": 1, "draft": 2, "to_author": 2, "to_reviewer": 0},
+     {"t": "2026-12-11T21:04:00Z", "reviewer": 49, "author": 42, "tsc": 14, "merge_ready": 2, "possibly_abandoned": 1, "draft": 2, "to_author": 2, "to_reviewer": 1}
     ]
    },
    "levels": {
@@ -50,9 +59,9 @@
    "start": "2026-12-06T10:00:00Z", "end": "2026-12-14T12:00:00Z", "status": "during",
    "prs_with_outcome": 114,
    "by_kind": {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3},
-   "rereviews": 30, "nudges": 10,
+   "rereviews": 30, "nudges": 10, "template_comments": 3,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
-   "open_at_start": 493,
+   "open_at_start": 510,
    "decisions": {"pending_at_start": 114, "decided": 3},
    "by_repo": [
     {"repo": "valkey-io/valkey", "prs_with_outcome": 114, "points": 121.125},
@@ -61,11 +70,11 @@
    ],
    "courts": {
     "scope": "all open PRs in the primary repo",
-    "now": {"reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
+    "now": {"reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "possibly_abandoned": 17, "draft": 33},
     "series": [
-     {"t": "2026-12-06T10:00:00Z", "reviewer": 322, "author": 34, "tsc": 101, "merge_ready": 3, "draft": 33, "to_author": 0, "to_reviewer": 0},
-     {"t": "2026-12-09T10:00:00Z", "reviewer": 310, "author": 52, "tsc": 101, "merge_ready": 3, "draft": 33, "to_author": 0, "to_reviewer": 0},
-     {"t": "2026-12-11T21:00:00Z", "reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33, "to_author": 0, "to_reviewer": 0}
+     {"t": "2026-12-06T10:00:00Z", "reviewer": 322, "author": 34, "tsc": 101, "merge_ready": 3, "possibly_abandoned": 17, "draft": 33, "to_author": 0, "to_reviewer": 0},
+     {"t": "2026-12-09T10:00:00Z", "reviewer": 310, "author": 52, "tsc": 101, "merge_ready": 3, "possibly_abandoned": 17, "draft": 33, "to_author": 0, "to_reviewer": 0},
+     {"t": "2026-12-11T21:00:00Z", "reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "possibly_abandoned": 17, "draft": 33, "to_author": 0, "to_reviewer": 0}
     ]
    },
    "levels": {
@@ -87,7 +96,7 @@
    "start": "2026-12-09T17:00:00Z", "end": "2026-12-11T19:00:00Z", "status": "after",
    "prs_with_outcome": 6,
    "by_kind": {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
-   "rereviews": 0, "nudges": 1,
+   "rereviews": 0, "nudges": 1, "template_comments": 0,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 6,
    "open_at_start": 515,
    "decisions": {"pending_at_start": 113, "decided": 0},
@@ -100,29 +109,29 @@
  },
  "assignments": {"loaded": true, "assigned_total": 120, "assigned_open_now": 110, "attendees": 12, "pool_total": 30, "warnings": []},
  "backlog": {
-  "repo": "valkey-io/valkey", "open": 503, "draft": 33, "ready": 470, "ready_no_human_review": 208,
-  "open_by_repo": {"valkey-io/valkey": 503, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36},
+  "repo": "valkey-io/valkey", "open": 520, "draft": 33, "ready": 487, "ready_no_human_review": 208,
+  "open_by_repo": {"valkey-io/valkey": 520, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36},
   "major_decision_pending": 103,
   "age_buckets": {
    "all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},
    "ready": {"lt_30d": 167, "d30_90": 140, "d90_365": 129, "gt_365d": 49}
   },
-  "open_at_room_start": 515, "open_at_global_start": 493,
-  "delta_since_room_start": -12, "delta_since_global_start": 10,
+  "open_at_room_start": 515, "open_at_global_start": 510,
+  "delta_since_room_start": 5, "delta_since_global_start": 10,
   "series": [
-   {"t": "2026-12-06T10:00:00Z", "open": 493},
-   {"t": "2026-12-09T10:00:00Z", "open": 499},
-   {"t": "2026-12-11T21:00:00Z", "open": 503}
+   {"t": "2026-12-06T10:00:00Z", "open": 510},
+   {"t": "2026-12-09T10:00:00Z", "open": 516},
+   {"t": "2026-12-11T21:00:00Z", "open": 520}
   ]
  },
  "turns": {
   "all_open": {
-   "total": 503, "by_turn": {"author": 70, "reviewer": 295, "tsc": 102, "merge_ready": 3, "none": 33},
+   "total": 520, "by_turn": {"author": 70, "reviewer": 295, "tsc": 102, "merge_ready": 3, "abandoned_candidate": 17, "none": 33},
    "by_reason": {"needs_nudge": 100, "first_review": 110, "rereview_after_author_response": 65},
    "needs_nudge": 100, "back_to_reviewer_in_room": 9, "back_to_reviewer_in_global": 40
   },
   "assigned_open": {
-   "total": 110, "by_turn": {"author": 43, "reviewer": 49, "tsc": 14, "merge_ready": 2, "none": 2},
+   "total": 110, "by_turn": {"author": 42, "reviewer": 49, "tsc": 14, "merge_ready": 2, "abandoned_candidate": 1, "none": 2},
    "by_reason": {}, "needs_nudge": 6, "back_to_reviewer_in_room": 9, "back_to_reviewer_in_global": 12
   },
   "ready_for_rereview": [
@@ -133,30 +142,31 @@
  "feed": [
   {"repo": "valkey-io/valkey", "number": 5650, "title": "Fix replica buffer limit check during full sync", "kind": "review_given",
    "at": "2026-12-11T21:03:00Z", "windows": ["room", "global"], "assigned": true,
-   "score": {"room": {"points": 1.0, "round": 1, "weight": 1.0}, "global": {"points": 1.0, "round": 1, "weight": 1.0}},
-   "points": 1.0, "breakdown": {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}},
+   "score": {"room": {"points": 2.4, "round": 1, "weight": 1.0, "base": 1.0, "bounty": 2.4, "effort": 0.4, "neglect": 2.5, "version": 1}, "global": {"points": 2.4, "round": 1, "weight": 1.0, "base": 1.0, "bounty": 2.4, "effort": 0.4, "neglect": 2.5, "version": 1}},
+   "points": 2.4, "breakdown": {"points": 2.4, "round": 1, "weight": 1.0, "base": 1.0, "bounty": 2.4, "effort": 0.4, "neglect": 2.5, "version": 1, "window": "room"}},
   {"repo": "valkey-io/valkey-doc", "number": 412, "title": "Document CLUSTER SLOT-STATS memory-bytes", "kind": "review_given",
    "at": "2026-12-11T20:59:00Z", "windows": ["room", "global"], "assigned": false,
-   "score": {"room": {"points": 1.0, "round": 1, "weight": 1.0}, "global": {"points": 1.0, "round": 1, "weight": 1.0}},
-   "points": 1.0, "breakdown": {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}},
+   "score": {"room": {"points": 1.0, "round": 1, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}, "global": {"points": 1.0, "round": 1, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": 1, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1, "window": "room"}},
   {"repo": "valkey-io/valkey", "number": 5613, "title": "Add CLUSTER SLOT-STATS memory-bytes column", "kind": "merged_after_review",
    "at": "2026-12-11T20:54:00Z", "windows": ["room", "global"], "assigned": true, "approved_on_older_head": true,
-   "score": {"room": {"points": 1.5, "round": 1, "weight": 1.5}, "global": {"points": 1.5, "round": 1, "weight": 1.5}},
-   "points": 1.5, "breakdown": {"points": 1.5, "round": 1, "weight": 1.5, "window": "room"}},
+   "score": {"room": {"points": 1.5, "round": 1, "weight": 1.5, "base": 1.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}, "global": {"points": 1.5, "round": 1, "weight": 1.5, "base": 1.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}},
+   "points": 1.5, "breakdown": {"points": 1.5, "round": 1, "weight": 1.5, "base": 1.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1, "window": "room"}},
   {"repo": "valkey-io/valkey", "number": 5428, "title": "Allow TLS certificate reload without restart", "kind": "comment_given",
    "at": "2026-12-11T20:40:00Z", "windows": ["room", "global"], "assigned": true,
-   "score": {"room": {"points": 0.5, "round": 2, "weight": 1.0}, "global": {"points": 0.5, "round": 2, "weight": 1.0}},
-   "points": 0.5, "breakdown": {"points": 0.5, "round": 2, "weight": 1.0, "window": "room"}},
+   "score": {"room": {"points": 0.5, "round": 2, "weight": 1.0, "base": 0.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}, "global": {"points": 0.5, "round": 2, "weight": 1.0, "base": 0.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}},
+   "points": 0.5, "breakdown": {"points": 0.5, "round": 2, "weight": 1.0, "base": 0.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1, "window": "room"}},
   {"repo": "valkey-io/valkey", "number": 5539, "title": "Defrag: skip keys with active iterators", "kind": "decision_recorded",
    "at": "2026-12-11T20:30:00Z", "windows": ["room", "global"], "assigned": true,
-   "score": {"room": {"points": 1.0, "round": null, "weight": 1.0}, "global": {"points": 1.0, "round": null, "weight": 1.0}},
-   "points": 1.0, "breakdown": {"points": 1.0, "round": null, "weight": 1.0, "window": "room"}},
+   "score": {"room": {"points": 1.0, "round": null, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}, "global": {"points": 1.0, "round": null, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": null, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1, "window": "room"}},
   {"repo": "valkey-io/valkey", "number": 5465, "title": "Free client query buffer after large pipeline", "kind": "nudged",
    "at": "2026-12-11T20:18:00Z", "windows": ["room", "global"], "assigned": false,
-   "score": {"room": {"points": 0.0, "round": null, "weight": 1.0}, "global": {"points": 0.0, "round": null, "weight": 1.0}},
-   "points": 0.0, "breakdown": {"points": 0.0, "round": null, "weight": 1.0, "window": "room"}}
+   "score": {"room": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null}, "global": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null}},
+   "points": 0.0, "breakdown": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null, "window": "room"}}
  ],
  "pool": [
+  {"number": 4932, "title": "Cluster bus: send PONG after failover vote", "age_days": 86, "turn": "reviewer", "reason": "approval_stale_head", "labels": []},
   {"number": 4810, "title": "Add RDB checksum verify on replica load", "age_days": 40, "turn": "reviewer", "reason": "first_review", "labels": []},
   {"number": 4871, "title": "Expose primary link down time in ROLE output", "age_days": 63, "turn": "reviewer", "reason": "needs_nudge", "labels": []}
  ],
