@@ -70,7 +70,7 @@ a{color:var(--link)}
 /* row 2 */
 .row2{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:0.55rem;min-height:0}
 .main{display:grid;grid-template-rows:auto auto minmax(0,1.3fr) auto minmax(0,1fr);gap:0.3rem}
-.legend{display:flex;flex-wrap:wrap;gap:0.25rem 1.3rem;margin:0;padding:0;list-style:none;font-size:0.95rem;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:0.25rem 1rem;margin:0;padding:0;list-style:none;font-size:0.95rem;color:var(--muted)}
 .legend li{display:flex;align-items:center;gap:0.4rem}
 .legend li.focus{color:var(--text);font-weight:700}
 .legend b{color:var(--text)}
@@ -107,7 +107,7 @@ a{color:var(--link)}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0.55rem;min-height:0}
 .card{display:flex;flex-direction:column;min-height:0}
 ul.list{list-style:none;margin:0 0 0.4rem;padding:0;font-size:0.95rem}
-ul.list li{display:flex;gap:0.5rem;align-items:baseline;padding:0.16rem 0;border-bottom:2px solid var(--panel2);min-width:0}
+ul.list li{display:flex;gap:0.5rem;align-items:baseline;padding:0.1rem 0;border-bottom:2px solid var(--panel2);min-width:0}
 ul.list li:last-child{border-bottom:0}
 ul.list li.two{flex-wrap:wrap}
 .prn{font-weight:800;flex-shrink:0}
@@ -118,7 +118,7 @@ ul.list li.two{flex-wrap:wrap}
 .pts{font-weight:700;color:var(--lvl)}
 .bounty{font-weight:800;font-size:0.85rem;color:var(--c-rev);border:2px solid var(--c-rev);border-radius:0.25rem;
   padding:0 0.3rem;flex-shrink:0}
-.bountynote{font-size:0.85rem;color:var(--muted);margin:-0.2rem 0 0.25rem}
+.bountynote{font-size:0.85rem;color:var(--muted);margin:-0.3rem 0 0.1rem}
 .rulesnote{font-size:0.85rem;font-weight:700;color:var(--muted);border:2px solid var(--line);border-radius:0.3rem;
   padding:0.1rem 0.5rem}
 .rulesnote.warn{color:var(--text);border-color:var(--stale-bg)}
@@ -218,7 +218,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
       <ul class="list fade" id="rereview"></ul>
       <h2>Finished your batch? Shared pool</h2>
       <div class="bountynote hidden" id="bountynote"></div>
-      <ul class="list fade" id="pool"></ul>
+      <ul class="list fade" id="pool" data-keep="3"></ul>
     </section>
     <section class="panel card">
       <h2>Recent outcomes</h2>
@@ -288,6 +288,7 @@ function t(s) { if (!s) return null; var x = Date.parse(s); return isNaN(x) ? nu
 function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) {} return null; }
 function trimNum(v) { return Math.round(v * 100) / 100; }
+function pointsWord(v) { return v === 1 ? "point" : "points"; }
 // Time of the data on screen: data_as_of, the last successful poll. After a
 // failed poll generated_at moves on while the data does not, so staleness and
 // every "now" sample use this.
@@ -473,9 +474,9 @@ var SOFT = 0.6;
 var COURTS = [
   // [state key, label, color variable, focus]
   ["merge_ready", "ready to merge", "--c-merge", true],
-  ["reviewer", "reviewer's court", "--c-rev", true],
-  ["author", "author's court", "--c-auth", false],
-  ["tsc", "TSC's court", "--c-tsc", false],
+  ["reviewer", "reviewer", "--c-rev", true],
+  ["author", "author", "--c-auth", false],
+  ["tsc", "TSC", "--c-tsc", false],
   ["possibly_abandoned", "possibly abandoned", "--c-aban", false],
   ["draft", "draft", "--c-draft", false]
 ];
@@ -730,7 +731,8 @@ function drawLevelChart(vm, ph) {
   var head = $("chead"); clear(head);
   var p = num(lv.points), prev = num(lv.prev_threshold), next = num(lv.next_threshold), level = num(lv.level);
   function hitem(big, label) { var sp = el("span"); sp.appendChild(el("b", null, big)); sp.appendChild(document.createTextNode(" " + label)); head.appendChild(sp); }
-  hitem(show(p === null ? null : Math.floor(p)), "review points in this " + (vm.key === "room" ? "room window" : "week"));
+  var pf = p === null ? null : Math.floor(p);
+  hitem(show(pf), "review " + pointsWord(pf) + " in this " + (vm.key === "room" ? "room window" : "week"));
   if (p !== null && next !== null) hitem(Math.floor(p - (prev || 0)) + " of " + trimNum(next - (prev || 0)), "toward level " + ((level || 0) + 1));
 
   // Step sawtooth: points still needed for the next level. Each value holds
@@ -791,8 +793,10 @@ function renderLevel(vm, s, ph) {
   var level = num(lv.level), pts = num(lv.points), prev = num(lv.prev_threshold) || 0, next = num(lv.next_threshold);
   $("levelh").textContent = vm.levelTitle;
   $("lvl").textContent = "Level " + show(level);
-  setNum($("pts"), pts === null ? null : Math.floor(pts), " points");
-  $("lvlnext").textContent = next === null ? (level === null ? "" : "highest level reached") : "next level at " + trimNum(next) + " points";
+  var ptsf = pts === null ? null : Math.floor(pts);
+  setNum($("pts"), ptsf, " " + pointsWord(ptsf));
+  $("lvlnext").textContent = next === null ? (level === null ? "" : "highest level reached")
+    : "next level at " + trimNum(next) + " " + pointsWord(trimNum(next));
   var f = $("lfill");
   var frac = (next === null || pts === null) ? (level ? 1 : 0) : Math.max(0, Math.min(1, (pts - prev) / (next - prev)));
   f.style.width = (100 * frac) + "%";
@@ -993,13 +997,16 @@ function renderCI(ci) {
 }
 
 // Drop whole rows from the end of a card until it fits, so no line is cut in half.
+// A list keeps data-keep rows (default 1) until every other list in its card
+// is down to its own floor; then it too goes down to 1 row.
 function fitCards() {
   Array.prototype.forEach.call(document.querySelectorAll(".card"), function (card) {
     var lists = Array.prototype.slice.call(card.querySelectorAll("ul.list")).reverse();
     var guard = 50;
     while (card.scrollHeight > card.clientHeight + 1 && guard--) {
       var ul = null;
-      for (var i = 0; i < lists.length; i++) if (lists[i].children.length > 1) { ul = lists[i]; break; }
+      for (var i = 0; i < lists.length && !ul; i++) if (lists[i].children.length > (+lists[i].dataset.keep || 1)) ul = lists[i];
+      for (i = 0; i < lists.length && !ul; i++) if (lists[i].children.length > 1) ul = lists[i];
       if (!ul) {
         // last resort in the CI card: drop the older run block (heading and list)
         var det = card.querySelector("#cidetail"), ls = det ? det.querySelectorAll("ul.list") : [];
@@ -1062,7 +1069,7 @@ function renderBottom(s, vm) {
       d.appendChild(el("b", null, show(cur)));
       d.appendChild(el("span", "muted", trendWord(first, cur)));
       var pts = byRepo[r.repo] ? num(byRepo[r.repo].points) : null;
-      if (pts !== null) d.appendChild(el("span", "pts", trimNum(pts) + (trimNum(pts) === 1 ? " point" : " points")));
+      if (pts !== null) d.appendChild(el("span", "pts", trimNum(pts) + " " + pointsWord(trimNum(pts))));
       rp.appendChild(d);
     });
     if (!(s.secondary || []).length) rp.appendChild(el("span", "muted", "No other repos configured."));
@@ -1076,7 +1083,8 @@ function renderBottom(s, vm) {
   if (vm.key === "room") {
     $("otherh").textContent = "Worldwide, " + weekLabel(g);
     var gs = (wc.series || [])[0];
-    item("Level " + show(num(lv.level)), show(num(lv.points) === null ? null : Math.floor(lv.points)) + " points" +
+    var gp = num(lv.points) === null ? null : Math.floor(lv.points);
+    item("Level " + show(num(lv.level)), show(gp) + " " + pointsWord(gp) +
       (num(lv.next_threshold) !== null ? ", next level at " + trimNum(lv.next_threshold) : ""));
     item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer (" + show(gs ? num(gs.reviewer) : null) + " at start)");
   } else {
@@ -1084,7 +1092,8 @@ function renderBottom(s, vm) {
     if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()) + "; " + show(num((wc.now || {}).reviewer)) + " assigned PRs waiting on a reviewer now");
     else {
       item(ph === "during" ? "Live now" : "Finished", "");
-      item("Level " + show(num(lv.level)), show(num(lv.points) === null ? null : Math.floor(lv.points)) + " points");
+      var roomPts = num(lv.points) === null ? null : Math.floor(lv.points);
+      item("Level " + show(num(lv.level)), show(roomPts) + " " + pointsWord(roomPts));
       if (hasAssignments(s)) item(show(num(w.assigned_with_outcome)), "of " + show(assignedTotal(s).n) + " assigned PRs with a clear next step");
       else item("No assignments", "loaded yet");
     }

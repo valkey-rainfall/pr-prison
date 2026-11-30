@@ -339,8 +339,9 @@ def feed_block(window_events, primary, assigned):
                 "repo": o["repo"], "number": o["number"], "title": o["title"], "kind": o["kind"], "at": at,
                 "windows": [], "assigned": o["repo"] == primary and o["number"] in assigned, "score": {},
             })
-            if o.get("approved_on_older_head"):
-                e["approved_on_older_head"] = True
+            for flag in ("approved_on_older_head", "template"):
+                if o.get(flag):
+                    e[flag] = True
             e["windows"].append(name)
             e["score"][name] = o["score"]
     for e in events.values():

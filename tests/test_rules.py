@@ -255,6 +255,7 @@ class TestNudges:
         p = self.stale_pr(events=[event("comment", 30, actor="rev")])
         outs = outcomes_in_window(p, S, E, P)
         assert [o["kind"] for o in outs] == ["nudged"]
+        assert "template" not in outs[0]   # a short comment on an inactive PR, not a template
         assert counted_outcome(outs) is None
         assert review_rounds(p, S, E, P) == []
 
