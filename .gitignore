@@ -16,3 +16,6 @@ dist/
 # collector cache (PR records, series, levels)
 cache.json
 .coverage
+
+# public site build output
+_site/

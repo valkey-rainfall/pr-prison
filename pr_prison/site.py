@@ -1,0 +1,195 @@
+"""Static public site: the page plus state.json, and nothing else.
+
+build_site() writes exactly SITE_FILES into a directory. The list is an
+allowlist: no cache, no rules or config file, no session logs, no token.
+Both files are checked before they are written:
+
+- state.json must be a JSON object, and neither file may contain a
+  GitHub token (the values of the token environment variables, or any
+  string shaped like a GitHub token).
+- index.html must use relative URLs only, so the site works from a
+  sub-path such as https://<owner>.github.io/<repo>/.
+
+publish_pages() commits the built site to a branch (gh-pages) of a git
+remote, one fast-forward commit per call, never a force push.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from importlib import resources
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .gh import TOKEN_ENV_VARS
+
+SITE_FILES = ("index.html", "state.json")
+
+PUSH_TOKEN_ENV = "PR_PRISON_PUSH_TOKEN"
+SECRET_ENV_VARS = tuple(TOKEN_ENV_VARS) + ("GH_TOKEN", PUSH_TOKEN_ENV)
+
+# Classic, fine-grained, OAuth, user-to-server, server-to-server and
+# refresh tokens (https://github.blog/2021-04-05-behind-githubs-new-authentication-token-formats/).
+TOKEN_PATTERN = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})")
+
+# A URL that starts at the host root ("/x", "//host/x") breaks under a
+# sub-path. Absolute https:// links to other sites are fine.
+ROOT_URL_PATTERNS = (
+    re.compile(r"""\b(?:src|href|action|poster|data)\s*=\s*["']?/""", re.I),
+    re.compile(r"""\bfetch\(\s*["'`]/"""),
+    re.compile(r"""\burl\(\s*["']?/""", re.I),
+    re.compile(r"""\b(?:import|importScripts)\(\s*["'`]/"""),
+)
+
+
+class SiteError(Exception):
+    """The site cannot be built or published safely."""
+
+
+def page_html():
+    return (resources.files("pr_prison") / "web" / "index.html").read_text(encoding="utf-8")
+
+
+def find_secrets(text, environ=None):
+    """Names of the secrets found in text (never the secret itself)."""
+    environ = os.environ if environ is None else environ
+    found = [var for var in SECRET_ENV_VARS if len(environ.get(var) or "") >= 8 and environ[var] in text]
+    if TOKEN_PATTERN.search(text):
+        found.append("a GitHub token pattern")
+    return found
+
+
+def root_relative_urls(html):
+    """Lines (1-based) of index.html with a URL that starts at the host root."""
+    return sorted({html.count("\n", 0, m.start()) + 1 for p in ROOT_URL_PATTERNS for m in p.finditer(html)})
+
+
+def _check(name, text, environ):
+    secrets = find_secrets(text, environ)
+    if secrets:
+        raise SiteError(f"{name} contains {', '.join(secrets)}; nothing was written")
+
+
+def build_site(out_dir, state_text, html=None, environ=None):
+    """Write SITE_FILES into out_dir. out_dir must be missing, empty, or
+    hold only SITE_FILES (an earlier build); anything else is refused so
+    a wrong --out never mixes private files into the site. Returns the
+    written paths."""
+    html = page_html() if html is None else html
+    try:
+        state = json.loads(state_text)
+    except ValueError as e:
+        raise SiteError(f"state.json is not valid JSON: {e}") from None
+    if not isinstance(state, dict):
+        raise SiteError("state.json must hold a JSON object")
+    bad = root_relative_urls(html)
+    if bad:
+        raise SiteError(f"index.html has root-relative URLs (lines {bad}); the site must work from a sub-path")
+    _check("index.html", html, environ)
+    _check("state.json", state_text, environ)
+
+    out = Path(out_dir)
+    if out.exists():
+        if not out.is_dir():
+            raise SiteError(f"{out} exists and is not a directory")
+        extra = sorted(p.name for p in out.iterdir() if p.name not in SITE_FILES)
+        if extra:
+            raise SiteError(f"{out} holds files that are not part of the site: {', '.join(extra)}")
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, text in (("index.html", html), ("state.json", state_text)):
+        path = out / name
+        tmp = out / f".{name}.tmp"
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+        written.append(path)
+    return written
+
+
+# --- push-based publishing --------------------------------------------------
+
+def _git_env(remote_url, environ):
+    """Environment for git. For an https remote the push token goes in
+    an http.extraHeader set through GIT_CONFIG_* variables (git >= 2.31):
+    never on the command line, never in a config file, never in the URL."""
+    env = {k: v for k, v in {**os.environ, **environ}.items() if not k.startswith("GIT_CONFIG_")}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_AUTHOR_NAME="pr-prison", GIT_AUTHOR_EMAIL="pr-prison@users.noreply.github.com",
+               GIT_COMMITTER_NAME="pr-prison", GIT_COMMITTER_EMAIL="pr-prison@users.noreply.github.com")
+    if remote_url.startswith("https://"):
+        token = environ.get(PUSH_TOKEN_ENV)
+        if not token:
+            raise SiteError(f"set ${PUSH_TOKEN_ENV} (contents: write on this repo) to push to {remote_url}")
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        host = remote_url.split("/", 3)[2]
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"http.https://{host}/.extraheader",
+                   GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {basic}")
+    return env
+
+
+def _redact(text, environ):
+    for var in SECRET_ENV_VARS:
+        value = environ.get(var)
+        if value and len(value) >= 8:
+            text = text.replace(value, "***")
+    return TOKEN_PATTERN.sub("***", text)
+
+
+def _git(args, cwd, env, check=True):
+    p = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True)
+    if check and p.returncode != 0:
+        msg = _redact((p.stderr or p.stdout).strip(), env)
+        raise SiteError(f"git {args[0]} failed: {msg[:400]}")
+    return p
+
+
+def publish_pages(site_dir, remote_url, branch="gh-pages", message="pr-prison snapshot",
+                  environ=None, retries=2):
+    """Commit SITE_FILES from site_dir onto `branch` of `remote_url` and
+    push it as a fast-forward. The branch is created as an orphan when
+    it does not exist. A rejected push (another publisher won the race)
+    is retried on top of the new tip, at most `retries` more times.
+    Returns the new commit sha."""
+    environ = dict(os.environ if environ is None else environ)
+    if "@" in urlsplit(remote_url).netloc:
+        raise SiteError("the remote URL must not hold credentials; use $" + PUSH_TOKEN_ENV)
+    env = _git_env(remote_url, environ)
+    if not re.fullmatch(r"[A-Za-z0-9._/-]+", branch) or branch.startswith("-"):
+        raise SiteError(f"bad branch name {branch!r}")
+    for name in SITE_FILES:
+        if not (Path(site_dir) / name).is_file():
+            raise SiteError(f"{site_dir} has no {name}; run build-site first")
+    ref = f"refs/heads/{branch}"
+    with tempfile.TemporaryDirectory(prefix="pr-prison-pages-") as work:
+        _git(["init", "-q"], work, env)
+        _git(["remote", "add", "origin", remote_url], work, env)
+        for attempt in range(retries + 1):
+            remote_has = _git(["ls-remote", "--heads", "origin", ref], work, env).stdout.strip() != ""
+            if remote_has:
+                _git(["fetch", "-q", "--depth", "1", "origin", f"+{ref}:refs/remotes/origin/{branch}"], work, env)
+                _git(["checkout", "-q", "-B", branch, f"refs/remotes/origin/{branch}"], work, env)
+            else:   # a new orphan branch: no parent commit
+                _git(["symbolic-ref", "HEAD", ref], work, env)
+                _git(["update-ref", "-d", ref], work, env)
+            # Only the allowlisted files are ever in the tree.
+            _git(["rm", "-q", "-r", "--cached", "--ignore-unmatch", "."], work, env)
+            for p in Path(work).iterdir():
+                if p.name != ".git":
+                    shutil.rmtree(p) if p.is_dir() else p.unlink()
+            for name in SITE_FILES:
+                shutil.copyfile(Path(site_dir) / name, Path(work) / name)
+            _git(["add", "--", *SITE_FILES], work, env)
+            _git(["commit", "-q", "--allow-empty", "-m", message], work, env)
+            push = _git(["push", "-q", "origin", f"HEAD:{ref}"], work, env, check=False)
+            if push.returncode == 0:
+                return _git(["rev-parse", "HEAD"], work, env).stdout.strip()
+            err = _redact((push.stderr or push.stdout).strip(), env)
+            if attempt == retries or not re.search(r"rejected|fetch first|non-fast-forward", err):
+                raise SiteError(f"git push failed: {err[:400]}")
+    raise SiteError("git push failed")   # not reached
