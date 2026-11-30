@@ -275,7 +275,9 @@ directory that holds any other file, refuses a page with a URL that
 starts at the host root (the site must work from a sub-path such as
 `https://<owner>.github.io/pr-prison/`), and refuses a file that
 contains a token value from the environment or a string shaped like a
-GitHub token.
+GitHub token. The state it writes carries `"stale_after_s": 1800`, so
+the public page marks data stale after 30 minutes instead of the room
+screen's 3 minutes.
 
 ```bash
 # One snapshot, then write the site:
@@ -320,9 +322,12 @@ while sleep 60; do pr-prison publish --from-state state.json --pages-branch gh-p
 ```
 
 `publish` (without `--from-state` it takes one snapshot first) commits
-only `index.html` and `state.json` to `--pages-branch` of `--remote`
-(default `origin`), creating it as an orphan branch when it does not
-exist. Each call adds one commit, "pr-prison snapshot <generated_at>",
+only `index.html` and `state.json` to the `gh-pages` branch of
+`--remote` (default `origin`), creating it as an orphan branch when it
+does not exist. It writes to no other branch (`--pages-branch` accepts
+only `gh-pages`), and it refuses a `gh-pages` branch that holds any
+other file ("not a pr-prison site"), so it can never empty a branch
+with real content. Each call adds one commit, "pr-prison snapshot <generated_at>",
 and pushes it as a fast-forward; it never force-pushes. A push that
 loses a race is retried on top of the new tip. The push token is passed
 to git through `GIT_CONFIG_*` environment variables: it is never on the

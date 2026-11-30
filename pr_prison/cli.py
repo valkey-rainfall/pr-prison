@@ -16,7 +16,7 @@ from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .gql import GraphQL, GraphQLError
 from .poller import Collector, write_state_atomic
 from .server import start_server
-from .site import SiteError, build_site, publish_pages
+from .site import PAGES_BRANCH, SiteError, build_site, publish_pages
 from .sessions import combine_history, load_history, make_session_log, next_session_number, write_session_log
 
 
@@ -108,8 +108,8 @@ def site_command(args, take_snapshot):
         remote = resolve_remote(args.remote)
         with tempfile.TemporaryDirectory(prefix="pr-prison-site-") as site:
             build_site(site, state_text)
-            sha = publish_pages(site, remote, args.pages_branch, f"pr-prison snapshot {when}")
-        print(f"pr-prison: published {when} to {args.pages_branch} ({sha[:12]})", file=sys.stderr)
+            sha = publish_pages(site, remote, f"pr-prison snapshot {when}")
+        print(f"pr-prison: published {when} to {PAGES_BRANCH} ({sha[:12]})", file=sys.stderr)
         return 0
     except (OSError, SiteError) as e:
         print(f"pr-prison: {args.command} failed: {e}", file=sys.stderr)
@@ -133,14 +133,15 @@ def main(argv=None):
                          "snapshot: one full poll, write state, exit; "
                          "measure-k: print the bounty K from the last 8 weeks of reviews; "
                          "build-site: write the public site (index.html + state.json) to --out DIR; "
-                         "publish: commit the site to --pages-branch and push (needs $PR_PRISON_PUSH_TOKEN)")
+                         "publish: commit the site to gh-pages and push (needs $PR_PRISON_PUSH_TOKEN)")
     ap.add_argument("--config", default="config.yaml", help="path to config.yaml")
     ap.add_argument("--state-file", default="state.json", help="where to write dashboard state")
     ap.add_argument("--out", default=None,
                     help="snapshot/poll/serve: same as --state-file; build-site: the site directory")
     ap.add_argument("--from-state", default=None,
                     help="build-site/publish: use this state.json instead of taking a snapshot")
-    ap.add_argument("--pages-branch", default="gh-pages", help="publish: branch to commit the site to")
+    ap.add_argument("--pages-branch", default=PAGES_BRANCH, choices=[PAGES_BRANCH],
+                    help="publish: the branch to commit the site to; only gh-pages is allowed")
     ap.add_argument("--remote", default="origin", help="publish: git remote name, URL or path")
     ap.add_argument("--cache", default=None, help="cache file (default: config cache_file)")
     ap.add_argument("--port", type=int, default=8321, help="dashboard port (serve mode, loopback only)")

@@ -10,8 +10,14 @@ Both files are checked before they are written:
 - index.html must use relative URLs only, so the site works from a
   sub-path such as https://<owner>.github.io/<repo>/.
 
-publish_pages() commits the built site to a branch (gh-pages) of a git
-remote, one fast-forward commit per call, never a force push.
+build_site() adds "stale_after_s" to the state: the public site updates
+every 10 minutes, so the page must not mark it stale after the room
+screen's 3 minutes.
+
+publish_pages() commits the built site to the gh-pages branch of a git
+remote, one fast-forward commit per call, never a force push. It writes
+to no other branch, and refuses a gh-pages branch that holds any file
+not in SITE_FILES, so it can never empty a branch with real content.
 """
 
 from __future__ import annotations
@@ -30,6 +36,8 @@ from urllib.parse import urlsplit
 from .gh import TOKEN_ENV_VARS
 
 SITE_FILES = ("index.html", "state.json")
+PAGES_BRANCH = "gh-pages"
+STALE_AFTER_S = 1800   # page marks the public data stale after 30 minutes
 
 PUSH_TOKEN_ENV = "PR_PRISON_PUSH_TOKEN"
 SECRET_ENV_VARS = tuple(TOKEN_ENV_VARS) + ("GH_TOKEN", PUSH_TOKEN_ENV)
@@ -76,11 +84,11 @@ def _check(name, text, environ):
         raise SiteError(f"{name} contains {', '.join(secrets)}; nothing was written")
 
 
-def build_site(out_dir, state_text, html=None, environ=None):
+def build_site(out_dir, state_text, html=None, environ=None, stale_after_s=STALE_AFTER_S):
     """Write SITE_FILES into out_dir. out_dir must be missing, empty, or
     hold only SITE_FILES (an earlier build); anything else is refused so
-    a wrong --out never mixes private files into the site. Returns the
-    written paths."""
+    a wrong --out never mixes private files into the site. The state is
+    written with "stale_after_s" set. Returns the written paths."""
     html = page_html() if html is None else html
     try:
         state = json.loads(state_text)
@@ -88,6 +96,8 @@ def build_site(out_dir, state_text, html=None, environ=None):
         raise SiteError(f"state.json is not valid JSON: {e}") from None
     if not isinstance(state, dict):
         raise SiteError("state.json must hold a JSON object")
+    state["stale_after_s"] = stale_after_s
+    state_text = json.dumps(state, indent=1)
     bad = root_relative_urls(html)
     if bad:
         raise SiteError(f"index.html has root-relative URLs (lines {bad}); the site must work from a sub-path")
@@ -118,7 +128,9 @@ def _git_env(remote_url, environ):
     """Environment for git. For an https remote the push token goes in
     an http.extraHeader set through GIT_CONFIG_* variables (git >= 2.31):
     never on the command line, never in a config file, never in the URL."""
-    env = {k: v for k, v in {**os.environ, **environ}.items() if not k.startswith("GIT_CONFIG_")}
+    # GIT_TRACE_CURL and friends can print the auth header (GIT_TRACE_REDACT=0).
+    env = {k: v for k, v in {**os.environ, **environ}.items()
+           if not k.startswith(("GIT_CONFIG_", "GIT_TRACE")) and k != "GIT_CURL_VERBOSE"}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_AUTHOR_NAME="pr-prison", GIT_AUTHOR_EMAIL="pr-prison@users.noreply.github.com",
                GIT_COMMITTER_NAME="pr-prison", GIT_COMMITTER_EMAIL="pr-prison@users.noreply.github.com")
@@ -126,16 +138,24 @@ def _git_env(remote_url, environ):
         token = environ.get(PUSH_TOKEN_ENV)
         if not token:
             raise SiteError(f"set ${PUSH_TOKEN_ENV} (contents: write on this repo) to push to {remote_url}")
-        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        basic = _basic(token)
         host = remote_url.split("/", 3)[2]
         env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"http.https://{host}/.extraheader",
                    GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {basic}")
     return env
 
 
+def _basic(token):
+    """The basic-auth credential git sends for the push token."""
+    return base64.b64encode(f"x-access-token:{token}".encode()).decode()
+
+
 def _redact(text, environ):
-    for var in SECRET_ENV_VARS:
-        value = environ.get(var)
+    """Remove every secret env value, and the push token's basic-auth form."""
+    secrets = [environ.get(var) for var in SECRET_ENV_VARS]
+    if environ.get(PUSH_TOKEN_ENV):
+        secrets.append(_basic(environ[PUSH_TOKEN_ENV]))
+    for value in secrets:
         if value and len(value) >= 8:
             text = text.replace(value, "***")
     return TOKEN_PATTERN.sub("***", text)
@@ -149,19 +169,18 @@ def _git(args, cwd, env, check=True):
     return p
 
 
-def publish_pages(site_dir, remote_url, branch="gh-pages", message="pr-prison snapshot",
-                  environ=None, retries=2):
-    """Commit SITE_FILES from site_dir onto `branch` of `remote_url` and
-    push it as a fast-forward. The branch is created as an orphan when
-    it does not exist. A rejected push (another publisher won the race)
-    is retried on top of the new tip, at most `retries` more times.
-    Returns the new commit sha."""
+def publish_pages(site_dir, remote_url, message="pr-prison snapshot", environ=None, retries=2):
+    """Commit SITE_FILES from site_dir onto the gh-pages branch of
+    `remote_url` and push it as a fast-forward. The branch is created as
+    an orphan when it does not exist; an existing branch whose tip holds
+    any other file is refused. A rejected push (another publisher won
+    the race) is retried on top of the new tip, at most `retries` more
+    times. Returns the new commit sha."""
     environ = dict(os.environ if environ is None else environ)
     if "@" in urlsplit(remote_url).netloc:
         raise SiteError("the remote URL must not hold credentials; use $" + PUSH_TOKEN_ENV)
     env = _git_env(remote_url, environ)
-    if not re.fullmatch(r"[A-Za-z0-9._/-]+", branch) or branch.startswith("-"):
-        raise SiteError(f"bad branch name {branch!r}")
+    branch = PAGES_BRANCH
     for name in SITE_FILES:
         if not (Path(site_dir) / name).is_file():
             raise SiteError(f"{site_dir} has no {name}; run build-site first")
@@ -173,7 +192,13 @@ def publish_pages(site_dir, remote_url, branch="gh-pages", message="pr-prison sn
             remote_has = _git(["ls-remote", "--heads", "origin", ref], work, env).stdout.strip() != ""
             if remote_has:
                 _git(["fetch", "-q", "--depth", "1", "origin", f"+{ref}:refs/remotes/origin/{branch}"], work, env)
-                _git(["checkout", "-q", "-B", branch, f"refs/remotes/origin/{branch}"], work, env)
+                tip = f"refs/remotes/origin/{branch}"
+                files = _git(["ls-tree", "-r", "--name-only", tip], work, env).stdout.split("\n")
+                other = sorted(f for f in files if f and f not in SITE_FILES)
+                if other:
+                    raise SiteError(f"{branch} on {remote_url} is not a pr-prison site: it holds "
+                                    f"{', '.join(other[:5])}{' ...' if len(other) > 5 else ''}; nothing was pushed")
+                _git(["checkout", "-q", "-B", branch, tip], work, env)
             else:   # a new orphan branch: no parent commit
                 _git(["symbolic-ref", "HEAD", ref], work, env)
                 _git(["update-ref", "-d", ref], work, env)

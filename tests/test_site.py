@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from pr_prison import cli
-from pr_prison.site import (PUSH_TOKEN_ENV, SITE_FILES, SiteError, _git_env, build_site, find_secrets,
-                            page_html, publish_pages, root_relative_urls)
+from pr_prison.site import (PUSH_TOKEN_ENV, SITE_FILES, STALE_AFTER_S, SiteError, _basic, _git_env, _redact,
+                            build_site, find_secrets, page_html, publish_pages, root_relative_urls)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "demo_state.json"
 FAKE_PAT = "ghp_" + "A1b2C3d4" * 5          # shaped like a token, built in pieces
@@ -34,7 +34,21 @@ def test_build_site_writes_exactly_the_allowlist(tmp_path):
     build_site(out, state_text(), environ={})
     assert sorted(p.name for p in out.iterdir()) == sorted(SITE_FILES)
     assert (out / "index.html").read_text() == page_html()
-    assert json.loads((out / "state.json").read_text()) == json.loads(state_text())
+    assert json.loads((out / "state.json").read_text()) == dict(json.loads(state_text()), stale_after_s=1800)
+
+
+def test_build_site_sets_the_stale_threshold(tmp_path):
+    assert STALE_AFTER_S == 1800
+    build_site(tmp_path / "a", state_text(stale_after_s=60), environ={})
+    assert json.loads((tmp_path / "a" / "state.json").read_text())["stale_after_s"] == 1800
+    build_site(tmp_path / "b", state_text(), environ={}, stale_after_s=900)
+    assert json.loads((tmp_path / "b" / "state.json").read_text())["stale_after_s"] == 900
+
+
+def test_page_reads_the_stale_threshold():
+    html = page_html()
+    assert "s.stale_after_s" in html and "> staleMs(s)" in html
+    assert "STALE_MS = 3 * 60 * 1000" in html
 
 
 def test_build_site_overwrites_an_earlier_build(tmp_path):
@@ -169,15 +183,33 @@ def test_publish_adds_one_fast_forward_commit_per_run(bare, site, tmp_path):
     assert shown["generated_at"] == "2026-12-11T19:10:00Z"
 
 
-def test_publish_drops_other_files_from_the_branch(bare, site, tmp_path):
-    clone = tmp_path / "clone"
+def push_branch(bare, tmp_path, branch, files):
+    """Push a branch holding `files` (name -> text) to the bare repo."""
+    clone = tmp_path / ("clone-" + branch)
     git("init", "-q", str(clone), cwd=tmp_path)
-    git("checkout", "-q", "--orphan", "gh-pages", cwd=clone)
-    (clone / "cache.json").write_text("{}")
-    git("add", "cache.json", cwd=clone)
+    git("checkout", "-q", "--orphan", branch, cwd=clone)
+    for name, text in files.items():
+        (clone / name).parent.mkdir(parents=True, exist_ok=True)
+        (clone / name).write_text(text)
+    git("add", ".", cwd=clone)
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "old", cwd=clone)
-    git("push", "-q", str(bare), "gh-pages", cwd=clone)
-    old = git("rev-parse", "gh-pages", cwd=bare)
+    git("push", "-q", str(bare), branch, cwd=clone)
+    return git("rev-parse", branch, cwd=bare)
+
+
+@pytest.mark.parametrize("files", [{"app.py": "x"}, {"index.html": "x", "state.json": "{}", "cache.json": "{}"},
+                                   {"index.html": "x", "docs/state.json": "{}"}])
+def test_publish_refuses_a_branch_that_is_not_a_site(bare, site, tmp_path, files):
+    old = push_branch(bare, tmp_path, "gh-pages", files)
+    with pytest.raises(SiteError, match="not a pr-prison site") as e:
+        publish_pages(site, str(bare), environ={})
+    assert "nothing was pushed" in str(e.value)
+    assert git("rev-parse", "gh-pages", cwd=bare) == old
+    assert branch_files(bare) == sorted(f.split("/")[0] for f in files)
+
+
+def test_publish_updates_an_existing_site_branch(bare, site, tmp_path):
+    old = push_branch(bare, tmp_path, "gh-pages", {"index.html": "old", "state.json": "{}"})
     publish_pages(site, str(bare), environ={})
     assert branch_files(bare) == sorted(SITE_FILES)
     assert git("rev-parse", "gh-pages~1", cwd=bare) == old   # fast-forward, history kept
@@ -237,10 +269,19 @@ def test_publish_needs_a_built_site(bare, tmp_path):
         publish_pages(tmp_path, str(bare), environ={})
 
 
-@pytest.mark.parametrize("branch", ["-x", "a b", "a;b"])
-def test_publish_rejects_bad_branch_names(bare, site, branch):
-    with pytest.raises(SiteError, match="branch"):
-        publish_pages(site, str(bare), branch=branch, environ={})
+def test_publish_writes_only_gh_pages(bare, site, tmp_path):
+    main_sha = push_branch(bare, tmp_path, "main", {"app.py": "x"})
+    publish_pages(site, str(bare), environ={})
+    assert git("for-each-ref", "--format=%(refname)", cwd=bare).split() == ["refs/heads/gh-pages", "refs/heads/main"]
+    assert git("rev-parse", "main", cwd=bare) == main_sha
+
+
+@pytest.mark.parametrize("branch", ["main", "master", "trunk", "site"])
+def test_cli_publish_refuses_any_other_branch(bare, branch, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare), "--pages-branch", branch])
+    assert e.value.code == 2 and "invalid choice" in capsys.readouterr().err
+    assert git("for-each-ref", cwd=bare) == ""
 
 
 def test_https_remote_needs_a_push_token(site):
@@ -261,6 +302,21 @@ def test_push_token_goes_to_env_config_not_argv_or_url():
     assert "GIT_CONFIG_KEY_5" not in env and env["GIT_TERMINAL_PROMPT"] == "0"
 
 
+def test_git_env_drops_trace_variables(monkeypatch):
+    for var in ("GIT_TRACE", "GIT_TRACE_CURL", "GIT_TRACE_PACKET", "GIT_TRACE_REDACT", "GIT_CURL_VERBOSE"):
+        monkeypatch.setenv(var, "1")
+    env = _git_env("https://github.com/o/r.git", {PUSH_TOKEN_ENV: "tok-123456789", "GIT_TRACE_CURL": "1"})
+    assert not [k for k in env if k.startswith("GIT_TRACE") or k == "GIT_CURL_VERBOSE"]
+    assert env["GIT_CONFIG_COUNT"] == "1"
+
+
+def test_redact_removes_the_token_and_its_basic_auth_form():
+    token = "push-secret-987654"
+    header = "AUTHORIZATION: basic " + _basic(token)
+    out = _redact(f"=> Send header: {header}\nfailed for {token}", {PUSH_TOKEN_ENV: token})
+    assert token not in out and _basic(token) not in out and out.count("***") == 2
+
+
 def test_git_errors_are_redacted(site, tmp_path):
     secret = "push-secret-987654"
     with pytest.raises(SiteError) as e:
@@ -269,11 +325,12 @@ def test_git_errors_are_redacted(site, tmp_path):
 
 
 def test_cli_publish_from_state(bare, tmp_path, capsys):
-    rc = cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare), "--pages-branch", "site"])
+    rc = cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare), "--pages-branch", "gh-pages"])
     assert rc == 0
-    assert branch_files(bare, "site") == sorted(SITE_FILES)
+    assert branch_files(bare) == sorted(SITE_FILES)
     generated = json.loads(FIXTURE.read_text())["generated_at"]
-    assert git("log", "-1", "--format=%s", "site", cwd=bare) == f"pr-prison snapshot {generated}"
+    assert git("log", "-1", "--format=%s", "gh-pages", cwd=bare) == f"pr-prison snapshot {generated}"
+    assert json.loads(git("show", "gh-pages:state.json", cwd=bare))["stale_after_s"] == 1800
     assert "published" in capsys.readouterr().err
 
 

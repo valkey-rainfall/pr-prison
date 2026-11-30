@@ -564,3 +564,20 @@ def test_demo_served_on_loopback(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize("threshold, now, stale", [
+    (None, "2026-12-11T21:07:00Z", False),    # room default: 3 minutes
+    (None, "2026-12-11T21:15:00Z", True),
+    (1800, "2026-12-11T21:15:00Z", False),    # public build: 30 minutes
+    (1800, "2026-12-11T21:36:00Z", True),
+    ("x", "2026-12-11T21:15:00Z", True),      # not a number: the default
+])
+def test_stale_threshold_comes_from_the_state(tmp_path, threshold, now, stale):
+    s = _fixture()   # data_as_of 21:05
+    if threshold is not None:
+        s["stale_after_s"] = threshold
+    page = render(tmp_path, s, "now=" + now)
+    assert page["pageError"] is None
+    assert (page["stale"] is not None and page["stale"].startswith("STALE: ")) == stale, page["stale"]
