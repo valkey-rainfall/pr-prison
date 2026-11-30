@@ -178,8 +178,8 @@ def test_feed_points_text(tmp_path):
     fns = "\n".join(one_line + [re.search(r"^function eventPoints\(.*?\n\}", js, re.S | re.M).group(0)])
     sc = lambda p, r, w=1.0: {"points": p, "round": r, "weight": w}
     cases = [
-        ({"kind": "review_given", "score": {"room": sc(1.5, 1, 1.5)}}, "room", "+1.5 (round 1, size x1.5)"),
-        ({"kind": "review_given", "score": {"room": sc(1.0, 1)}}, "room", "+1.0 (round 1)"),
+        ({"kind": "review_given", "score": {"room": sc(1.5, 1, 1.5)}}, "room", "+1.5 (size x1.5)"),
+        ({"kind": "review_given", "score": {"room": sc(1.0, 1)}}, "room", "+1.0"),
         ({"kind": "comment_given", "score": {"room": sc(0.5, 2)}}, "room", "+0.5 (round 2)"),
         ({"kind": "closed_with_reason", "score": {"global": sc(0.25, 3)}}, "global", "+0.25 (round 3)"),
         ({"kind": "decision_recorded", "score": {"room": sc(1.0, None)}}, "room", "+1.0 (decision)"),
@@ -187,16 +187,19 @@ def test_feed_points_text(tmp_path):
         ({"kind": "review_given", "score": {"room": sc(0.0, None)}}, "room", "+0 (same round)"),
         ({"kind": "nudged", "score": {"room": sc(0.0, None)}}, "room", ""),
         # falls back to breakdown when the shown window has no score, and to nothing without data
-        ({"kind": "review_given", "score": {}, "breakdown": dict(sc(1.0, 1), window="global")}, "room", "+1.0 (round 1)"),
+        ({"kind": "review_given", "score": {}, "breakdown": dict(sc(1.0, 1), window="global")}, "room", "+1.0"),
         ({"kind": "review_given"}, "room", ""),
         # schema 4: the bounty locked into the round, shown when it is not 1.0
         ({"kind": "review_given", "score": {"room": dict(sc(2.4, 1), base=1.0, bounty=2.4)}}, "room",
-         "+2.4 (round 1, bounty x2.4)"),
+         "+2.4 (bounty x2.4)"),
         ({"kind": "review_given", "score": {"room": dict(sc(3.6, 1, 1.5), base=1.5, bounty=2.4)}}, "room",
-         "+3.6 (round 1, size x1.5, bounty x2.4)"),
-        ({"kind": "review_given", "score": {"room": dict(sc(1.0, 1), base=1.0, bounty=1.0)}}, "room", "+1.0 (round 1)"),
+         "+3.6 (bounty x2.4, size x1.5)"),
+        ({"kind": "review_given", "score": {"room": dict(sc(1.0, 1), base=1.0, bounty=1.0)}}, "room", "+1.0"),
         ({"kind": "decision_recorded", "score": {"room": dict(sc(1.0, None), base=1.0, bounty=1.0)}}, "room",
          "+1.0 (decision)"),
+        # round 2 and later still say so, after the bounty, so an ellipsis cuts the round first
+        ({"kind": "review_given", "score": {"room": dict(sc(2.4, 2), base=1.0, bounty=2.4)}}, "room",
+         "+2.4 (bounty x2.4, round 2)"),
     ]
     script = tmp_path / "pts.js"
     script.write_text(fns + "\nvar cases = " + json.dumps([[c[0], c[1]] for c in cases]) + ";\n"
@@ -285,12 +288,22 @@ def test_header_stays_on_one_line():
     wide = css.split("@media (max-width:1000px)")[0]
     assert re.search(r"\.hdr\{[^}]*flex-wrap:nowrap", wide)
     assert re.search(r"\.hdr \.win\{[^}]*flex-shrink:1[^}]*text-overflow:ellipsis", wide)
-    # The stale mark and the rules note wrap under the window label (inside
-    # .hmid) before the label is cut: at 1280 px the dates were cut while the
-    # rules note showed.
-    assert re.search(r"\.hdr \.hmid\{[^}]*flex-shrink:1[^}]*flex-wrap:wrap", wide)
+    # The window label, the stale mark and the rules note share .hmid. The room
+    # view stays one line (the label shrinks). The world view (long week label)
+    # always has a fixed two-line header: label on top, marks under it, so
+    # nothing below moves when a mark appears or goes away (review of PR #8).
+    assert re.search(r"\.hdr \.hmid\{[^}]*flex-shrink:1", wide)
     mid = re.search(r'<span class="hmid">(.*?)\n    </span>', PAGE, re.S).group(1)
-    assert all('id="%s"' % i in mid for i in ("win", "stale", "rulesnote"))
+    marks = re.search(r'<span class="marks">(.*?)\n      </span>', mid, re.S).group(1)
+    assert 'id="win"' in mid and all('id="%s"' % i in marks for i in ("stale", "rulesnote"))
+    assert re.search(r'html\[data-view="world"\] \.hdr\{height:[0-9.]+rem\}', wide)
+    assert re.search(r'html\[data-view="world"\] \.hdr \.hmid\{[^}]*flex-direction:column', wide)
+    assert re.search(r'html\[data-view="world"\] \.hdr \.marks\{min-height:', wide)   # label never moves
+    assert re.search(r'html\[data-view="world"\] \.hdr \.marks \.rulesnote\{[^}]*flex-shrink:1', wide)
+    assert not re.search(r"\.stale\{[^}]*flex-shrink:1", css)   # STALE is never cut
+    narrow = css.split("@media (max-width:1000px)")[1]
+    assert re.search(r'html\[data-view="world"\] \.hdr\{height:auto\}', narrow)
+    assert 'document.documentElement.setAttribute("data-view", view)' in _script()
     # A feed row's points text gets an ellipsis instead of pushing the time to a third line.
     assert re.search(r"\.two \.pts\{[^}]*flex:1 1 0[^}]*max-width:max-content[^}]*text-overflow:ellipsis", wide)
     js = _script()
@@ -454,7 +467,7 @@ def test_rules_note_in_the_header(tmp_path):
 def test_feed_shows_bounty_and_template_nudges(tmp_path):
     s = _fixture()
     room = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
-    assert room["feed"][0].startswith("#5650review given+2.4 (round 1, bounty x2.4)")
+    assert room["feed"][0].startswith("#5650review given+2.4 (bounty x2.4)")
     assert any("nudged, not counted" in r for r in room["feed"])
     # a template nudge says so when the event marks it
     nudge = next(e for e in s["feed"] if e["kind"] == "nudged")
