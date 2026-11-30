@@ -156,7 +156,18 @@ class TestTemplateComments:
         pol = dataclasses.replace(P3, template_hashes=templates)
         for _, p in records:
             assert [o["kind"] for o in outcome_events(p, START, END, pol)] == ["nudged"]
+            assert outcome_events(p, START, END, pol)[0]["template"] is True
             assert review_rounds(p, START, END, pol) == []
+
+    def test_feed_marks_template_nudges_only(self):
+        from pr_prison.metrics import feed_block
+        score = {"points": 0.0, "round": None}
+        outs = [dict(o, repo="o/r", number=n, title="t", score=score)
+                for n, o in ((1, {"kind": "nudged", "at": T0, "template": True}),
+                             (2, {"kind": "nudged", "at": T0}))]
+        feed = {e["number"]: e for e in feed_block({"room": outs}, "o/r", {})}
+        assert feed[1]["template"] is True
+        assert "template" not in feed[2]
 
     def test_two_copies_or_rule_off_still_count(self):
         from pr_prison.outcomes import template_hashes
