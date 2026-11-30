@@ -1,7 +1,7 @@
 """Tiny localhost-only HTTP server for the dashboard.
 
 Serves exactly two things: the dashboard page and state.json. Binds to
-127.0.0.1 explicitly — the dashboard is meant for the machine driving the
+127.0.0.1 explicitly; the dashboard is meant for the machine driving the
 meeting-room screen, not the network. There is no authentication, which is
 acceptable only because of the loopback-only bind; do not change the bind
 address without adding auth.

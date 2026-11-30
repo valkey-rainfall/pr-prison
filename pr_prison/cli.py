@@ -8,73 +8,103 @@ import time
 
 from .config import load_config
 from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
-from .poller import Poller, parse_time, write_state_atomic
+from .gql import GraphQL, GraphQLError
+from .poller import Collector, write_state_atomic
 from .server import start_server
-from .sessions import make_session_log, next_session_number, write_session_log
+from .sessions import combine_history, load_history, make_session_log, next_session_number, write_session_log
 
 
-def _poll_loop(poller, cfg, state_file, once=False):
+def _status_line(state):
+    room, glob, b = state["windows"]["room"], state["windows"]["global"], state["backlog"]
+    rate = state["rate_limit"]
+    return (f"pr-prison: open={b['open']} room={room['status']} {room['prs_with_outcome']} outcomes "
+            f"(assigned {room['assigned_with_outcome']}/{room['assigned_open_at_start']}) "
+            f"global={glob['prs_with_outcome']} points/h={rate['points_last_hour']} "
+            f"remaining={rate['remaining']}")
+
+
+def poll_once(collector, past, state_file, last_state):
+    """One poll that never raises (S3). On any error the last good state
+    is written again with the error and the current generated_at.
+    Returns the new last good state."""
+    try:
+        state = collector.poll()
+        state["history"] = combine_history(past, state)
+        write_state_atomic(state, state_file)
+        print(_status_line(state), file=sys.stderr)
+        return state
+    except Exception as e:  # noqa: BLE001 - the loop must survive anything during the meeting
+        print(f"pr-prison: poll failed: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+        stale = collector.stale_state(last_state, e)
+        if stale is not None:
+            try:
+                write_state_atomic(stale, state_file)
+            except OSError as w:
+                print(f"pr-prison: cannot write {state_file}: {w}", file=sys.stderr)
+        return last_state
+
+
+def _poll_loop(collector, cfg, state_file):
+    past = load_history(cfg.session_log_dir)
     last_state = None
     try:
         while True:
-            try:
-                state, _ = poller.poll_once()
-            except GitHubError as e:
-                print(f"pr-prison: poll failed: {e}", file=sys.stderr)
-                if once:
-                    return 1
-                time.sleep(cfg.poll_seconds)
-                continue
-            last_state = state
-            write_state_atomic(state, state_file)
-            backlog = state["backlog"]
-            print(
-                f"pr-prison: open={backlog['open_count']} (Δ{backlog['session_delta']:+d}) "
-                f"freed={state['freed']['merged']}m/{state['freed']['closed']}c "
-                f"comments={state['comments']['count']} -> {state_file}",
-                file=sys.stderr,
-            )
-            if once:
-                return 0
-            time.sleep(cfg.poll_seconds)
+            last_state = poll_once(collector, past, state_file, last_state)
+            time.sleep(cfg.poll["delta_seconds"])
     except KeyboardInterrupt:
-        if last_state is not None:
+        if last_state is not None and last_state["windows"]["room"]["status"] != "before":
             number = next_session_number(cfg.session_log_dir)
             path = write_session_log(make_session_log(last_state, number), cfg.session_log_dir)
-            print(f"\npr-prison: session #{number} logged to {path} — commit it to keep history.", file=sys.stderr)
+            print(f"\npr-prison: session #{number} logged to {path} - commit it to keep history.", file=sys.stderr)
         else:
-            print("\npr-prison: session ended (nothing polled, no log written).", file=sys.stderr)
+            print("\npr-prison: stopped (room window not started, no session log written).", file=sys.stderr)
         return 0
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pr-prison", description="Mission control for group PR-review sessions.")
-    ap.add_argument("command", choices=["poll", "serve"],
-                    help="poll: write state.json only; serve: poll + dashboard on 127.0.0.1")
+    ap.add_argument("command", choices=["poll", "serve", "snapshot"],
+                    help="poll: keep state.json current; serve: poll + dashboard on 127.0.0.1; "
+                         "snapshot: one full poll, write state, exit")
     ap.add_argument("--config", default="config.yaml", help="path to config.yaml")
-    ap.add_argument("--start", default="now", help="meeting start: 'now' or '2026-07-24 12:00 -0700'")
-    ap.add_argument("--state-file", default="state.json", help="where to write dashboard state")
+    ap.add_argument("--state-file", "--out", dest="state_file", default="state.json",
+                    help="where to write dashboard state")
+    ap.add_argument("--cache", default=None, help="cache file (default: config cache_file)")
     ap.add_argument("--port", type=int, default=8321, help="dashboard port (serve mode, loopback only)")
-    ap.add_argument("--once", action="store_true", help="poll a single time and exit (poll mode)")
-    ap.add_argument("--limit", type=int, default=None, help="cap PRs fetched (dev / unauthenticated testing)")
+    for name in ("room-start", "room-end", "global-start", "global-end", "assignments-sent"):
+        ap.add_argument(f"--{name}", default=None,
+                        help=f"override windows {name} (ISO time with offset, or now-4h style)")
     args = ap.parse_args(argv)
 
-    cfg = load_config(args.config)
-    gh = GitHub()
-    if gh.token:
-        print(f"pr-prison: authenticated via ${gh.token_source}", file=sys.stderr)
-    else:
-        vars_hint = " or ".join(f"${v}" for v in TOKEN_ENV_VARS)
-        print(f"pr-prison: UNAUTHENTICATED (60 req/hr) — set {vars_hint} for live sessions", file=sys.stderr)
+    overrides = {k: getattr(args, k) for k in
+                 ("room_start", "room_end", "global_start", "global_end", "assignments_sent")}
+    cfg = load_config(args.config, overrides=overrides)
+    try:
+        gql = GraphQL()
+    except GraphQLError as e:
+        print(f"pr-prison: {e}", file=sys.stderr)
+        return 2
+    rest = GitHub()
+    vars_hint = " or ".join(f"${v}" for v in TOKEN_ENV_VARS)
+    print(f"pr-prison: authenticated via ${gql.token_source} (one of {vars_hint})", file=sys.stderr)
+    collector = Collector(cfg, gql, rest, cache_path=args.cache)
 
-    start = parse_time(args.start)
-    poller = Poller(gh, cfg, start, limit=args.limit)
+    if args.command == "snapshot":
+        try:
+            state = collector.poll(force_full=True)
+        except (GraphQLError, GitHubError) as e:
+            print(f"pr-prison: snapshot failed: {e}", file=sys.stderr)
+            return 1
+        state["history"] = combine_history(load_history(cfg.session_log_dir), state)
+        write_state_atomic(state, args.state_file)
+        print(_status_line(state) + f" -> {args.state_file}", file=sys.stderr)
+        return 0
 
     if args.command == "serve":
         _, url = start_server(args.state_file, args.port)
         print(f"pr-prison: dashboard at {url}  (Ctrl-C to end the session and write the log)", file=sys.stderr)
 
-    return _poll_loop(poller, cfg, args.state_file, once=args.once)
+    return _poll_loop(collector, cfg, args.state_file)
 
 
 if __name__ == "__main__":

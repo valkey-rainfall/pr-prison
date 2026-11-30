@@ -1,4 +1,5 @@
-"""Minimal GitHub REST client.
+"""Minimal GitHub REST client (used for Actions runs and compare only;
+PR data comes from GraphQL, see gql.py).
 
 Token comes from PR_PRISON_TOKEN (preferred) or GITHUB_TOKEN. Unauthenticated
 use works for development against small repos, at 60 requests/hour.
@@ -34,6 +35,7 @@ class GitHub:
         if token is None:
             token, self.token_source = token_from_env()
         self.token = token
+        self.calls = 0
         self.http = session or requests.Session()
         self.http.headers["Accept"] = "application/vnd.github+json"
         self.http.headers["X-GitHub-Api-Version"] = "2022-11-28"
@@ -42,6 +44,7 @@ class GitHub:
 
     def get(self, path, params=None):
         url = path if path.startswith("http") else f"{API}{path}"
+        self.calls += 1
         resp = self.http.get(url, params=params, timeout=30)
         if resp.status_code == 403 and resp.headers.get("X-RateLimit-Remaining") == "0":
             reset = int(resp.headers.get("X-RateLimit-Reset", "0"))
@@ -54,17 +57,3 @@ class GitHub:
 
     def get_json(self, path, params=None):
         return self.get(path, params).json()
-
-    def paginate(self, path, params=None, max_pages=30):
-        """Follow Link headers, return the concatenated list."""
-        params = dict(params or {})
-        params.setdefault("per_page", 100)
-        url, results = path, []
-        for _ in range(max_pages):
-            resp = self.get(url, params)
-            params = None  # the 'next' URL carries the query string
-            results.extend(resp.json())
-            url = resp.links.get("next", {}).get("url")
-            if not url:
-                break
-        return results

@@ -1,50 +1,95 @@
-# PR Prison configuration
-# Copy to config.yaml and edit for your project.
+# PR Prison configuration (collector v2)
+# Copy to config.yaml and edit. Unknown keys are rejected.
 
-# GitHub repository to target, as owner/name.
-repo: valkey-io/valkey
-
-# Title shown on the big screen. Brand it however your team likes.
 title: "PR PRISON"
 
-# GitHub usernames with write (merge) permission. The dashboard shows a
-# separate "merge queue" of PRs that are one maintainer action from done,
-# and tags these users' crew cards. The GitHub API can't reveal who has
-# write access without admin scopes, so this list is maintained by hand.
-mergers: []
-#  - some-maintainer
-#  - another-maintainer
+repos:
+  primary: valkey-io/valkey          # full PR detail, outcomes, backlog, CI
+  secondary:                         # open PR count, history, and review points
+    - valkey-io/valkey-doc
+    - valkey-io/valkey-io.github.io
 
-# Display names. By default PR Prison fetches each participant's display
-# name and avatar from their GitHub profile; entries here override the
-# profile name. Users with no profile name and no entry here fall back to
-# their username.
-display_names: {}
-#  octocat: "Octo Cat"
+# Automation accounts. Never counted as human reviewers or commenters.
+# Logins ending in "[bot]" and GraphQL actors of type Bot are bots too.
+bots:
+  - coderabbitai
+  - valkey-review-bot
+  - copilot-pull-request-reviewer
+  - github-actions
+  - valkeyrie-ops
 
-# Badge thresholds for the suggestion queues.
-thresholds:
-  small_loc: 100      # <= this many changed lines -> SMALL badge
-  stale_days: 30      # >= this many days since update -> STALE badge
-  dense_loc: 1000     # >= this many changed lines -> DENSE badge (bounty!)
-  approvals_to_ship: 2  # approvals needed for "SHIP" tier in the merge queue
+# Times: ISO 8601 with an offset, or relative to process start
+# ("now", "now-4h", "now+30m", "now-7d") for rehearsals. The CLI flags
+# --room-start/--room-end/--global-start/--global-end/--assignments-sent
+# override these.
+windows:
+  room:
+    start: "2026-12-11T11:00:00-08:00"
+    end: "2026-12-11T15:00:00-08:00"
+  global:
+    start: "2026-12-06T10:00:00Z"
+    end: "2026-12-14T12:00:00Z"
+  # Pre-meeting period: from this time until room start. Shown, never
+  # counted in room numbers. null = no pre-meeting period.
+  assignments_sent: null
 
-# Which CI check contexts must be green for a PR to count as "CI GREEN".
-# Empty list = all check runs on the head commit must succeed. If your repo
-# has optional or flaky checks, list only the ones that matter.
-required_checks: []
-#  - build-ubuntu
-#  - test-sanitizer-address
+assignments_file: assignments.yaml   # missing file is fine
 
-# Seconds between GitHub polls while a session is live.
-poll_seconds: 30
+poll:
+  delta_seconds: 60
+  snapshot_seconds: 900
+  ci_seconds: 180
+  page_size: 25          # 50 has returned HTTP 502 with heavy fields
+  overlap_seconds: 300
+  secondary_snapshot_seconds: 1800   # secondary repos: repair pass this often (their delta runs every poll)
 
-# Directory where end-of-session logs are written (JSON, one file per
-# session). Commit these to keep cross-session history and the burn-down
-# chart honest.
+# Room-wide levels on review-round points (round k on a PR is worth
+# 1/2^(k-1), at most 2.0 per PR per window; a decision label earns its
+# own 1.0 inside that cap). The levels never end: step k
+# is first_step * ratio^(k-1) points, and level n needs the sum of the
+# first n steps. Room: 10, 25, 47.5, 81.25, ... points.
+levels:
+  room: {first_step: 10, ratio: 1.5}
+  global: {first_step: 30, ratio: 1.5}
+
+# Every submitted human review (approve, request changes, or a comment
+# with a body or a new inline thread) is a review outcome. An issue
+# comment, or a review whose inline comments are all thread replies, is
+# a review outcome only when it is substantial: at least this many
+# characters without quoted ("> ") lines, or a ```suggestion block.
+# A short one on an inactive PR is shown as "nudged" (0 points).
+substantial_comment_min_chars: 80
+
+# Weight round points and the 2.0 per-PR cap by PR size (additions +
+# deletions). PENDING an owner decision, so it is off. Quote "on"/"off"
+# or use true/false. Bands: [max lines (exclusive) or null, weight].
+size_weight: "off"
+size_weight_bands:
+  - [50, 1]
+  - [300, 1.5]
+  - [1000, 2]
+  - [null, 3]
+
+series:
+  room_seconds: 60          # burn-down: min seconds between unchanged samples
+  global_seconds: 900       # burn-down: seconds between samples
+  backlog_seconds: 900      # open-count samples
+  room_points_seconds: 60   # points series: at most one sample per bucket
+  global_points_seconds: 600
+
+ci:
+  workflow: ci.yml       # push-triggered "CI" workflow
+  branch: unstable
+  runs: 10               # completed runs to show (in-progress runs are extra)
+  commits_per_run: 30
+
+pool_size: 8
+author_stale_days: 14    # author's court this long without author activity -> needs_nudge
+history_weeks: 8
 session_log_dir: sessions
+cache_file: cache.json
 
-# GitHub token is NOT configured here (don't commit secrets).
-# Set the PR_PRISON_TOKEN environment variable (or GITHUB_TOKEN).
-# A fine-grained read-only token for public repos is all you need --
-# it exists purely to raise the API rate limit.
+# The GitHub token is NOT configured here. Set PR_PRISON_TOKEN (or
+# GITHUB_TOKEN) in the environment, for example:
+#   PR_PRISON_TOKEN=$(gh auth token) pr-prison snapshot --out state.json
+# Read-only access is enough.

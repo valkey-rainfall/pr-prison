@@ -12,3 +12,7 @@ build/
 dist/
 .venv/
 .pytest_cache/
+
+# collector cache (PR records, series, levels)
+cache.json
+.coverage

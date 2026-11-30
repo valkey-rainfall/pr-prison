@@ -1,0 +1,252 @@
+"""The clear-next-step rule and review points. Pure: no IO.
+
+A window is half-open: start <= t < end. Every function takes a
+rules.Policy (bots, stale days, comment length, size weight).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from .rules import (
+    PENDING_LABEL,
+    author_activity_times,
+    in_window,
+    inactive_at,
+    is_bot,
+    is_human_other,
+    is_substantial,
+    review_kind,
+    size_weight,
+    ts,
+)
+
+OUTCOME_KINDS = ("merged_after_review", "review_given", "comment_given", "closed_with_reason",
+                 "decision_recorded", "nudged")
+# Kinds that count toward the main numbers and levels. "nudged" is shown
+# but never counted (owner decision).
+COUNTED_KINDS = OUTCOME_KINDS[:5]
+# Counted kinds that form review rounds. decision_recorded earns its own
+# point instead (owner decision).
+ROUND_KINDS = {"merged_after_review", "review_given", "comment_given", "closed_with_reason"}
+
+DECISION_LABELS = {
+    "major-decision-approved",
+    "major-decision-deferred",
+}
+# Process labels. They record that the PR is blocked, which the owner
+# counts as a clear next step ("blocked" in KR kd82b0da0). Like the
+# pending label, they count only with a reason: a non-author human
+# comment within EXPLAIN_WINDOW, and a labeler who is not the author.
+PROCESS_LABELS = {
+    "stalled",
+    "needs-doc-pr",
+    "client-changes-needed",
+}
+# Close reasons that explain themselves without a comment.
+SELF_EXPLAINING_CLOSE = {"DUPLICATE"}
+# The comment that explains a close (S5) or a pending decision (N4) must
+# be this close to the close / label event.
+EXPLAIN_WINDOW = timedelta(hours=24)
+EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
+ROUND_CAP = 2.0
+DECISION_POINTS = 1.0
+
+
+def _comment_items(pr):
+    """[(time, actor, actor_type)] of issue comments and of reviews with
+    a body or inline comments."""
+    items = [(ts(e["at"]), e.get("actor"), e.get("actor_type")) for e in pr.get("events") or []
+             if e["type"] == "comment"]
+    items += [(ts(r["at"]), r["author"], r.get("author_type")) for r in pr.get("reviews") or []
+              if r.get("body_len") or r.get("inline")]
+    return items
+
+
+def human_comments(pr, policy):
+    """[(time, substantial)] of human non-author comments: issue comments
+    and review-thread replies (reviews whose inline comments are all
+    replies). Substantial = at least comment_min_chars without quoted
+    lines, or a suggestion block."""
+    author, out = pr.get("author", ""), []
+    for e in pr.get("events") or []:
+        if e["type"] == "comment" and is_human_other(e.get("actor"), e.get("actor_type"), author, policy.bots):
+            out.append((ts(e["at"]), is_substantial(e.get("body_len"), e.get("suggestion"), policy)))
+    for r in pr.get("reviews") or []:
+        kind = review_kind(r, author, policy)
+        if kind in ("reply_human", "reply_bot"):
+            out.append((ts(r["at"]), is_substantial(r.get("reply_len"), r.get("reply_suggestion"), policy)))
+        elif kind == "plain":
+            out.append((ts(r["at"]), False))
+    return out
+
+
+# -- one rule per kind -----------------------------------------------------
+
+def _merged_event(pr, policy):
+    """merged_after_review (S6): a human non-author review (see
+    rules.review_kind) before the merge. Flags a merge whose approvals
+    are all on an older head (shown, not counted)."""
+    merged_at = ts(pr.get("merged_at"))
+    author = pr.get("author", "")
+    before = [r for r in pr.get("reviews") or [] if ts(r["at"]) <= merged_at
+              and review_kind(r, author, policy) == "review"]
+    if not before:
+        return None
+    approvals = [r for r in before if r["state"] == "APPROVED"]
+    head = pr.get("head_oid") or ""
+    older = bool(approvals and head and all(r.get("commit") and r["commit"] != head for r in approvals))
+    return {"kind": "merged_after_review", "at": merged_at, "approved_on_older_head": older}
+
+
+def _closed_event(pr, policy):
+    """closed_with_reason (S5): a human closed the PR, and the closer or
+    a non-author human commented within EXPLAIN_WINDOW before the close
+    (or the close reason is DUPLICATE)."""
+    closed_at = ts(pr.get("closed_at"))
+    # The ClosedEvent time can be a second after closedAt (seen on #5629).
+    closes = sorted((e for e in pr.get("events") or [] if e["type"] == "closed"), key=lambda e: ts(e["at"]))
+    if not closes:
+        return None
+    close, bots, author = closes[-1], policy.bots, pr.get("author", "")
+    closer, ref = close.get("actor"), max(closed_at, ts(close["at"]))
+    if is_bot(closer, close.get("actor_type"), bots):
+        return None
+    explained = close.get("reason") in SELF_EXPLAINING_CLOSE or any(
+        ref - EXPLAIN_WINDOW <= t <= ref and not is_bot(who, kind, bots)
+        and (who == closer or who != author)
+        for t, who, kind in _comment_items(pr))
+    return {"kind": "closed_with_reason", "at": closed_at} if explained else None
+
+
+def _decision_events(pr, start, end, policy):
+    """decision_recorded: a human adds a decision label; or adds the
+    pending label with a non-author human comment within EXPLAIN_WINDOW
+    of the label event (N4); or a human who is not the author adds a
+    process label with such a comment."""
+    author, bots, out = pr.get("author", ""), policy.bots, []
+    comments = [t for t, who, kind in _comment_items(pr) if is_human_other(who, kind, author, bots)]
+    for e in pr.get("events") or []:
+        if e["type"] != "labeled" or not in_window(e["at"], start, end):
+            continue
+        if is_bot(e.get("actor"), e.get("actor_type"), bots):
+            continue
+        label, t = e.get("label", ""), ts(e["at"])
+        explained = any(abs(c - t) <= EXPLAIN_WINDOW for c in comments)
+        process = label in PROCESS_LABELS and explained and e.get("actor") != author
+        if label in DECISION_LABELS or process or (label == PENDING_LABEL and explained):
+            out.append({"kind": "decision_recorded", "at": t, "label": label})
+    return out
+
+
+def _comment_events(pr, start, end, policy, shown):
+    """comment_given for each substantial human non-author comment; one
+    "nudged" (shown, never counted) for the first short comment made
+    while the PR was inactive (rules.inactive_at). Other short comments
+    are ignored."""
+    out, nudged = [], not shown
+    for t, substantial in sorted(human_comments(pr, policy)):
+        if not in_window(t, start, end):
+            continue
+        if substantial:
+            out.append({"kind": "comment_given", "at": t})
+        elif not nudged and inactive_at(pr, t, policy):
+            out.append({"kind": "nudged", "at": t})
+            nudged = True
+    return out
+
+
+# -- per PR and window -----------------------------------------------------
+
+def outcome_events(pr, start, end, policy, shown=True):
+    """Every outcome event a PR earned in [start, end), earliest first,
+    as {kind, at, ...}. A PR can have several events of one kind (two
+    reviews). shown=False leaves out the never-counted "nudged" kind."""
+    author = pr.get("author", "")
+    found = []
+    merged_at = ts(pr.get("merged_at"))
+    if merged_at and start <= merged_at < end:
+        found.append(_merged_event(pr, policy))
+    for r in pr.get("reviews") or []:
+        if in_window(r["at"], start, end) and review_kind(r, author, policy) == "review":
+            found.append({"kind": "review_given", "at": ts(r["at"]), "state": r["state"]})
+    found.extend(_comment_events(pr, start, end, policy, shown))
+    closed_at = ts(pr.get("closed_at"))
+    if pr.get("state") == "CLOSED" and not merged_at and closed_at and start <= closed_at < end:
+        found.append(_closed_event(pr, policy))
+    found.extend(_decision_events(pr, start, end, policy))
+    return sorted((o for o in found if o), key=lambda o: (o["at"], OUTCOME_KINDS.index(o["kind"])))
+
+
+def outcomes_in_window(pr, start, end, policy):
+    """One entry per kind (its first occurrence), earliest first. The
+    first counted entry is the PR's outcome for the window; the rest feed
+    the event list."""
+    first = {}
+    for o in outcome_events(pr, start, end, policy):
+        first.setdefault(o["kind"], o)
+    return sorted(first.values(), key=lambda o: (o["at"], OUTCOME_KINDS.index(o["kind"])))
+
+
+def _round_starts(pr, start, end, policy):
+    """The events that open a new review round in the window."""
+    events = [o for o in outcome_events(pr, start, end, policy, shown=False) if o["kind"] in ROUND_KINDS]
+    if not events:
+        return []
+    activity, _ = author_activity_times(pr, policy.bots)
+    prior = [o["at"] for o in outcome_events(pr, EPOCH, start, policy, shown=False) if o["kind"] in ROUND_KINDS]
+    last = max(prior) if prior else None
+    opened = []
+    for e in events:
+        if last is None or any(last < a < e["at"] for a in activity):
+            opened.append(e)
+        last = e["at"]
+    return opened
+
+
+def review_rounds(pr, start, end, policy):
+    """Point entries for one PR in [start, end), for levels.
+
+    A review round is one or more round events (review_given,
+    comment_given, merged_after_review, closed_with_reason) with no author
+    response in between: several reviewers before the author answers
+    make one round. A new round starts only when an author response comes
+    after the last event of the previous round. A round that began before
+    the window (a round event before start with no author response since)
+    is not counted again inside the window (N3). Round k in the window is
+    worth w / 2**(k-1), w = rules.size_weight (1 when off). The first
+    decision_recorded event earns DECISION_POINTS on its own, outside the
+    rounds. A PR's total in a window is capped at ROUND_CAP * w.
+    Returns [{kind: "round"|"decision", round, at, event, weight, points}]
+    in time order; event is the outcome kind that earned the entry,
+    points are already capped.
+    """
+    w = size_weight(pr, policy)
+    entries = [{"kind": "round", "round": k + 1, "at": e["at"], "event": e["kind"], "weight": w,
+                "value": w / (2 ** k)}
+               for k, e in enumerate(_round_starts(pr, start, end, policy))]
+    decisions = [o for o in outcome_events(pr, start, end, policy, shown=False) if o["kind"] == "decision_recorded"]
+    if decisions:
+        entries.append({"kind": "decision", "round": None, "at": decisions[0]["at"], "event": "decision_recorded",
+                        "weight": 1.0, "value": DECISION_POINTS})
+    total, cap = 0.0, ROUND_CAP * w
+    for e in sorted(entries, key=lambda e: e["at"]):
+        e["points"] = max(0.0, min(e.pop("value"), cap - total))
+        total += e["points"]
+    return sorted(entries, key=lambda e: e["at"])
+
+
+def counted_outcome(outcomes):
+    """The outcome that counts for a PR in a window: the first one of a
+    counted kind (never "nudged"). None when none."""
+    for o in outcomes:
+        if o["kind"] in COUNTED_KINDS:
+            return o
+    return None
+
+
+def is_decision(outcome):
+    """Does this outcome record a core-team decision on a pending PR?"""
+    if outcome["kind"] in ("merged_after_review", "closed_with_reason"):
+        return True
+    return outcome["kind"] == "decision_recorded" and outcome.get("label") != PENDING_LABEL
