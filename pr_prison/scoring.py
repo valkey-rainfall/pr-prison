@@ -1,0 +1,82 @@
+"""Scored entries: review rounds and decisions, locked once scored. Pure.
+
+Each poll finds a PR's point entries (outcomes.review_rounds) with the
+rule version in force at each entry's time (rulebook.RuleBook). A new
+entry gets its points then, including the bounty multiplier at that
+moment, and is locked: later polls never change it, whatever the rules
+or the data say later. Locked entries are kept per window and PR key in
+the cache (persisted["scored"]).
+
+Entry: {at, event, kind, round, weight, base, bounty, effort, neglect,
+points, version}. base = round points after the per-PR cap; points =
+base * bounty (decisions: bounty 1.0).
+
+Edge cases (documented in docs/state-schema.md):
+- An event that happened before a rule change but is first seen after it
+  (search lag, a restart) is scored with the old version, because the
+  version is chosen by event time.
+- A late event with an earlier time than locked entries is added with
+  what is left of the per-PR cap; the locked entries keep their points.
+"""
+
+from __future__ import annotations
+
+from .bounty import NO_BOUNTY, bounty_for
+from .outcomes import review_rounds
+from .rules import classify_turn, iso, ts
+
+EPS = 1e-9
+
+
+def _in_span(t, start, end):
+    return (start is None or t >= start) and (end is None or t < end)
+
+
+def fresh_entries(pr, start, end, book):
+    """[(entry, version)] of review_rounds entries, each from the rule
+    version in force at its time."""
+    out = []
+    for version, vstart, vend in book.spans():
+        if (vend is not None and vend <= start) or (vstart is not None and vstart >= end):
+            continue
+        for e in review_rounds(pr, start, end, book.rules(version).policy):
+            if _in_span(e["at"], vstart, vend):
+                out.append((e, version))
+    return sorted(out, key=lambda x: x[0]["at"])
+
+
+def entry_key(e):
+    return e["event"], iso(ts(e["at"]))
+
+
+def _bounty(pr, key, repo, entry, rules, index):
+    """The multiplier at the entry's time (rounds only; decisions and
+    0-point entries get 1.0)."""
+    if entry["kind"] != "round" or entry["base"] <= 0 or index is None:
+        return dict(NO_BOUNTY)
+    turn = classify_turn(pr, None, rules.policy, at=entry["at"])
+    return bounty_for(pr, key, repo, turn, rules, index, at=entry["at"])
+
+
+def score_pr(pr, key, repo, start, end, book, locked, index):
+    """New locked entry list for one PR in [start, end). locked: the
+    entries from earlier polls (not modified)."""
+    entries = [dict(e) for e in locked or []]
+    seen = {entry_key(e) for e in entries}
+    for e, version in fresh_entries(pr, start, end, book):
+        if entry_key(e) in seen:
+            continue
+        rules = book.rules(version)
+        left = rules.policy.pr_cap * e["weight"] - sum(x["base"] for x in entries)
+        new = {"at": iso(e["at"]), "event": e["event"], "kind": e["kind"], "round": e["round"],
+               "weight": e["weight"], "base": round(max(0.0, min(e["points"], left)), 4), "version": version}
+        new.update(_bounty(pr, key, repo, dict(new, at=e["at"]), rules, index))
+        new["points"] = round(new["base"] * new["bounty"], 4)
+        entries.append(new)
+        seen.add(entry_key(new))
+    return sorted(entries, key=lambda x: ts(x["at"]))
+
+
+def scored_list(scored_map):
+    """[(datetime, points)] over every PR of a locked map."""
+    return [(ts(r["at"]), r["points"]) for rounds in scored_map.values() for r in rounds]

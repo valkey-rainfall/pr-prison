@@ -19,7 +19,7 @@ def raw_pr(number, state="OPEN", author="writer1", created=-60 * 24 * 40, review
            merged=None, closed=None, labels=(), draft=False, repo="o/core", size=10):
     """A GraphQL PullRequest node with the fields PR_FIELDS selects."""
     return {
-        "number": number, "title": f"PR {number}", "state": state, "isDraft": draft,
+        "id": f"PR-{repo}-{number}", "number": number, "title": f"PR {number}", "state": state, "isDraft": draft,
         "repository": {"nameWithOwner": repo}, "additions": size, "deletions": 0,
         "createdAt": iso(m(created)), "updatedAt": iso(m(0)),
         "mergedAt": iso(m(merged)) if merged is not None else None,
@@ -57,13 +57,25 @@ class FakeGQL:
         self.partial_errors = []
         self.threads = {}    # review id -> nodes() answer
         self.thread_calls = 0
+        self.open_secondary = {}   # number -> node (open PRs of o/docs)
+        self.review_times = []     # nodes returned by the review backfill search
+        self.backfill_queries = []
+        self.files = {}            # PR id -> nodes() answer of the file lookup
+        self.file_calls = 0
 
     def execute(self, query, variables=None):
         variables = variables or {}
         self.points_total += 1
         rate = {"cost": 1, "remaining": 4999, "limit": 5000, "resetAt": "2026-12-11T20:00:00Z"}
+        if "reviews(last: 100) { nodes { state submittedAt" in query:
+            self.backfill_queries.append(variables["q"])
+            return {"rateLimit": rate, "search": {"issueCount": len(self.review_times),
+                    "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": self.review_times}}
+        if "files(first: 100)" in query:
+            self.file_calls += 1
+            return {"rateLimit": rate, "nodes": [self.files.get(i) for i in variables["ids"]]}
         if "pullRequests(states: OPEN, first:" in query:
-            nodes = list(self.open.values())
+            nodes = list((self.open if variables["name"] == "core" else self.open_secondary).values())
             return {"rateLimit": rate, "repository": {"pullRequests": {
                 "totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}}
         if "search(query: $q" in query:
@@ -112,15 +124,17 @@ class Clock:
         return self.t
 
 
-def make(tmp_path, clock, assignments=None, overrides=None):
+def make(tmp_path, clock, assignments=None, overrides=None, extra=None):
     if assignments is not None:
         (tmp_path / "assignments.yaml").write_text(assignments)
     cfg = build_config({
         "repos": {"primary": "o/core", "secondary": ["o/docs"]},
         "assignments_file": str(tmp_path / "assignments.yaml"),
         "cache_file": str(tmp_path / "cache.json"),
+        "rules_file": str(tmp_path / "rules.yaml"),
         "session_log_dir": str(tmp_path / "sessions"),
         "levels": {"room": {"first_step": 1, "ratio": 1}, "global": {"first_step": 1, "ratio": 4}},
+        **(extra or {}),
     }, now=T0, overrides=overrides or {
         "room_start": iso(m(0)), "room_end": iso(m(240)),
         "global_start": iso(m(-60 * 24)), "global_end": iso(m(60 * 24)),
@@ -141,6 +155,12 @@ def seed(gql):
     closed = raw_pr(2, state="CLOSED", closed=45, timeline=[comment("reviewer-y", 44), closed_ev("reviewer-y", 45)])
     gql.updated[2] = closed
     gql.open.pop(2)
+
+
+def breakdown(points, round_, base=None, version=1):
+    """A feed breakdown with no bounty (effort 0: test PRs are small)."""
+    return {"points": points, "round": round_, "weight": 1.0, "window": "room", "base": points if base is None else base,
+            "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": version}
 
 
 def test_full_poll_builds_room_level_state(tmp_path):
@@ -257,7 +277,7 @@ def test_thread_replies_are_looked_up_once_and_cached(tmp_path):
     c.poll()
     assert gql.thread_calls == 1  # cached by review id
     assert json.loads((tmp_path / "cache.json").read_text())["threads"] == {
-        "T3-20": {"kind": "bot", "len": 2, "suggestion": False}}
+        "T3-20": {"kind": "bot", "len": 2, "suggestion": False, "marker_match": False}}
 
 
 def test_failed_thread_lookup_is_an_error_and_counts_nothing(tmp_path):
@@ -384,7 +404,7 @@ def test_secondary_reviews_add_points_not_primary_counts(tmp_path):
                                {"repo": "o/docs", "prs_with_outcome": 1, "points": 1.0}]
     docs = [e for e in state["feed"] if e["repo"] == "o/docs"]
     assert [(e["number"], e["kind"], e["points"], e["assigned"]) for e in docs] == [(9, "review_given", 1.0, False)]
-    assert docs[0]["breakdown"] == {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}
+    assert docs[0]["breakdown"] == breakdown(1.0, 1)
     assert state["backlog"]["open_by_repo"] == {"o/core": 4, "o/docs": 7}
     cache = json.loads((tmp_path / "cache.json").read_text())
     assert list(cache["secondary_details"]["o/docs"]) == ["9"]
@@ -431,9 +451,9 @@ def test_feed_scores_later_rounds_and_continuations(tmp_path):
                                                       ("reviewer-x", "COMMENTED", 40)], timeline=[push])
     state = c.poll(force_full=True)
     feed = {(e["number"], e["at"]): e for e in state["feed"] if e["number"] == 1}
-    assert feed[(1, iso(m(30)))]["breakdown"] == {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}
-    assert feed[(1, iso(m(31)))]["breakdown"] == {"points": 0.0, "round": None, "weight": 1.0, "window": "room"}
-    assert feed[(1, iso(m(40)))]["breakdown"] == {"points": 0.5, "round": 2, "weight": 1.0, "window": "room"}
+    assert feed[(1, iso(m(30)))]["breakdown"] == breakdown(1.0, 1)
+    assert feed[(1, iso(m(31)))]["breakdown"] == breakdown(0.0, None, version=None)
+    assert feed[(1, iso(m(40)))]["breakdown"] == breakdown(0.5, 2)
     assert set(feed[(1, iso(m(40)))]["score"]) == {"room", "global"}
 
 

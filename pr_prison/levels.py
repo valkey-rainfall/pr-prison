@@ -2,8 +2,9 @@
 
 Levels are an unbounded geometric series per window: step k is
 first_step * ratio**(k-1) points and level n is reached at the sum of
-the first n steps. Reached levels, points and victories are persisted
-by the caller, so none of them ever goes back down.
+the first n steps (while the level rule does not change). Reached
+levels, points and victories are persisted by the caller, so none of
+them ever goes back down.
 """
 
 from __future__ import annotations
@@ -24,25 +25,42 @@ def threshold(n, first_step, ratio):
     return first_step * (ratio ** n - 1) / (ratio - 1)
 
 
+def step(spec, n):
+    """Points between level n-1 and level n under one spec."""
+    return spec["first_step"] * spec["ratio"] ** (n - 1)
+
+
+def _as_spec_at(spec):
+    return spec if callable(spec) else (lambda t: spec)
+
+
 def update_levels(spec, scored, reached, now):
     """Monotonic levels on cumulative points.
 
-    spec: {first_step, ratio}. scored: [(datetime, points)] for every
-    review round in the window, any order. reached: {str(level): iso
-    time} from earlier polls; it never shrinks. A level's time is when
-    the running total first reached its threshold.
+    spec: {first_step, ratio}, or a function t -> spec giving the level
+    rule in force at time t (rule versions). scored: [(datetime, points)]
+    for every scored entry in the window, any order. reached: {str(level):
+    {at, threshold}} from earlier polls; it never shrinks and a reached
+    level keeps its threshold. Level n+1 needs the threshold of level n
+    plus step n+1 of the spec in force when the running total crosses it,
+    so a rule change applies only to levels not reached yet.
     Returns (new_reached, summary).
     """
-    first, ratio = spec["first_step"], spec["ratio"]
-    reached = dict(reached or {})
-    total, level = 0.0, 0
+    spec_at = _as_spec_at(spec)
+    reached = {k: dict(v) for k, v in (reached or {}).items()}
+    total, level, prev = 0.0, 0, 0.0
     for t, pts in sorted(scored, key=lambda x: x[0]):
         total += pts
-        while level < MAX_LEVEL and threshold(level + 1, first, ratio) <= total + EPS:
-            level += 1
-            reached.setdefault(str(level), iso(min(t, now)))
+        while level < MAX_LEVEL:
+            key = str(level + 1)
+            nxt = reached[key]["threshold"] if key in reached else prev + step(spec_at(t), level + 1)
+            if nxt > total + EPS:
+                break
+            level, prev = level + 1, nxt
+            reached.setdefault(key, {"at": iso(min(t, now)), "threshold": round(nxt, 4)})
     level = max([int(k) for k in reached] + [0])
-    prev, nxt = threshold(level, first, ratio), threshold(level + 1, first, ratio)
+    prev = reached[str(level)]["threshold"] if level else 0.0
+    nxt = prev + step(spec_at(now), level + 1)
     summary = {
         "level": level,
         "points": round(total, 4),
@@ -51,29 +69,10 @@ def update_levels(spec, scored, reached, now):
         "next_threshold": round(nxt, 4),
         "points_in_level": round(max(0.0, total - prev), 4),
         "level_size": round(nxt - prev, 4),
-        "reached": [{"level": int(k), "at": reached[k], "threshold": round(threshold(int(k), first, ratio), 4)}
+        "reached": [{"level": int(k), "at": reached[k]["at"], "threshold": reached[k]["threshold"]}
                     for k in sorted(reached, key=int)],
     }
     return reached, summary
-
-
-def merge_scored(persisted, fresh):
-    """N5: per-PR scored rounds that never lose points.
-
-    persisted, fresh: {str(pr): [{at, points}]}. A PR keeps its earlier
-    rounds when the fresh total is lower (a reopen, a dismissed review).
-    Returns the new map; inputs are not modified."""
-    out = {k: list(v) for k, v in (persisted or {}).items()}
-    for n, rounds in fresh.items():
-        old = sum(r["points"] for r in out.get(n) or [])
-        if sum(r["points"] for r in rounds) + EPS >= old:
-            out[n] = list(rounds)
-    return out
-
-
-def scored_list(scored_map):
-    """[(datetime, points)] from a merge_scored map."""
-    return [(ts(r["at"]), r["points"]) for rounds in scored_map.values() for r in rounds]
 
 
 def sample_points(series, now, start, end, points, bucket_seconds):

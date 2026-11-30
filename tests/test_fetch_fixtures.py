@@ -148,5 +148,5 @@ def test_classify_threads_edge_cases():
     assert classify_threads({"comments": {"totalCount": 0, "nodes": []}}, BOTS)["kind"] == "new"
     assert classify_threads({"comments": {"totalCount": 21, "nodes": [reply]}}, BOTS)["kind"] == "new"
     mixed = {"comments": {"totalCount": 2, "nodes": [reply, {"body": "z", "replyTo": None}]}}
-    assert classify_threads(mixed, BOTS) == {"kind": "new", "len": 10, "suggestion": False}
+    assert classify_threads(mixed, BOTS) == {"kind": "new", "len": 10, "suggestion": False, "marker_match": False}
     assert classify_threads({"comments": {"totalCount": 1, "nodes": [reply]}}, BOTS)["kind"] == "human"

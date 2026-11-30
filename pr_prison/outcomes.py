@@ -11,9 +11,11 @@ from datetime import datetime, timedelta, timezone
 from .rules import (
     PENDING_LABEL,
     author_activity_times,
+    human_comment_event,
     in_window,
     inactive_at,
     is_bot,
+    is_bot_comment,
     is_human_other,
     is_substantial,
     review_kind,
@@ -49,15 +51,15 @@ SELF_EXPLAINING_CLOSE = {"DUPLICATE"}
 # be this close to the close / label event.
 EXPLAIN_WINDOW = timedelta(hours=24)
 EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
-ROUND_CAP = 2.0
-DECISION_POINTS = 1.0
 
 
-def _comment_items(pr):
-    """[(time, actor, actor_type)] of issue comments and of reviews with
-    a body or inline comments."""
+def _comment_items(pr, policy):
+    """[(time, actor, actor_type)] of issue comments (not bot comments,
+    see rules.is_bot_comment) and of reviews with a body or inline
+    comments."""
     items = [(ts(e["at"]), e.get("actor"), e.get("actor_type")) for e in pr.get("events") or []
-             if e["type"] == "comment"]
+             if e["type"] == "comment"
+             and not is_bot_comment(e.get("actor"), e.get("actor_type"), e.get("marker_match"), policy)]
     items += [(ts(r["at"]), r["author"], r.get("author_type")) for r in pr.get("reviews") or []
               if r.get("body_len") or r.get("inline")]
     return items
@@ -70,7 +72,7 @@ def human_comments(pr, policy):
     lines, or a suggestion block."""
     author, out = pr.get("author", ""), []
     for e in pr.get("events") or []:
-        if e["type"] == "comment" and is_human_other(e.get("actor"), e.get("actor_type"), author, policy.bots):
+        if human_comment_event(e, author, policy):
             out.append((ts(e["at"]), is_substantial(e.get("body_len"), e.get("suggestion"), policy)))
     for r in pr.get("reviews") or []:
         kind = review_kind(r, author, policy)
@@ -115,7 +117,7 @@ def _closed_event(pr, policy):
     explained = close.get("reason") in SELF_EXPLAINING_CLOSE or any(
         ref - EXPLAIN_WINDOW <= t <= ref and not is_bot(who, kind, bots)
         and (who == closer or who != author)
-        for t, who, kind in _comment_items(pr))
+        for t, who, kind in _comment_items(pr, policy))
     return {"kind": "closed_with_reason", "at": closed_at} if explained else None
 
 
@@ -125,7 +127,7 @@ def _decision_events(pr, start, end, policy):
     of the label event (N4); or a human who is not the author adds a
     process label with such a comment."""
     author, bots, out = pr.get("author", ""), policy.bots, []
-    comments = [t for t, who, kind in _comment_items(pr) if is_human_other(who, kind, author, bots)]
+    comments = [t for t, who, kind in _comment_items(pr, policy) if is_human_other(who, kind, author, bots)]
     for e in pr.get("events") or []:
         if e["type"] != "labeled" or not in_window(e["at"], start, end):
             continue
@@ -214,22 +216,23 @@ def review_rounds(pr, start, end, policy):
     after the last event of the previous round. A round that began before
     the window (a round event before start with no author response since)
     is not counted again inside the window (N3). Round k in the window is
-    worth w / 2**(k-1), w = rules.size_weight (1 when off). The first
-    decision_recorded event earns DECISION_POINTS on its own, outside the
-    rounds. A PR's total in a window is capped at ROUND_CAP * w.
+    worth w * first_round * round_ratio**(k-1), w = rules.size_weight (1
+    when off). The first decision_recorded event earns decision_points on
+    its own, outside the rounds. A PR's total in a window is capped at
+    pr_cap * w (policy fields).
     Returns [{kind: "round"|"decision", round, at, event, weight, points}]
     in time order; event is the outcome kind that earned the entry,
     points are already capped.
     """
     w = size_weight(pr, policy)
     entries = [{"kind": "round", "round": k + 1, "at": e["at"], "event": e["kind"], "weight": w,
-                "value": w / (2 ** k)}
+                "value": w * policy.first_round * policy.round_ratio ** k}
                for k, e in enumerate(_round_starts(pr, start, end, policy))]
     decisions = [o for o in outcome_events(pr, start, end, policy, shown=False) if o["kind"] == "decision_recorded"]
     if decisions:
         entries.append({"kind": "decision", "round": None, "at": decisions[0]["at"], "event": "decision_recorded",
-                        "weight": 1.0, "value": DECISION_POINTS})
-    total, cap = 0.0, ROUND_CAP * w
+                        "weight": 1.0, "value": policy.decision_points})
+    total, cap = 0.0, policy.pr_cap * w
     for e in sorted(entries, key=lambda e: e["at"]):
         e["points"] = max(0.0, min(e.pop("value"), cap - total))
         total += e["points"]

@@ -31,12 +31,24 @@ class Policy:
     size_weight: when True, round points and the per-PR cap are weighted
     by PR size (additions + deletions) with size_bands [(max lines or
     None, weight)]: a PR with fewer lines than a band's max gets its weight.
+    Points: review round k is worth first_round * round_ratio**(k-1); a
+    decision earns decision_points; a PR earns at most pr_cap per window
+    (all three times the size weight, except decisions).
+    comment_accounts: lower-case logins of human accounts whose issue
+    comments and thread replies are bot activity (when comment_markers
+    is set, only comments whose marker_match flag is true).
     """
     bots: frozenset = frozenset()
     stale_days: int = 14
     comment_min_chars: int = 80
     size_weight: bool = False
     size_bands: tuple = DEFAULT_SIZE_BANDS
+    first_round: float = 1.0
+    round_ratio: float = 0.5
+    decision_points: float = 1.0
+    pr_cap: float = 2.0
+    comment_accounts: frozenset = frozenset()
+    comment_markers: tuple = ()
 
 
 def ts(value):
@@ -81,6 +93,23 @@ def is_human_other(login, actor_type, author, bots):
     return not is_bot(login, actor_type, bots) and login != author
 
 
+def is_bot_comment(login, actor_type, marker_match, policy):
+    """Is an issue comment or thread reply bot activity? Bots always; a
+    bot_comment_accounts login too, unless markers are configured and
+    this comment has none of them (then it stays human)."""
+    if is_bot(login, actor_type, policy.bots):
+        return True
+    if (login or "").lower() not in policy.comment_accounts:
+        return False
+    return not policy.comment_markers or bool(marker_match)
+
+
+def human_comment_event(e, author, policy):
+    """An issue comment event by a human who is not the PR author."""
+    return (e["type"] == "comment" and e.get("actor") != author
+            and not is_bot_comment(e.get("actor"), e.get("actor_type"), e.get("marker_match"), policy))
+
+
 # -- what a review is ------------------------------------------------------
 
 THREAD_KINDS = {"new": "review", "human": "reply_human", "bot": "reply_bot"}
@@ -98,6 +127,8 @@ def review_kind(r, author, policy):
     "reply_bot"     same, all in bot threads (judged as a comment)
     "reply_unknown" a reply candidate whose thread lookup is not done yet
                     (nothing until it is known)
+    "reply_account" thread replies by a bot_comment_accounts login: bot
+                    activity (see is_bot_comment)
     """
     if not is_human_other(r["author"], r.get("author_type"), author, policy.bots):
         return None
@@ -107,7 +138,10 @@ def review_kind(r, author, policy):
         return "review"
     if not int(r.get("inline") or 0):
         return "plain"
-    return THREAD_KINDS.get(r.get("thread"), "reply_unknown")
+    kind = THREAD_KINDS.get(r.get("thread"), "reply_unknown")
+    if kind != "reply_unknown" and is_bot_comment(r["author"], r.get("author_type"), r.get("marker_match"), policy):
+        return "reply_account"
+    return kind
 
 
 def moves_court(r, kind):
@@ -219,16 +253,27 @@ def was_open_at(pr, t):
     return closed is None or closed > t
 
 
+def _is_activity(e, policy):
+    """A timeline event that shows a person (not a bot) acted. Commits
+    always count; comments use is_bot_comment."""
+    if e["type"] == "commit":
+        return True
+    if e["type"] == "comment":
+        return not is_bot_comment(e.get("actor"), e.get("actor_type"), e.get("marker_match"), policy)
+    return not is_bot(e.get("actor"), e.get("actor_type"), policy.bots)
+
+
 def inactive_at(pr, t, policy):
-    """Is the PR inactive at t: its turn is needs_nudge, or nothing
+    """Is the PR inactive at t: its turn is needs_nudge or
+    abandoned_candidate, or nothing
     happened on it (no commit, push, comment, label or review by anyone
     but a bot) for more than stale_days before t."""
-    if classify_turn(pr, None, policy, at=t)["reason"] == "needs_nudge":
+    if classify_turn(pr, None, policy, at=t)["reason"] in INACTIVE_REASONS:
         return True
-    times = [ts(e["at"]) for e in pr.get("events") or []
-             if ts(e["at"]) < t and (e["type"] == "commit" or not is_bot(e.get("actor"), e.get("actor_type"), policy.bots))]
+    times = [ts(e["at"]) for e in pr.get("events") or [] if ts(e["at"]) < t and _is_activity(e, policy)]
     times += [ts(r["at"]) for r in pr.get("reviews") or []
-              if ts(r["at"]) < t and not is_bot(r["author"], r.get("author_type"), policy.bots)]
+              if ts(r["at"]) < t and not is_bot(r["author"], r.get("author_type"), policy.bots)
+              and review_kind(r, pr.get("author", ""), policy) != "reply_account"]
     head = ts(pr.get("last_commit_at"))
     if head is not None and head < t:
         times.append(head)
@@ -246,11 +291,12 @@ def inactive_at(pr, t, policy):
 # docs/pr-classifier-state-machine-plan.md). That repo has no license, so
 # no code was copied; this is a smaller, independent implementation.
 
-TURNS = ("author", "reviewer", "tsc", "merge_ready", "none")
+TURNS = ("author", "reviewer", "tsc", "merge_ready", "abandoned_candidate", "none")
+INACTIVE_REASONS = {"needs_nudge", "no_response_after_nudge"}
 TSC_LABELS = {PENDING_LABEL, "major-decision-deferred", "major-decision-pending-auto-approve"}
 # Reviews that do not count as a human looking at the PR (a reply to a
 # bot, or a reply whose thread is not looked up yet).
-NOT_REVIEWER_ACTIVITY = {"reply_bot", "reply_unknown"}
+NOT_REVIEWER_ACTIVITY = {"reply_bot", "reply_unknown", "reply_account"}
 
 
 def court_moves(pr, policy, activity, limit=None):
@@ -279,6 +325,26 @@ def human_reviews(pr, policy, limit=None):
             and review_kind(r, author, policy) not in NOT_REVIEWER_ACTIVITY]
 
 
+NUDGE_REVIEW_KINDS = {"reply_human", "reply_bot", "reply_account"}
+
+
+def nudge_times(pr, policy, after, limit):
+    """Sorted times in (after, limit) of nudges: issue comments by anyone
+    but the PR author (human, bot or bot_comment_accounts) and thread
+    replies by a non-author. While the PR is in the author's court or
+    needs_nudge, a nudge restarts the author's clock."""
+    author = pr.get("author", "")
+
+    def inside(t):
+        return after < t and (limit is None or t < limit)
+
+    out = [ts(e["at"]) for e in pr.get("events") or []
+           if e["type"] == "comment" and e.get("actor") != author and inside(ts(e["at"]))]
+    out += [ts(r["at"]) for r in pr.get("reviews") or []
+            if inside(ts(r["at"])) and review_kind(r, author, policy) in NUDGE_REVIEW_KINDS]
+    return sorted(out)
+
+
 def _result(turn, reason, since):
     return {"turn": turn, "reason": reason, "since": iso(ts(since)) if since else None}
 
@@ -294,6 +360,12 @@ def classify_turn(pr, now, policy, at=None):
     stale = timedelta(days=policy.stale_days)
 
     def author_court(reason, since):
+        nudges = nudge_times(pr, policy, since, t) if since is not None else []
+        if nudges:
+            # A nudge restarts the author's clock (owner rule D).
+            if t - nudges[-1] > stale:
+                return _result("abandoned_candidate", "no_response_after_nudge", nudges[-1])
+            return _result("author", reason, nudges[-1])
         if since is not None and t - since > stale:
             return _result("reviewer", "needs_nudge", since)
         return _result("author", reason, since)

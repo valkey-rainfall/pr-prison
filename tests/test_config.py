@@ -69,8 +69,8 @@ def test_comment_and_size_weight_settings():
                         "size_weight_bands": [[100, 1], [None, 2.5]]})
     p = cfg.policy
     assert p.comment_min_chars == 40 and p.size_weight is True and p.size_bands == ((100, 1.0), (None, 2.5))
-    assert build_config({**BASE, "size_weight": False}).size_weight is False  # YAML off
-    assert build_config({**BASE, "size_weight": True}).size_weight is True    # YAML on
+    assert build_config({**BASE, "size_weight": False}).policy.size_weight is False  # YAML off
+    assert build_config({**BASE, "size_weight": True}).policy.size_weight is True    # YAML on
 
 
 @pytest.mark.parametrize("raw,match", [

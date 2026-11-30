@@ -37,12 +37,13 @@ def sample_series(series, now, start, end, values, min_seconds, start_values=Non
 
 
 COURT_KEYS = {"reviewer": "reviewer", "author": "author", "tsc": "tsc",
-              "merge_ready": "merge_ready", "none": "draft"}
+              "merge_ready": "merge_ready", "abandoned_candidate": "possibly_abandoned", "none": "draft"}
 
 
 def court_counts(turns, numbers):
-    """{reviewer, author, tsc, merge_ready, draft} counts over `numbers`.
-    reviewer includes needs_nudge and rereview PRs."""
+    """{reviewer, author, tsc, merge_ready, possibly_abandoned, draft}
+    counts over `numbers`. reviewer includes needs_nudge and rereview
+    PRs; possibly_abandoned is turn abandoned_candidate."""
     counts = {v: 0 for v in COURT_KEYS.values()}
     for n in numbers:
         counts[COURT_KEYS[turns[n]["turn"]]] += 1
