@@ -156,9 +156,19 @@ def test_assigned_total_has_one_source():
     assert rest.count("assignedTotal(") >= 3   # main panel, level panel, world summary
 
 
-@pytest.mark.parametrize("phase", sorted(NOW))
-def test_demo_assigned_numbers_agree(phase):
-    s = build_demo_state(phase)
+def _fixture():
+    return json.loads(FIXTURE.read_text())
+
+
+# The small hand-written fixture, and the generated demo state in every phase.
+STATES = [pytest.param(_fixture, "during", id="fixture")] + [
+    pytest.param(lambda p=p: build_demo_state(p, victories=True, levels_series=True), p, id="generated-" + p)
+    for p in sorted(NOW)]
+
+
+@pytest.mark.parametrize("make, phase", STATES)
+def test_demo_assigned_numbers_agree(make, phase):
+    s = make()
     room = s["windows"]["room"]
     open_now = sum(room["courts"]["now"].values())
     assert s["assignments"]["assigned_open_now"] == open_now == s["turns"]["assigned_open"]["total"]
@@ -179,8 +189,39 @@ def test_demo_assigned_numbers_agree(phase):
     assert s["backlog"]["delta_since_global_start"] == g_open - g["open_at_start"]
 
 
-def test_fixture_matches_generator():
-    assert json.loads(FIXTURE.read_text()) == build_demo_state("during")
+def _shape(x):
+    """Key structure only: dicts by key, lists by their first element, scalars ignored."""
+    if isinstance(x, dict):
+        return {k: _shape(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_shape(x[0])] if x and isinstance(x[0], (dict, list)) else []
+    return None
+
+
+def _diff(a, b, path=""):
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = [path + "/" + k for k in sorted(set(a) ^ set(b))]
+        for k in set(a) & set(b):
+            out += _diff(a[k], b[k], path + "/" + k)
+        return out
+    if isinstance(a, list) and isinstance(b, list) and a and b:
+        return _diff(a[0], b[0], path + "[0]")
+    return []
+
+
+def test_fixture_has_the_generated_shape():
+    # The hand-written fixture and the generator describe the same state.json shape.
+    assert _diff(_shape(_fixture()), _shape(build_demo_state("during", victories=True, levels_series=True))) == []
+
+
+def test_fixture_is_small_and_generator_deterministic():
+    # Long series live in the generator (fixed seeds), not in a checked-in file.
+    assert len(FIXTURE.read_text().splitlines()) < 300
+    for phase in sorted(NOW):
+        a = build_demo_state(phase, victories=True, levels_series=True)
+        assert a == build_demo_state(phase, victories=True, levels_series=True)
+    g = build_demo_state("during", levels_series=True)["windows"]["global"]
+    assert len(g["courts"]["series"]) > 400 and len(g["levels"]["series"]) > 50
 
 
 def test_demo_served_on_loopback(tmp_path):
