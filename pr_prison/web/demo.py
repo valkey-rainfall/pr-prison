@@ -10,8 +10,13 @@ made up. The state carries "demo": true, and the page shows "DEMO DATA".
 
 The meeting times are the real ones (Fri Dec 11, 11:00-15:00 PT). The
 printed URL has ?now=<time>, which runs the page clock from that time. In
-serve mode generated_at moves forward with the real clock, so the page
-does not mark the data stale.
+serve mode generated_at and data_as_of move forward with the real clock, so
+the page does not mark the data stale.
+
+The state follows schema 3 (docs/state-schema.md). The long series (court
+samples, global 15-minute samples, levels.series) are generated with fixed
+seeds, so a phase always gives the same state. tests/fixtures/demo_state.json
+is a small hand-written state of the same shape.
 """
 
 from __future__ import annotations
@@ -37,15 +42,22 @@ NOW = {
     "during": ROOM_START + timedelta(hours=2, minutes=5),
     "after": ROOM_END + timedelta(minutes=20),
 }
-# Geometric steps (the collector will move to an unbounded series). The
-# state lists no thresholds; the page reads only previous/next.
-ROOM_THRESHOLDS = [5, 13, 24, 41, 66, 103, 159]
-GLOBAL_THRESHOLDS = [40, 100, 190, 325, 527, 830]
+# Levels never end (schema 3): step k costs first_step * ratio^(k-1). These
+# are the collector defaults (docs/state-schema.md).
+ROOM_LEVELS = (10.0, 1.5)
+GLOBAL_LEVELS = (30.0, 1.5)
+# (id, title, window, reached_at) -- schema 3 always lists all three.
 VICTORIES = [
-    ("room_clear", "Room clear: every assigned PR has a next step", ROOM_START + timedelta(hours=3, minutes=41)),
-    ("inbox_zero", "Inbox zero: no PR waiting on a reviewer", ROOM_START + timedelta(hours=3, minutes=50)),
-    ("year_old_cleared", "No year-old PR waiting on a reviewer", ROOM_START + timedelta(hours=2, minutes=15)),
+    ("room_clear", "Room clear: every assigned PR has a next step", "room", ROOM_START + timedelta(hours=3, minutes=41)),
+    ("inbox_zero", "Inbox zero: no PR waiting on a reviewer", "global", ROOM_START + timedelta(hours=3, minutes=50)),
+    ("year_old_cleared", "No year-old PR waiting on a reviewer", "global", ROOM_START + timedelta(hours=2, minutes=15)),
 ]
+
+
+def threshold(n, spec):
+    """Points needed for level n (0 for level 0)."""
+    first, ratio = spec
+    return first * (ratio ** n - 1) / (ratio - 1)
 
 TITLES = [
     "Fix replica buffer limit check during full sync",
@@ -103,16 +115,21 @@ def _series(rng, until):
     return out
 
 
-def _levels(points, thresholds, reached_at):
-    level = sum(1 for th in thresholds if points >= th)
+def _levels(points, spec, reached_at):
+    """Schema 3 levels block; reached_at[i] is when level i+1 was reached."""
+    level = 0
+    while threshold(level + 1, spec) <= points:
+        level += 1
+    prev, nxt = threshold(level, spec), threshold(level + 1, spec)
     return {
         "level": level,
         "points": points,
         "points_floor": int(points),
-        "previous_threshold": thresholds[level - 1] if level else 0,
-        "next_threshold": thresholds[level] if level < len(thresholds) else None,
-        "reached": [{"level": i + 1, "threshold": thresholds[i], "at": iso(reached_at[i])}
-                    for i in range(level)],
+        "prev_threshold": round(prev, 4),
+        "next_threshold": round(nxt, 4),
+        "points_in_level": round(points - prev, 4),
+        "level_size": round(nxt - prev, 4),
+        "reached": [{"level": i + 1, "at": iso(reached_at[i])} for i in range(level)],
     }
 
 
@@ -146,12 +163,11 @@ def _ci_runs(now):
     return runs
 
 
-def _points_series(levels, start, now, rng):
-    """levels.series [{t, points}] in the shape the collector follow-up will
-    write: measured values only, here one sample per change between the
-    window start, each level-up and now."""
+def _points_series(levels, spec, start, now, rng):
+    """levels.series [{t, points}] (schema 3): a seed {start, 0}, then
+    samples between each level-up (at its threshold) and now."""
     anchors = [(start, 0.0)] + [(datetime.strptime(r["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc),
-                                 float(r["threshold"])) for r in levels["reached"]] + [(now, levels["points"])]
+                                 round(threshold(r["level"], spec), 4)) for r in levels["reached"]] + [(now, levels["points"])]
     out = [{"t": iso(start), "points": 0.0}]
     for (t0, p0), (t1, p1) in zip(anchors, anchors[1:]):
         if t1 <= t0:
@@ -168,7 +184,9 @@ def _points_series(levels, start, now, rng):
 COURT_KEYS = ("reviewer", "author", "tsc", "merge_ready", "draft")
 
 
-def build_demo_state(phase="during", victories=False, levels_series=False):
+def build_demo_state(phase="during", victories=False):
+    """Schema 3 demo state. Long series are generated here with fixed seeds,
+    so the same phase always gives the same state."""
     now = NOW[phase]
     rng = random.Random(7)
     series = _series(rng, now) if phase != "before" else []
@@ -178,7 +196,8 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
     started = phase != "before"
     points = {"before": 0.0, "during": 34.5, "after": 63.25}[phase]
     with_outcome = {"before": None, "during": 31, "after": 52}[phase]
-    room_reached = [ROOM_START + timedelta(minutes=m) for m in (24, 58, 91, 152, 0, 0, 0)]
+    # level-up times: room levels 1-3 at 10 / 25 / 47.5 points
+    room_reached = [ROOM_START + timedelta(minutes=m) for m in (35, 88, 172)]
 
     def window(start, end, status, prs, kinds, rereviews, nudges, decided, pending):
         return {
@@ -199,7 +218,7 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
                   {"before": None, "during": 4, "after": 6}[phase],
                   {"before": None, "during": 9, "after": 21}[phase], 112 if started else None)
     room["courts"] = {"scope": "assigned open PRs", "now": room_now, "series": series}
-    room["levels"] = _levels(points, ROOM_THRESHOLDS, room_reached)
+    room["levels"] = _levels(points, ROOM_LEVELS, room_reached)
     if series:   # the first sample is taken at the room start: the assigned PRs open then
         room["assigned_open_at_start"] = sum(series[0][k] for k in COURT_KEYS)
 
@@ -223,9 +242,11 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
     glob["courts"] = {"scope": "all open PRs in the primary repo",
                       "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
                       "series": gseries}
-    glob["levels"] = _levels(gpoints, GLOBAL_THRESHOLDS,
-                             [datetime(2026, 12, 7, 5, 58, tzinfo=timezone.utc),
-                              datetime(2026, 12, 11, 19, 20, tzinfo=timezone.utc)] + [now] * 4)
+    # global levels 1-3 at 30 / 75 / 142.5 points
+    glob["levels"] = _levels(gpoints, GLOBAL_LEVELS,
+                             [datetime(2026, 12, 7, 3, 0, tzinfo=timezone.utc),
+                              datetime(2026, 12, 9, 20, 0, tzinfo=timezone.utc),
+                              datetime(2026, 12, 11, 22, 30, tzinfo=timezone.utc)])
     pre = window(PRE_START, ROOM_START, "during" if phase == "before" else "after", 6,
                  {"merged_after_review": 1, "feedback_given": 4, "closed_with_reason": 1, "decision_recorded": 0},
                  0, 1, 0, 113)
@@ -236,9 +257,13 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
         for i in range(12):
             at = ref - timedelta(minutes=2 + i * 9)
             kind = ["feedback_given", "merged_after_review", "feedback_given", "decision_recorded",
-                    "closed_with_reason", "nudged", "feedback_given", "merged_after_review"][i % 8]
-            feed.append({"number": 5650 - i * 37, "title": TITLES[i], "kind": kind, "at": iso(at),
-                         "windows": ["room", "global"] if kind != "nudged" else [], "assigned": i % 3 != 2})
+                    "closed_with_reason", "nudged", "thread_reply", "merged_after_review"][i % 8]
+            counted = kind not in ("nudged", "thread_reply")
+            event = {"number": 5650 - i * 37, "title": TITLES[i], "kind": kind, "at": iso(at),
+                     "windows": ["room", "global"] if counted else [], "assigned": i % 3 != 2}
+            if i == 7:
+                event["approved_on_older_head"] = True
+            feed.append(event)
     else:
         for i in range(4):
             feed.append({"number": 5590 - i * 11, "title": TITLES[12 + i], "kind": "feedback_given",
@@ -255,16 +280,17 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
 
     runs = _ci_runs(now)
     fail = [r for r in runs if r["conclusion"] == "failure"]
-    if levels_series and phase != "before":
-        srng = random.Random(11)
-        room["levels"]["series"] = _points_series(room["levels"], ROOM_START, min(now, ROOM_END), srng)
-        glob["levels"]["series"] = _points_series(glob["levels"], GLOBAL_START, now, srng)
+    srng = random.Random(11)
+    room["levels"]["series"] = (_points_series(room["levels"], ROOM_LEVELS, ROOM_START, min(now, ROOM_END), srng)
+                                if started else [])
+    glob["levels"]["series"] = _points_series(glob["levels"], GLOBAL_LEVELS, GLOBAL_START, now, srng)
     gnow = glob["courts"]["now"]
     g_open = sum(gnow.values())   # backlog and turns agree with the world-view courts
     state = {
-        "schema_version": 2,
+        "schema_version": 3,
         "demo": True,
         "generated_at": iso(now),
+        "data_as_of": iso(now),
         "last_full_snapshot": iso(now - timedelta(minutes=6)),
         "title": "PR PRISON",
         "primary_repo": "valkey-io/valkey",
@@ -314,7 +340,9 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
                        "points_last_hour": 160, "points_since_start": 900, "calls_since_start": 400,
                        "rest_calls_since_start": 60},
         "errors": [],
-        "victories": [{"id": i, "title": ti, "reached_at": iso(at)} for i, ti, at in VICTORIES] if victories else [],
+        # always all three; reached_at stays null unless --victories and already reached
+        "victories": [{"id": i, "title": ti, "window": win, "reached_at": iso(at) if victories and at <= now else None}
+                      for i, ti, win, at in VICTORIES],
         "history": {"sessions": 0, "total_prs_with_outcome": 0, "burndown": []},
     }
     return state
@@ -327,11 +355,10 @@ def main(argv=None):
     ap.add_argument("--phase", choices=sorted(NOW), default="during")
     ap.add_argument("--port", type=int, default=8321, help="loopback port")
     ap.add_argument("--victories", action="store_true", help="add the three demo victories")
-    ap.add_argument("--levels-series", action="store_true",
-                    help="add levels.series [{t, points}] (planned collector field)")
+
     ap.add_argument("--write", metavar="PATH", help="write the demo state.json and exit")
     args = ap.parse_args(argv)
-    state = build_demo_state(args.phase, args.victories, args.levels_series)
+    state = build_demo_state(args.phase, args.victories)
     if args.write:
         Path(args.write).write_text(json.dumps(state, indent=1) + "\n")
         return 0
@@ -345,7 +372,7 @@ def main(argv=None):
     try:
         while True:
             time.sleep(15)
-            state["generated_at"] = iso(nominal + timedelta(seconds=time.monotonic() - t0))
+            state["generated_at"] = state["data_as_of"] = iso(nominal + timedelta(seconds=time.monotonic() - t0))
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(state))
             tmp.replace(path)

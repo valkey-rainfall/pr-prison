@@ -1,7 +1,8 @@
 {
- "schema_version": 2,
+ "schema_version": 3,
  "demo": true,
  "generated_at": "2026-12-11T21:05:00Z",
+ "data_as_of": "2026-12-11T21:05:00Z",
  "last_full_snapshot": "2026-12-11T20:59:00Z",
  "title": "PR PRISON",
  "primary_repo": "valkey-io/valkey",
@@ -25,17 +26,17 @@
     ]
    },
    "levels": {
-    "level": 3, "points": 34.5, "points_floor": 34, "previous_threshold": 24, "next_threshold": 41,
+    "level": 2, "points": 34.5, "points_floor": 34, "prev_threshold": 25.0, "next_threshold": 47.5,
+    "points_in_level": 9.5, "level_size": 22.5,
     "reached": [
-     {"level": 1, "threshold": 5, "at": "2026-12-11T19:24:00Z"},
-     {"level": 2, "threshold": 13, "at": "2026-12-11T19:58:00Z"},
-     {"level": 3, "threshold": 24, "at": "2026-12-11T20:31:00Z"}
+     {"level": 1, "at": "2026-12-11T19:35:00Z"},
+     {"level": 2, "at": "2026-12-11T20:28:00Z"}
     ],
     "series": [
      {"t": "2026-12-11T19:00:00Z", "points": 0.0},
-     {"t": "2026-12-11T19:24:00Z", "points": 5.0},
-     {"t": "2026-12-11T19:58:00Z", "points": 13.0},
-     {"t": "2026-12-11T20:31:00Z", "points": 24.0},
+     {"t": "2026-12-11T19:35:00Z", "points": 10.0},
+     {"t": "2026-12-11T20:00:00Z", "points": 17.5},
+     {"t": "2026-12-11T20:28:00Z", "points": 25.0},
      {"t": "2026-12-11T21:05:00Z", "points": 34.5}
     ]
    }
@@ -58,15 +59,16 @@
     ]
    },
    "levels": {
-    "level": 2, "points": 131.625, "points_floor": 131, "previous_threshold": 100, "next_threshold": 190,
+    "level": 2, "points": 131.625, "points_floor": 131, "prev_threshold": 75.0, "next_threshold": 142.5,
+    "points_in_level": 56.625, "level_size": 67.5,
     "reached": [
-     {"level": 1, "threshold": 40, "at": "2026-12-07T05:58:00Z"},
-     {"level": 2, "threshold": 100, "at": "2026-12-11T19:20:00Z"}
+     {"level": 1, "at": "2026-12-07T03:00:00Z"},
+     {"level": 2, "at": "2026-12-09T20:00:00Z"}
     ],
     "series": [
      {"t": "2026-12-06T10:00:00Z", "points": 0.0},
-     {"t": "2026-12-07T05:58:00Z", "points": 40.0},
-     {"t": "2026-12-11T19:20:00Z", "points": 100.0},
+     {"t": "2026-12-07T03:00:00Z", "points": 30.0},
+     {"t": "2026-12-09T20:00:00Z", "points": 75.0},
      {"t": "2026-12-11T21:05:00Z", "points": 131.625}
     ]
    }
@@ -115,6 +117,7 @@
  "feed": [
   {"number": 5650, "title": "Fix replica buffer limit check during full sync", "kind": "feedback_given", "at": "2026-12-11T21:03:00Z", "windows": ["room", "global"], "assigned": true},
   {"number": 5613, "title": "Add CLUSTER SLOT-STATS memory-bytes column", "kind": "merged_after_review", "at": "2026-12-11T20:54:00Z", "windows": ["room", "global"], "assigned": true},
+  {"number": 5428, "title": "Allow TLS certificate reload without restart", "kind": "thread_reply", "at": "2026-12-11T20:40:00Z", "windows": [], "assigned": true},
   {"number": 5465, "title": "Free client query buffer after large pipeline", "kind": "nudged", "at": "2026-12-11T20:18:00Z", "windows": [], "assigned": false}
  ],
  "pool": [
@@ -161,7 +164,9 @@
                 "points_since_start": 900, "calls_since_start": 400, "rest_calls_since_start": 60},
  "errors": [],
  "victories": [
-  {"id": "year_old_cleared", "title": "No year-old PR waiting on a reviewer", "reached_at": "2026-12-11T20:15:00Z"}
+  {"id": "room_clear", "title": "Room clear: every assigned PR has a next step", "window": "room", "reached_at": null},
+  {"id": "inbox_zero", "title": "Inbox zero: no PR waiting on a reviewer", "window": "global", "reached_at": null},
+  {"id": "year_old_cleared", "title": "No year-old PR waiting on a reviewer", "window": "global", "reached_at": "2026-12-11T20:15:00Z"}
  ],
  "history": {"sessions": 0, "total_prs_with_outcome": 0, "burndown": []}
 }

@@ -272,6 +272,12 @@ function t(s) { if (!s) return null; var x = Date.parse(s); return isNaN(x) ? nu
 function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) {} return null; }
 function trimNum(v) { return Math.round(v * 100) / 100; }
+// Time of the data on screen: data_as_of (schema 3: the last successful
+// poll) or generated_at. After a failed poll generated_at moves on while the
+// data does not, so staleness and every "now" sample use this.
+function dataAt(s) { return t(s.data_as_of) !== null ? t(s.data_as_of) : t(s.generated_at); }
+// Threshold of the current level: prev_threshold (schema 3) or previous_threshold (schema 2).
+function prevTh(lv) { return num(lv.prev_threshold) !== null ? num(lv.prev_threshold) : num(lv.previous_threshold); }
 
 var fmtHM = new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 var fmtDay = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short", month: "short", day: "numeric"});
@@ -365,9 +371,9 @@ function viewModel(s, view) {
 function renderHeader() {
   var s = state, stale = $("stale"), msg = null;
   if (pageError) msg = "PAGE ERROR: " + pageError;
-  else if (loadError) msg = "STALE DATA: cannot load state.json" + (s ? " - showing " + hm(t(s.generated_at)) : "");
-  else if (s && t(s.generated_at) !== null && now() - t(s.generated_at) > STALE_MS)
-    msg = "STALE DATA: last update " + hm(t(s.generated_at)) + " (" + dur(now() - t(s.generated_at)) + " ago)";
+  else if (loadError) msg = "STALE DATA: cannot load state.json" + (s ? " - showing " + hm(dataAt(s)) : "");
+  else if (s && dataAt(s) !== null && now() - dataAt(s) > STALE_MS)
+    msg = "STALE DATA: last update " + hm(dataAt(s)) + " (" + dur(now() - dataAt(s)) + " ago)";
   stale.textContent = msg || "";
   stale.classList.toggle("hidden", !msg);
   if (!s) { $("clock").textContent = "Waiting for data"; return; }
@@ -393,16 +399,20 @@ function renderHeader() {
     else c = "Week finished - final numbers";
   }
   $("clock").textContent = c;
-  $("upd").textContent = "updated " + hm(t(s.generated_at));
+  $("upd").textContent = "updated " + hm(dataAt(s));
 }
 
 // ---------- victories ----------
+// Schema 3 always lists all three victories with reached_at null until reached,
+// and names the window ("room" or "global") each belongs to.
 var VICTORY_VIEW = {room_clear: "room", inbox_zero: "world", year_old_cleared: "world"};
+var WINDOW_VIEW = {room: "room", global: "world"};
 function renderVictories(s, view) {
   var box = $("wins");
   var list = (Array.isArray(s.victories) ? s.victories : []).filter(function (v) {
-    var where = v.view || VICTORY_VIEW[v.id];
-    return v && v.id && (!where || where === view);
+    if (!v || !v.id || t(v.reached_at) === null) return false;
+    var where = v.view || WINDOW_VIEW[v.window] || VICTORY_VIEW[v.id];
+    return !where || where === view;
   });
   var key = JSON.stringify([view, list]);
   if (box._key === key) return;
@@ -529,7 +539,7 @@ function courtSamples(vm) {
     if (x !== null && x >= start && x <= end) out.push([x, row(p)]);
   });
   out.sort(function (a, b) { return a[0] - b[0]; });
-  var g = t(state.generated_at), cn = vm.courts.now;
+  var g = dataAt(state), cn = vm.courts.now;
   if (cn && g !== null && g >= start && g <= end && (!out.length || g > out[out.length - 1][0])) out.push([g, row(cn)]);
   return out;
 }
@@ -550,6 +560,8 @@ function drawCourtsChart(vm, ph) {
       e.push([c.X(pts[k][0]), y]);
       if (k + 1 < pts.length) e.push([c.X(pts[k + 1][0]), y]);
     }
+    // a lone sample (the first poll) is drawn as a narrow bar at its own time
+    if (pts.length === 1) e.push([c.X(pts[0][0]) + c.fs * 0.4, e[0][1]]);
     return e;
   }
   function path(a) { return a.map(function (q, j) { return (j ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1); }).join(" "); }
@@ -588,7 +600,7 @@ function renderCourtLegend(vm) {
 // step line (a value holds until the next measured value); it never draws
 // a value between two measurements.
 function recordPoints(vm) {
-  var lv = vm.levels, p = num(lv.points), g = t(state.generated_at);
+  var lv = vm.levels, p = num(lv.points), g = dataAt(state);
   if (p === null || g === null || phaseOf(vm.w) !== "during") return;
   var k = "prp-pts-" + vm.key + "-" + vm.w.start, arr = [];
   try { arr = JSON.parse(ss(k) || "[]"); } catch (e) { arr = []; }
@@ -606,17 +618,45 @@ function pointSamples(vm, ph) {
     try { arr = JSON.parse(ss("prp-pts-" + vm.key + "-" + vm.w.start) || "[]"); } catch (e) {}
     arr.forEach(function (p) { add(p[0], p[1]); });
   }
-  add(t(state.generated_at), num(lv.points));
+  add(dataAt(state), num(lv.points));
   out.sort(function (a, b) { return a[0] - b[0]; });
   return {pts: out, series: series};
 }
 // Known thresholds: those already reached plus the next one. Nothing assumes a fixed list.
+// Thresholds of every level up to the next one. reached[].threshold is used
+// when present; schema 3 drops it, so the rest follow from the documented
+// level rule (docs/state-schema.md: step k costs first_step * ratio^(k-1))
+// fitted to the current level's prev_threshold and next_threshold.
+function geometricThresholds(level, prev, next) {
+  if (level === null || next === null) return null;
+  var size = next - (prev || 0);
+  if (!(size > 0)) return null;
+  if (level === 0) return [next];
+  // prev = size * (1 - r^-n) / (r - 1); solve for the ratio r by bisection
+  var n = level, lo = 1 + 1e-9, hi = 100;
+  function f(r) { return size * (1 - Math.pow(r, -n)) / (r - 1) - prev; }
+  if (Math.abs(prev - size * n) < 1e-6) {   // ratio 1: equal steps
+    var eq = [];
+    for (var e = 1; e <= n + 1; e++) eq.push(size * e);
+    return eq;
+  }
+  if (f(lo) * f(hi) > 0) return null;
+  for (var i = 0; i < 80; i++) { var mid = (lo + hi) / 2; if (f(lo) * f(mid) <= 0) hi = mid; else lo = mid; }
+  var r = (lo + hi) / 2, first = size / Math.pow(r, n), out = [], acc = 0;
+  for (var k = 1; k <= n + 1; k++) { acc += first * Math.pow(r, k - 1); out.push(acc); }
+  out[n - 1] = prev; out[n] = next;   // exact values where the state gives them
+  return out;
+}
 function thresholdsOf(lv) {
-  var th = {}, lvOf = {};
-  (lv.reached || []).forEach(function (r) { var v = num(r.threshold); if (v !== null) { th[v] = 1; lvOf[v] = num(r.level); } });
-  var prev = num(lv.previous_threshold), next = num(lv.next_threshold);
-  if (prev !== null && prev > 0) { th[prev] = 1; if (lvOf[prev] == null) lvOf[prev] = num(lv.level); }
-  if (next !== null) { th[next] = 1; lvOf[next] = (num(lv.level) || 0) + 1; }
+  var th = {}, lvOf = {}, level = num(lv.level), prev = prevTh(lv), next = num(lv.next_threshold);
+  var given = (lv.reached || []).filter(function (r) { return num(r.threshold) !== null; });
+  if (given.length) {
+    given.forEach(function (r) { th[num(r.threshold)] = 1; lvOf[num(r.threshold)] = num(r.level); });
+  } else {
+    (geometricThresholds(level, prev, next) || []).forEach(function (v, i) { th[v] = 1; lvOf[v] = i + 1; });
+  }
+  if (prev !== null && prev > 0) { th[prev] = 1; lvOf[prev] = level; }
+  if (next !== null) { th[next] = 1; lvOf[next] = (level || 0) + 1; }
   var list = Object.keys(th).map(Number).sort(function (a, b) { return a - b; });
   list.forEach(function (v, i) { if (lvOf[v] == null) lvOf[v] = i + 1; });
   return {list: list, level: lvOf};
@@ -630,7 +670,7 @@ function drawLevelChart(vm, ph) {
 
   // chart header numbers
   var head = $("chead"); clear(head);
-  var p = num(lv.points), prev = num(lv.previous_threshold), next = num(lv.next_threshold), level = num(lv.level);
+  var p = num(lv.points), prev = prevTh(lv), next = num(lv.next_threshold), level = num(lv.level);
   function hitem(big, label) { var sp = el("span"); sp.appendChild(el("b", null, big)); sp.appendChild(document.createTextNode(" " + label)); head.appendChild(sp); }
   hitem(show(p === null ? null : Math.floor(p)), "review points in this " + (vm.key === "room" ? "room window" : "week"));
   if (p !== null && next !== null) hitem(Math.floor(p - (prev || 0)) + " of " + trimNum(next - (prev || 0)), "toward level " + ((level || 0) + 1));
@@ -691,7 +731,7 @@ function drawLevelChart(vm, ph) {
 var lvlTimer = null;
 function renderLevel(vm, s, ph) {
   var lv = vm.levels, w = vm.w;
-  var level = num(lv.level), pts = num(lv.points), prev = num(lv.previous_threshold) || 0, next = num(lv.next_threshold);
+  var level = num(lv.level), pts = num(lv.points), prev = prevTh(lv) || 0, next = num(lv.next_threshold);
   $("levelh").textContent = vm.levelTitle;
   $("lvl").textContent = "Level " + show(level);
   setNum($("pts"), pts === null ? null : Math.floor(pts), " points");
@@ -743,7 +783,8 @@ var KIND = {
   feedback_given: "feedback given",
   closed_with_reason: "closed with reason",
   decision_recorded: "decision recorded",
-  nudged: "nudged (not counted)"
+  nudged: "nudged (not counted)",
+  thread_reply: "thread reply (not counted)"
 };
 var REASON = {
   first_review: "no review yet",
@@ -753,7 +794,8 @@ var REASON = {
   approval_stale_head: "approval is on an old commit",
   needs_more_approvals: "needs another approval",
   approved: "approved",
-  major_decision: "TSC decision"
+  major_decision: "TSC decision",
+  reviewer_replied: "reviewer replied"
 };
 function prRow(number, title, meta, two) {
   var li = el("li", two ? "two" : null);
@@ -777,10 +819,11 @@ function renderCards(s, vm) {
   var wname = vm.key === "room" ? "room" : "global", ws = t(vm.w.start), vph = phaseOf(vm.w);
   var feed = (s.feed || []).filter(function (e) {
     if (vph === "before") return true;
-    return (e.windows || []).indexOf(wname) >= 0 || (e.kind === "nudged" && t(e.at) >= ws);
+    return (e.windows || []).indexOf(wname) >= 0 || ((e.kind === "nudged" || e.kind === "thread_reply") && t(e.at) >= ws);
   });
   fillList($("feed"), feed, function (e) {
-    return prRow(e.number, e.title, [KIND[e.kind] || e.kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true);
+    var kind = (KIND[e.kind] || e.kind) + (e.approved_on_older_head ? " (approval on an older commit)" : "");
+    return prRow(e.number, e.title, [kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true);
   }, vph === "before" ? "Outcomes appear here from " + (vm.key === "room" ? hm(ws) : day(ws)) + "." : "No outcomes yet.", 8);
 
   renderCI(s.ci || {});
@@ -894,7 +937,7 @@ function renderBottom(s, vm) {
       var d = el("div", "repo1");
       var hist = (r.history || []).map(function (p) { return [t(p.t), num(p.open)]; });
       var cur = num(r.open_now), first = hist.length ? hist[0][1] : null;
-      if (cur !== null && hist.length && hist[hist.length - 1][1] !== cur) hist.push([t(s.generated_at), cur]);
+      if (cur !== null && hist.length && hist[hist.length - 1][1] !== cur) hist.push([dataAt(s), cur]);
       d.appendChild(el("span", null, String(r.repo || "").replace(/^valkey-io\//, "")));
       d.appendChild(spark(hist));
       d.appendChild(el("b", null, show(cur)));
@@ -955,7 +998,7 @@ async function refresh() {
     var r = await fetch("state.json", {cache: "no-store"});
     if (!r.ok) throw new Error("HTTP " + r.status);
     var s = await r.json();
-    if (!s || s.schema_version !== 2 || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
+    if (!s || [2, 3].indexOf(s.schema_version) < 0 || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
     state = s; loadError = null;
   } catch (e) {
     loadError = String(e && e.message || e);   // keep the last good data on screen

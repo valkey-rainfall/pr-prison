@@ -2,13 +2,15 @@
 
 import json
 import re
+import shutil
+import subprocess
 import urllib.request
 from pathlib import Path
 
 import pytest
 
 from pr_prison.server import BIND_HOST, start_server
-from pr_prison.web.demo import NOW, build_demo_state
+from pr_prison.web.demo import GLOBAL_LEVELS, NOW, ROOM_LEVELS, build_demo_state, threshold
 
 WEB = Path(__file__).resolve().parent.parent / "pr_prison" / "web"
 PAGE = (WEB / "index.html").read_text()
@@ -110,13 +112,17 @@ def test_court_layers_order_and_colors():
 @pytest.mark.parametrize("phase", sorted(NOW))
 def test_demo_state_shape(phase):
     s = build_demo_state(phase, victories=True)
-    assert s["schema_version"] == 2 and s["demo"] is True
+    assert s["schema_version"] == 3 and s["demo"] is True and s["data_as_of"]
     for w in ("room", "global"):
         lv = s["windows"][w]["levels"]
-        assert {"level", "points", "previous_threshold", "next_threshold", "reached"} <= set(lv)
-        assert "thresholds" not in lv   # the page must not need a fixed list
+        assert {"level", "points", "prev_threshold", "next_threshold", "points_in_level", "level_size",
+                "reached", "series"} <= set(lv)
+        assert "thresholds" not in lv and "previous_threshold" not in lv
+        assert all(set(r) == {"level", "at"} for r in lv["reached"])   # schema 3: no threshold
         assert set(s["windows"][w]["courts"]["now"]) == {"reviewer", "author", "tsc", "merge_ready", "draft"}
-    assert {v["id"] for v in s["victories"]} == {"room_clear", "inbox_zero", "year_old_cleared"}
+    assert [v["id"] for v in s["victories"]] == ["room_clear", "inbox_zero", "year_old_cleared"]
+    assert [v["window"] for v in s["victories"]] == ["room", "global", "global"]
+    assert all(v["reached_at"] is None for v in build_demo_state(phase)["victories"])
     text = json.dumps(s)
     for key in ('"login"', '"author_login"', '"reviewer_login"', '"attendee"', '"name"'):
         assert key not in text
@@ -125,8 +131,8 @@ def test_demo_state_shape(phase):
 
 @pytest.mark.parametrize("phase", ["during", "after"])
 def test_demo_levels_series(phase):
-    s = build_demo_state(phase, levels_series=True)
-    for w in ("room", "global"):
+    s = build_demo_state(phase)
+    for w, spec in (("room", ROOM_LEVELS), ("global", GLOBAL_LEVELS)):
         win, lv = s["windows"][w], s["windows"][w]["levels"]
         series = lv["series"]
         assert all(set(p) == {"t", "points"} for p in series)
@@ -134,10 +140,38 @@ def test_demo_levels_series(phase):
         assert times == sorted(times) and times[0] == win["start"]
         pts = [p["points"] for p in series]
         assert pts == sorted(pts) and pts[-1] == lv["points"]
-        # every level-up anchor is a measured sample at its threshold
+        # every level-up is a measured sample at its threshold
         for r in lv["reached"]:
-            assert {"t": r["at"], "points": float(r["threshold"])} in series
-    assert "series" not in build_demo_state(phase)["windows"]["room"]["levels"]
+            assert {"t": r["at"], "points": round(threshold(r["level"], spec), 4)} in series
+        assert lv["prev_threshold"] == round(threshold(lv["level"], spec), 4)
+        assert lv["next_threshold"] == round(threshold(lv["level"] + 1, spec), 4)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_page_threshold_fit_matches_the_collector(tmp_path):
+    # Schema 3 drops reached[].threshold; the page rebuilds past thresholds from
+    # level, prev_threshold and next_threshold. Run its own function in node.
+    from pr_prison import levels
+    fn = re.search(r"function geometricThresholds\(level, prev, next\) \{.*?\n\}", PAGE, re.S).group(0)
+    cases = []
+    for spec in ((10, 1.5), (30, 1.5), (5, 2.0), (10, 1.0)):
+        for n in range(0, 7):
+            prev, nxt = levels.threshold(n, *spec), levels.threshold(n + 1, *spec)
+            cases.append([n, prev, nxt, [levels.threshold(k, *spec) for k in range(1, n + 2)]])
+    script = tmp_path / "fit.js"
+    script.write_text(fn + "\nvar cases = " + json.dumps(cases) + ";\n"
+                      "console.log(JSON.stringify(cases.map(function (c) { return geometricThresholds(c[0], c[1], c[2]); })));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    for case, got in zip(cases, json.loads(out.stdout)):
+        assert got == pytest.approx(case[3], rel=1e-6), case
+
+
+def test_demo_level_rule_matches_the_collector():
+    # The demo, and the page's threshold fit, use the collector's own level rule.
+    from pr_prison import levels
+    for spec in (ROOM_LEVELS, GLOBAL_LEVELS):
+        for n in range(0, 8):
+            assert threshold(n, spec) == pytest.approx(levels.threshold(n, *spec))
 
 
 def _script():
@@ -162,7 +196,7 @@ def _fixture():
 
 # The small hand-written fixture, and the generated demo state in every phase.
 STATES = [pytest.param(_fixture, "during", id="fixture")] + [
-    pytest.param(lambda p=p: build_demo_state(p, victories=True, levels_series=True), p, id="generated-" + p)
+    pytest.param(lambda p=p: build_demo_state(p, victories=True), p, id="generated-" + p)
     for p in sorted(NOW)]
 
 
@@ -211,16 +245,16 @@ def _diff(a, b, path=""):
 
 def test_fixture_has_the_generated_shape():
     # The hand-written fixture and the generator describe the same state.json shape.
-    assert _diff(_shape(_fixture()), _shape(build_demo_state("during", victories=True, levels_series=True))) == []
+    assert _diff(_shape(_fixture()), _shape(build_demo_state("during", victories=True))) == []
 
 
 def test_fixture_is_small_and_generator_deterministic():
     # Long series live in the generator (fixed seeds), not in a checked-in file.
     assert len(FIXTURE.read_text().splitlines()) < 300
     for phase in sorted(NOW):
-        a = build_demo_state(phase, victories=True, levels_series=True)
-        assert a == build_demo_state(phase, victories=True, levels_series=True)
-    g = build_demo_state("during", levels_series=True)["windows"]["global"]
+        a = build_demo_state(phase, victories=True)
+        assert a == build_demo_state(phase, victories=True)
+    g = build_demo_state("during")["windows"]["global"]
     assert len(g["courts"]["series"]) > 400 and len(g["levels"]["series"]) > 50
 
 
