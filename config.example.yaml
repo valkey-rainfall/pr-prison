@@ -1,50 +1,71 @@
-# PR Prison configuration
-# Copy to config.yaml and edit for your project.
+# PR Prison configuration (collector v2)
+# Copy to config.yaml and edit. Unknown keys are rejected.
 
-# GitHub repository to target, as owner/name.
-repo: valkey-io/valkey
-
-# Title shown on the big screen. Brand it however your team likes.
 title: "PR PRISON"
 
-# GitHub usernames with write (merge) permission. The dashboard shows a
-# separate "merge queue" of PRs that are one maintainer action from done,
-# and tags these users' crew cards. The GitHub API can't reveal who has
-# write access without admin scopes, so this list is maintained by hand.
-mergers: []
-#  - some-maintainer
-#  - another-maintainer
+repos:
+  primary: valkey-io/valkey          # full PR detail, outcomes, backlog, CI
+  secondary:                         # open PR count + history only
+    - valkey-io/valkey-doc
+    - valkey-io/valkey-io.github.io
 
-# Display names. By default PR Prison fetches each participant's display
-# name and avatar from their GitHub profile; entries here override the
-# profile name. Users with no profile name and no entry here fall back to
-# their username.
-display_names: {}
-#  octocat: "Octo Cat"
+# Automation accounts. Never counted as human reviewers or commenters.
+# Logins ending in "[bot]" and GraphQL actors of type Bot are bots too.
+bots:
+  - coderabbitai
+  - valkey-review-bot
+  - copilot-pull-request-reviewer
+  - github-actions
+  - valkeyrie-ops
 
-# Badge thresholds for the suggestion queues.
-thresholds:
-  small_loc: 100      # <= this many changed lines -> SMALL badge
-  stale_days: 30      # >= this many days since update -> STALE badge
-  dense_loc: 1000     # >= this many changed lines -> DENSE badge (bounty!)
-  approvals_to_ship: 2  # approvals needed for "SHIP" tier in the merge queue
+# Times: ISO 8601 with an offset, or relative to process start
+# ("now", "now-4h", "now+30m", "now-7d") for rehearsals. The CLI flags
+# --room-start/--room-end/--global-start/--global-end/--assignments-sent
+# override these.
+windows:
+  room:
+    start: "2026-12-11T11:00:00-08:00"
+    end: "2026-12-11T15:00:00-08:00"
+  global:
+    start: "2026-12-06T10:00:00Z"
+    end: "2026-12-14T12:00:00Z"
+  # Pre-meeting period: from this time until room start. Shown, never
+  # counted in room numbers. null = no pre-meeting period.
+  assignments_sent: null
 
-# Which CI check contexts must be green for a PR to count as "CI GREEN".
-# Empty list = all check runs on the head commit must succeed. If your repo
-# has optional or flaky checks, list only the ones that matter.
-required_checks: []
-#  - build-ubuntu
-#  - test-sanitizer-address
+assignments_file: assignments.yaml   # missing file is fine
 
-# Seconds between GitHub polls while a session is live.
-poll_seconds: 30
+poll:
+  delta_seconds: 60
+  snapshot_seconds: 900
+  ci_seconds: 180
+  page_size: 25          # 50 has returned HTTP 502 with heavy fields
+  overlap_seconds: 300
 
-# Directory where end-of-session logs are written (JSON, one file per
-# session). Commit these to keep cross-session history and the burn-down
-# chart honest.
+# Room-wide levels: cumulative counts of PRs with a clear next step.
+levels:
+  room: [15, 35, 60, 90, 125]
+  global: [40, 100, 180, 280, 400]
+
+# Minimum seconds between samples of each time series.
+series:
+  room_seconds: 60
+  global_seconds: 900
+  backlog_seconds: 900
+
+ci:
+  workflow: ci.yml       # push-triggered "CI" workflow
+  branch: unstable
+  runs: 10               # completed runs to show (in-progress runs are extra)
+  commits_per_run: 30
+
+pool_size: 8
+author_stale_days: 14    # author's court this long without author activity -> needs_nudge
+history_weeks: 8
 session_log_dir: sessions
+cache_file: cache.json
 
-# GitHub token is NOT configured here (don't commit secrets).
-# Set the PR_PRISON_TOKEN environment variable (or GITHUB_TOKEN).
-# A fine-grained read-only token for public repos is all you need --
-# it exists purely to raise the API rate limit.
+# The GitHub token is NOT configured here. Set PR_PRISON_TOKEN (or
+# GITHUB_TOKEN) in the environment, for example:
+#   PR_PRISON_TOKEN=$(gh auth token) pr-prison snapshot --out state.json
+# Read-only access is enough.

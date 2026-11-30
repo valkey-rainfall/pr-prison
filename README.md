@@ -1,77 +1,128 @@
-# PR Prison 🔒
+# PR Prison
 
-A mission-control dashboard for **group PR-review sessions**. Get your team
-in a room, order food, put PR Prison on the big screen, and burn the open-PR
-backlog down together.
+A dashboard collector for **group PR-review sessions**. Get the team in a
+room, put the dashboard on the big screen, and work the open-PR backlog
+down together.
 
-Point it at any GitHub repository, feed it a meeting start time, and it
-tracks everything that happens from that moment: PRs merged and closed,
-review comments left, lines of open diff retired -- live, as the room works.
+The collector polls GitHub (GraphQL, read-only), and writes one file,
+`state.json`, that a screen renders. This branch (collector v2) is the
+collector only; `web/index.html` is the old page with a small adapter so
+it keeps rendering until the new screen replaces it.
 
-## What's on the screen
+## Design rules
 
-- **The backlog** -- open PR count, with deltas for this session and across
-  all sessions, plus a burn-down sparkline. This is the hero metric, and it
-  belongs to the whole room.
-- **Freed this session** -- PRs merged or closed since the meeting started.
-- **Diff cleared (team)** -- total changed lines of the PRs the room closed
-  out. Team-wide by design: it makes the big, dense, otherwise-unloved PRs
-  the most valuable targets on the board.
-- **Celebration ticker** -- the latest merge, with everyone who piled on.
-- **Merge queue (maintainers)** -- PRs closest to done: required approvals
-  met with CI green, or one approval away. The scarce resource in the room
-  is maintainer attention; this queue points it at the highest-leverage
-  clicks.
-- **Pick up next (reviewers)** -- PRs genuinely waiting on review (not on
-  the author), badged: `SMALL+STALE` quick wins, `DENSE` bounties,
-  `0 REVIEWS YET` orphans.
-- **Crew wall** -- per-person cards (avatar, comments, PRs touched, threads
-  resolved / merges). **Deliberately unranked.** Depth over speed: the
-  dashboard never orders people, and there is no leaderboard.
-
-## Design principles
-
-1. **The score belongs to the room.** Individual stats are visible but
-   never ranked. The number that goes down is the backlog; the number that
-   goes up is the team's cleared diff.
-2. **Reward the unattractive PRs.** Team-wide LOC-cleared makes the gnarly
-   2,000-line review the biggest prize on the board instead of the thing
-   everyone avoids.
-3. **Only show actionable PRs.** The reviewer queue filters out PRs waiting
-   on their author, using review states and last-activity heuristics.
+1. **Nothing rewards lowering the review bar.** There is no raw merge
+   count as a score, no approvals per person, no speed or pace metric,
+   and no per-person number anywhere in `state.json`. Logins from
+   `assignments.yaml` are used only to count attendees.
+2. **Count clear next steps, not clicks.** A PR earns an outcome when
+   real review moves it forward (see below). Approvals alone count for
+   nothing. A careful "changes requested" counts the same as a merge.
+3. **Show whose turn it is.** Every open PR is in the author's,
+   reviewer's or TSC's court, merge-ready, or a draft. The headline
+   number is how many PRs are in the reviewer's court.
 4. **Repo-agnostic.** Everything project-specific lives in `config.yaml`.
+
+## The clear-next-step rule
+
+A PR gets an outcome in a window (start inclusive, end exclusive) when,
+during that window:
+
+| Kind | When |
+|------|------|
+| merged_after_review | merged, with at least one human review (not the author, not a bot) before the merge |
+| feedback_given | a human review in CHANGES_REQUESTED or COMMENTED state with a non-empty body or at least one inline comment |
+| closed_with_reason | closed unmerged, with a human comment or review in the window, or closed as DUPLICATE |
+| decision_recorded | a human adds major-decision-approved, major-decision-deferred, stalled, needs-doc-pr or client-changes-needed; or adds major-decision-pending together with a human, non-author comment in the window |
+| nudged | shown only, never counted: a plain human comment on a PR whose turn is needs_nudge |
+
+"Human" means not a bot: not in the `bots` list, not ending in `[bot]`,
+and not a GraphQL actor of type Bot. A PR counts once per window
+(`prs_with_outcome`, monotonic).
+
+**Points and levels.** A review round is one or more counted outcomes on
+a PR with no author response in between. A new round starts after the
+author responds (commit, force push, comment or review reply). Round k
+is worth 1/2^(k-1) points, capped at 2.0 per PR per window. Levels are
+cumulative point thresholds per window and never go back down.
+
+## Whose turn
+
+`rules.classify_turn` decides, in this order: draft -> `none`; TSC labels
+(major-decision-pending, -deferred, -pending-auto-approve) -> `tsc`;
+human feedback with no author response since -> `author`; merge conflict
+or red CI -> `author`; author response after feedback with no review
+since -> `reviewer` (rereview); current-head approval with
+reviewDecision APPROVED -> `merge_ready`; otherwise `reviewer`. A PR in
+the author's court with no author activity for more than
+`author_stale_days` (14) is `reviewer` with reason `needs_nudge`.
+
+The ideas behind this classifier (feedback hands the PR to the author,
+an author response hands it back, approvals go stale on a new push, TSC
+labels own the PR) come from the event-sourced reviewer state machine in
+[valkey-io/valkey-maintainer-view](https://github.com/valkey-io/valkey-maintainer-view)
+(`scripts/pr_state.py`, `docs/pr-classifier-state-machine-plan.md`).
+That repository has no license file, so no code was copied: this is a
+smaller, independent implementation.
 
 ## Quickstart
 
 ```bash
-pip install -e .
-cp config.example.yaml config.yaml   # edit: repo, mergers, thresholds
-export PR_PRISON_TOKEN=<fine-grained read-only token>   # optional but recommended
+pip install -e '.[dev]'
+cp config.example.yaml config.yaml      # edit repos, windows, levels
+export PR_PRISON_TOKEN=$(gh auth token) # read-only access is enough
 
-# Start a session (meeting begins now):
-pr-prison serve --start now
+# One full poll, write state.json, exit (for a scheduled GitHub Action):
+pr-prison snapshot --out state.json
 
-# Or a session that started at a specific time:
-pr-prison serve --start "2026-07-24 12:00 -0700"
+# Rehearsal with other dates:
+pr-prison snapshot --out state.json --room-start now-4h --room-end now \
+    --global-start now-7d --global-end now+1d
+
+# Keep state.json current, and serve the page on 127.0.0.1:
+pr-prison serve
 ```
 
-Then open the printed URL (binds to 127.0.0.1) on the meeting-room machine.
+`serve` binds to 127.0.0.1 only. There is no authentication, which is
+acceptable only because of the loopback bind; do not change it without
+adding auth.
 
-`pr-prison serve` runs the poller and a tiny static file server in one
-process: the poller snapshots the repo at the session start time, polls
-GitHub on an interval, and writes `state.json`; the page rerenders from
-`state.json` every few seconds.
+Optional `assignments.yaml` (path in config):
 
-At the end of the meeting, `Ctrl-C` (or `pr-prison end`) writes a session
-log to `sessions/`. Commit those logs -- they are the cross-session history
-that powers the burn-down chart and the "all sessions" totals.
+```yaml
+assignments:
+  5583: some-login
+  5596: other-login
+pool: [5600, 5601]
+```
 
-## Token
+A PR listed twice is rejected. A missing file is fine.
 
-Works unauthenticated for small repos / quick tests (60 requests/hour).
-For live sessions set `PR_PRISON_TOKEN` (falls back to `GITHUB_TOKEN`) to a
-fine-grained personal access token with **read-only public-repo access** --
-no write scopes. The token only raises the rate limit to 5,000/hour.
+## Polling and cost
+
+| Step | Interval | GraphQL points |
+|------|----------|----------------|
+| delta (`updated:>=` search, 25 per page) | 60 s | about 1 |
+| full snapshot of open PRs (25 per page) + secondary counts + 30 min repair delta | 15 min | about 23-25 for 518 PRs |
+| weekly history of secondary repos (search counts, 20 per query) | once a day before the global window, then frozen | about 1 per repo |
+| first run (backfill since the earliest window start) | once | one page per 25 updated PRs |
+
+That is about 60 + 4 x 25 = 160 points per hour, under the 250 target.
+Mainline CI uses REST: 1 call per 3 minutes plus 1 compare call per new run.
+Every response's `rateLimit` is recorded in `state.json` (`rate_limit`).
+
+The cache file (`cache.json`) keeps PR records, sampled series, reached
+levels and CI commit ranges, so a restart loses nothing. It holds no
+token and no comment text.
+
+## state.json
+
+See `docs/state-schema.md`.
+
+## Session logs
+
+At the end of the meeting, Ctrl-C writes `sessions/session-N.json` with
+room-level totals. Commit them to keep cross-session history.
 
 ## Status
 

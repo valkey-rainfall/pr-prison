@@ -3,8 +3,9 @@
 At the end of each meeting a JSON log is written to the configured
 session_log_dir (one file per session). Committing those files to the
 repo is what gives the dashboard its "all sessions" totals and the
-burn-down trend — history is recomputed from the logs on every startup,
-so the files are the single source of truth.
+burn-down trend - history is recomputed from the logs on every startup,
+so the files are the single source of truth. Logs hold room-level
+numbers only, like state.json.
 """
 
 from __future__ import annotations
@@ -18,19 +19,21 @@ _LOG_PATTERN = re.compile(r"^session-(\d+)\.json$")
 
 def make_session_log(state, session_number):
     """Distill a final state.json document into a durable session record."""
+    room = state["windows"]["room"]
     return {
         "session": session_number,
-        "repo": state["repo"],
-        "start": state["session"]["start"],
-        "end": state["generated_at"],
-        "baseline_open": state["backlog"]["baseline_count"],
-        "final_open": state["backlog"]["open_count"],
-        "freed_merged": state["freed"]["merged"],
-        "freed_closed": state["freed"]["closed"],
-        "freed_events": state["freed"]["events"],
-        "diff_cleared": state["diff_cleared"],
-        "comments": state["comments"]["count"],
-        "crew": state["crew"],
+        "repo": state["primary_repo"],
+        "start": room["start"],
+        "end": room["end"],
+        "logged_at": state["generated_at"],
+        "prs_with_outcome": room["prs_with_outcome"],
+        "by_kind": room["by_kind"],
+        "assigned_with_outcome": room["assigned_with_outcome"],
+        "assigned_open_at_start": room["assigned_open_at_start"],
+        "decisions": room["decisions"],
+        "levels_reached": room.get("levels", {}).get("level", 0),
+        "open_at_start": room["open_at_start"],
+        "final_open": state["backlog"]["open"],
     }
 
 
@@ -66,9 +69,7 @@ def load_history(log_dir):
             continue  # a corrupt log shouldn't kill the dashboard
     return {
         "sessions": len(logs),
-        "total_freed": sum(l.get("freed_merged", 0) + l.get("freed_closed", 0) for l in logs),
-        "total_diff_cleared": sum(l.get("diff_cleared", 0) for l in logs),
-        "total_comments": sum(l.get("comments", 0) for l in logs),
+        "total_prs_with_outcome": sum(l.get("prs_with_outcome", 0) for l in logs),
         "burndown": [
             {"session": l.get("session"), "end": l.get("end"), "open_count": l.get("final_open")}
             for l in logs
@@ -78,15 +79,13 @@ def load_history(log_dir):
 
 def combine_history(past, state):
     """Past totals + the live session's numbers = what the screen shows."""
-    freed_now = state["freed"]["merged"] + state["freed"]["closed"]
+    room = state["windows"]["room"]
     return {
         "sessions": past["sessions"] + 1,
-        "total_freed": past["total_freed"] + freed_now,
-        "total_diff_cleared": past["total_diff_cleared"] + state["diff_cleared"],
-        "total_comments": past["total_comments"] + state["comments"]["count"],
+        "total_prs_with_outcome": past["total_prs_with_outcome"] + room["prs_with_outcome"],
         "burndown": past["burndown"] + [{
             "session": past["sessions"] + 1,
             "end": state["generated_at"],
-            "open_count": state["backlog"]["open_count"],
+            "open_count": state["backlog"]["open"],
         }],
     }

@@ -219,10 +219,27 @@ function tick() {
     : `<span class="dim2">data ${Math.floor(ageS)}s ago</span>`;
 }
 
+// Stopgap: map the schema v2 state.json (collector v2) onto the fields
+// this page reads, so it keeps rendering until the new screen replaces it.
+// Only room-level numbers; no per-person data exists in v2.
+function legacyView(s) {
+  if (!s || s.schema_version !== 2) return s;
+  const room = s.windows.room, k = room.by_kind;
+  return {
+    title: s.title, repo: s.primary_repo, generated_at: s.generated_at,
+    session: {start: room.start},
+    backlog: {open_count: s.backlog.open, session_delta: s.backlog.delta_since_room_start || 0},
+    freed: {merged: k.merged_after_review, closed: k.closed_with_reason, events: []},
+    diff_cleared: 0,
+    comments: {count: k.feedback_given, prs_touched: room.prs_with_outcome},
+    crew: {}, queues: {merge: [], review: []}, history: null,
+  };
+}
+
 async function refresh() {
   try {
     const resp = await fetch("state.json", {cache: "no-store"});
-    if (resp.ok) { state = await resp.json(); render(); }
+    if (resp.ok) { state = legacyView(await resp.json()); render(); }
   } catch (err) { /* poller may be mid-write or down; keep last render */ }
 }
 
