@@ -43,9 +43,13 @@ a{color:var(--link)}
 
 /* header */
 /* One line on a TV: only the window label may shrink (with an ellipsis), so a
-   stale mark never pushes the clock and links to a second row. */
+   stale mark never pushes the clock and links to a second row. The label, the
+   stale mark and the rules note share .hmid: when it is too narrow, the marks
+   wrap under the label inside the header before the label is cut. */
 .hdr{display:flex;align-items:center;gap:1.1rem;flex-wrap:nowrap;white-space:nowrap;min-width:0;overflow:hidden}
 .hdr > *{flex-shrink:0}
+.hdr .hmid{flex-shrink:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:0.15rem 1.1rem}
+.hdr .hmid > *{flex-shrink:0}
 .hdr .win{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .brand{font-size:1.7rem;font-weight:800;letter-spacing:0.08em}
 .hdr .repo{font-size:1.1rem;font-weight:600}
@@ -113,6 +117,8 @@ ul.list li.two{flex-wrap:wrap}
 .prn{font-weight:800;flex-shrink:0}
 .ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .two .ttl{flex-basis:100%}
+/* the points text gives up width (ellipsis) before the time wraps to its own line */
+.two .pts{flex:1 1 0;max-width:max-content;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .meta{color:var(--muted);flex-shrink:0;font-size:0.9rem}
 .kind{font-weight:700}
 .pts{font-weight:700;color:var(--lvl)}
@@ -168,9 +174,11 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
     <span class="brand">PR PRISON</span>
     <span class="repo" id="repo"></span>
     <span class="tag hidden" id="demo">DEMO DATA</span>
-    <span class="win" id="win"></span>
-    <span class="stale hidden" id="stale" role="status"></span>
-    <span class="rulesnote hidden" id="rulesnote" role="status"></span>
+    <span class="hmid">
+      <span class="win" id="win"></span>
+      <span class="stale hidden" id="stale" role="status"></span>
+      <span class="rulesnote hidden" id="rulesnote" role="status"></span>
+    </span>
     <span class="clock" id="clock"></span>
     <span class="upd" id="upd"></span>
     <nav class="views" aria-label="View">

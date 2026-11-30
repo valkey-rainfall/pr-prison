@@ -285,6 +285,14 @@ def test_header_stays_on_one_line():
     wide = css.split("@media (max-width:1000px)")[0]
     assert re.search(r"\.hdr\{[^}]*flex-wrap:nowrap", wide)
     assert re.search(r"\.hdr \.win\{[^}]*flex-shrink:1[^}]*text-overflow:ellipsis", wide)
+    # The stale mark and the rules note wrap under the window label (inside
+    # .hmid) before the label is cut: at 1280 px the dates were cut while the
+    # rules note showed.
+    assert re.search(r"\.hdr \.hmid\{[^}]*flex-shrink:1[^}]*flex-wrap:wrap", wide)
+    mid = re.search(r'<span class="hmid">(.*?)\n    </span>', PAGE, re.S).group(1)
+    assert all('id="%s"' % i in mid for i in ("win", "stale", "rulesnote"))
+    # A feed row's points text gets an ellipsis instead of pushing the time to a third line.
+    assert re.search(r"\.two \.pts\{[^}]*flex:1 1 0[^}]*max-width:max-content[^}]*text-overflow:ellipsis", wide)
     js = _script()
     stale = re.findall(r'msg = "(STALE[^"]*)"', js)
     assert stale and all(len(m) <= 20 for m in stale), stale
