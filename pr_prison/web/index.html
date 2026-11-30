@@ -252,6 +252,8 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 // All recorded text (titles, commit subjects, repo names, victory titles)
 // goes in with textContent or createTextNode, never as an HTML string.
 var TZ = "America/Los_Angeles", TZ_LABEL = "PT";
+// STALE_MS is the room screen default; a public build (pr-prison build-site)
+// sets state.stale_after_s, because it publishes only every 10 minutes.
 var POLL_MS = 15000, STALE_MS = 3 * 60 * 1000;
 var SVGNS = "http://www.w3.org/2000/svg";
 var params = new URLSearchParams(location.search);
@@ -293,6 +295,10 @@ function pointsWord(v) { return v === 1 ? "point" : "points"; }
 // failed poll generated_at moves on while the data does not, so staleness and
 // every "now" sample use this.
 function dataAt(s) { return t(s.data_as_of); }
+function staleMs(s) {
+  var v = s.stale_after_s;
+  return typeof v === "number" && isFinite(v) && v > 0 ? v * 1000 : STALE_MS;
+}
 
 var fmtHM = new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 var fmtDay = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short", month: "short", day: "numeric"});
@@ -392,7 +398,7 @@ function renderHeader() {
   var s = state, stale = $("stale"), msg = null;
   if (pageError) msg = "PAGE ERROR: " + pageError;
   else if (loadError) msg = "STALE: no new data" + (s ? ", showing " + hm(dataAt(s)) : "");
-  else if (s && dataAt(s) !== null && now() - dataAt(s) > STALE_MS)
+  else if (s && dataAt(s) !== null && now() - dataAt(s) > staleMs(s))
     msg = "STALE: " + hm(dataAt(s)) + ", " + dur(now() - dataAt(s)) + " ago";
   stale.textContent = msg || "";
   stale.classList.toggle("hidden", !msg);

@@ -264,6 +264,76 @@ The poll loop survives any error: it records the error in `errors` and
 writes the last good state again with the current `generated_at`, so
 the screen can show that `data_as_of` is old.
 
+## Public page
+
+The public page is a static site with exactly two files: `index.html`
+(the page) and `state.json`. Both are public GitHub data with no
+per-person numbers, so the page has no login. `build-site` writes only
+those two files (an allowlist): never the cache, a rules, config or
+assignments file, a session log or a token. It refuses an `--out`
+directory that holds any other file, refuses a page with a URL that
+starts at the host root (the site must work from a sub-path such as
+`https://<owner>.github.io/pr-prison/`), and refuses a file that
+contains a token value from the environment or a string shaped like a
+GitHub token. The state it writes carries `"stale_after_s": 1800`, so
+the public page marks data stale after 30 minutes instead of the room
+screen's 3 minutes.
+
+```bash
+# One snapshot, then write the site:
+pr-prison build-site --out _site
+# Or from a state.json that `pr-prison poll` keeps current:
+pr-prison build-site --from-state state.json --out _site
+```
+
+GitHub Pages serves from ONE source per repository. Pick one of the two
+modes below at go-live (Settings > Pages > Build and deployment >
+Source).
+
+**Mode A: GitHub Action (Source: "GitHub Actions").**
+`.github/workflows/publish.yml` runs every 10 minutes and on manual
+dispatch: it takes a snapshot with the run's `GITHUB_TOKEN` (or the
+secret `PR_PRISON_TOKEN` when set, a read-only fine-grained token),
+builds the site and deploys it with `actions/upload-pages-artifact` and
+`actions/deploy-pages`. Scheduled runs do nothing until the repository
+variable `PR_PRISON_PUBLISH` is `true`. The config is `config.yaml`
+when committed, else `config.example.yaml`; `rules.yaml` and
+`assignments.yaml` are read from the repo when present, so a committed
+rules change is a new rule version from the first run after the commit.
+The collector cache is kept between runs with `actions/cache` (a new
+entry per run, the newest restored). If all entries are evicted (unused
+for 7 days, or over the 10 GB repo limit) the next run starts from an
+empty cache: it backfills from GitHub (about 85 GraphQL points, 3
+minutes), and series, reached levels and locked scores start again from
+that run, so levels are monotonic only within one cache. A warm run
+costs about 27 points; 6 runs an hour is about 160 of the 1000 points
+an hour that `GITHUB_TOKEN` gets. GitHub can delay scheduled runs, so
+expect the page to be 10 to 25 minutes old.
+
+**Mode B: push to a branch (Source: "Deploy from a branch", `gh-pages`,
+`/ (root)`).** For a faster update during the room window, a machine
+runs the collector and publishes the site to `gh-pages`:
+
+```bash
+export PR_PRISON_TOKEN=...        # read-only, for GitHub reads
+export PR_PRISON_PUSH_TOKEN=...   # contents: write on this repo only
+pr-prison poll &                  # keeps state.json current (60 s)
+while sleep 60; do pr-prison publish --from-state state.json --pages-branch gh-pages; done
+```
+
+`publish` (without `--from-state` it takes one snapshot first) commits
+only `index.html` and `state.json` to the `gh-pages` branch of
+`--remote` (default `origin`), creating it as an orphan branch when it
+does not exist. It writes to no other branch (`--pages-branch` accepts
+only `gh-pages`), and it refuses a `gh-pages` branch that holds any
+other file ("not a pr-prison site"), so it can never empty a branch
+with real content. Each call adds one commit, "pr-prison snapshot <generated_at>",
+and pushes it as a fast-forward; it never force-pushes. A push that
+loses a race is retried on top of the new tip. The push token is passed
+to git through `GIT_CONFIG_*` environment variables: it is never on the
+command line, in a URL or in a file, and git errors are redacted. Expect
+the page to be 1 to 3 minutes old (poll + publish + the Pages build).
+
 ## state.json
 
 See `docs/state-schema.md`.

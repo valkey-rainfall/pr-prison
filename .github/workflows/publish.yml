@@ -1,0 +1,107 @@
+# Public page: take a snapshot every 10 minutes and deploy index.html +
+# state.json to GitHub Pages (Settings > Pages > Source: GitHub Actions).
+#
+# Inert until go-live: scheduled runs do nothing unless the repository
+# variable PR_PRISON_PUBLISH is "true". A manual run (workflow_dispatch)
+# always runs, so the owner can test it once Pages is enabled.
+#
+# Reads only public GitHub data. Token: the secret PR_PRISON_TOKEN when it
+# is set (a read-only fine-grained token), else the run's GITHUB_TOKEN.
+name: publish
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+# No permissions by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: pr-prison-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.PR_PRISON_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install --no-cache-dir .
+
+      # The collector cache keeps series, reached levels, locked scores,
+      # rule versions and victories between runs. Each run saves a new
+      # entry; the newest one is restored. If every entry is evicted
+      # (7 days unused, or the 10 GB repo limit), the next run starts from
+      # an empty cache: it backfills from GitHub, and levels, series and
+      # locked scores start again from that run.
+      - name: Restore collector cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cache.json
+          key: pr-prison-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pr-prison-cache-
+
+      # config.yaml is per-deployment and gitignored; a committed
+      # config.yaml wins over config.example.yaml (the Valkey settings).
+      # rules.yaml and assignments.yaml are read from the repo when
+      # present. rules.yaml gets its commit time as mtime, so the
+      # collector reads it at once (it skips files younger than 2 s).
+      - name: Choose config
+        id: config
+        run: |
+          if [ -f config.yaml ]; then cfg=config.yaml; else cfg=config.example.yaml; fi
+          echo "file=$cfg" >> "$GITHUB_OUTPUT"
+          if [ -f rules.yaml ]; then
+            touch -d "@$(git log -1 --format=%ct -- rules.yaml)" rules.yaml
+          fi
+          echo "config: $cfg; rules.yaml: $([ -f rules.yaml ] && echo yes || echo no);" \
+               "assignments.yaml: $([ -f assignments.yaml ] && echo yes || echo no)"
+
+      - name: Snapshot and build site
+        env:
+          PR_PRISON_TOKEN: ${{ secrets.PR_PRISON_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CONFIG_FILE: ${{ steps.config.outputs.file }}
+        run: pr-prison build-site --config "$CONFIG_FILE" --out _site
+
+      - name: Save collector cache
+        if: always() && hashFiles('cache.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cache.json
+          key: pr-prison-cache-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

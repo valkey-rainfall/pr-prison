@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 from .bounty import measure_k
 from .config import load_config
@@ -12,6 +16,7 @@ from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .gql import GraphQL, GraphQLError
 from .poller import Collector, write_state_atomic
 from .server import start_server
+from .site import PAGES_BRANCH, SiteError, build_site, publish_pages
 from .sessions import combine_history, load_history, make_session_log, next_session_number, write_session_log
 
 
@@ -81,21 +86,74 @@ def measure_k_command(collector):
     return 0
 
 
+def site_command(args, take_snapshot):
+    """build-site and publish. The state comes from --from-state, or
+    from one snapshot (take_snapshot() returns the state dict)."""
+    try:
+        if args.from_state:
+            state_text = Path(args.from_state).read_text(encoding="utf-8")
+        else:
+            state = take_snapshot()
+            if state is None:
+                return 1
+            state_text = json.dumps(state, indent=1)
+        if args.command == "build-site":
+            if not args.out:
+                print("pr-prison: build-site needs --out DIR", file=sys.stderr)
+                return 2
+            build_site(args.out, state_text)
+            print(f"pr-prison: site written to {args.out}", file=sys.stderr)
+            return 0
+        when = (json.loads(state_text) or {}).get("generated_at") or "unknown time"
+        remote = resolve_remote(args.remote)
+        with tempfile.TemporaryDirectory(prefix="pr-prison-site-") as site:
+            build_site(site, state_text)
+            sha = publish_pages(site, remote, f"pr-prison snapshot {when}")
+        print(f"pr-prison: published {when} to {PAGES_BRANCH} ({sha[:12]})", file=sys.stderr)
+        return 0
+    except (OSError, SiteError) as e:
+        print(f"pr-prison: {args.command} failed: {e}", file=sys.stderr)
+        return 1
+
+
+def resolve_remote(remote):
+    """A git remote name of the current repo -> its URL; a URL or path as is."""
+    if "/" in remote or ":" in remote:
+        return remote
+    p = subprocess.run(["git", "remote", "get-url", remote], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise SiteError(f"no git remote named {remote!r} here; pass --remote URL")
+    return p.stdout.strip()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pr-prison", description="Mission control for group PR-review sessions.")
-    ap.add_argument("command", choices=["poll", "serve", "snapshot", "measure-k"],
+    ap.add_argument("command", choices=["poll", "serve", "snapshot", "measure-k", "build-site", "publish"],
                     help="poll: keep state.json current; serve: poll + dashboard on 127.0.0.1; "
                          "snapshot: one full poll, write state, exit; "
-                         "measure-k: print the bounty K from the last 8 weeks of reviews")
+                         "measure-k: print the bounty K from the last 8 weeks of reviews; "
+                         "build-site: write the public site (index.html + state.json) to --out DIR; "
+                         "publish: commit the site to gh-pages and push (needs $PR_PRISON_PUSH_TOKEN)")
     ap.add_argument("--config", default="config.yaml", help="path to config.yaml")
-    ap.add_argument("--state-file", "--out", dest="state_file", default="state.json",
-                    help="where to write dashboard state")
+    ap.add_argument("--state-file", default="state.json", help="where to write dashboard state")
+    ap.add_argument("--out", default=None,
+                    help="snapshot/poll/serve: same as --state-file; build-site: the site directory")
+    ap.add_argument("--from-state", default=None,
+                    help="build-site/publish: use this state.json instead of taking a snapshot")
+    ap.add_argument("--pages-branch", default=PAGES_BRANCH, choices=[PAGES_BRANCH],
+                    help="publish: the branch to commit the site to; only gh-pages is allowed")
+    ap.add_argument("--remote", default="origin", help="publish: git remote name, URL or path")
     ap.add_argument("--cache", default=None, help="cache file (default: config cache_file)")
     ap.add_argument("--port", type=int, default=8321, help="dashboard port (serve mode, loopback only)")
     for name in ("room-start", "room-end", "global-start", "global-end", "assignments-sent"):
         ap.add_argument(f"--{name}", default=None,
                         help=f"override windows {name} (ISO time with offset, or now-4h style)")
     args = ap.parse_args(argv)
+    site_mode = args.command in ("build-site", "publish")
+    if args.out and not site_mode:
+        args.state_file = args.out
+    if site_mode and args.from_state:
+        return site_command(args, None)
 
     overrides = {k: getattr(args, k) for k in
                  ("room_start", "room_end", "global_start", "global_end", "assignments_sent")}
@@ -117,13 +175,22 @@ def main(argv=None):
             print(f"pr-prison: measure-k failed: {e}", file=sys.stderr)
             return 1
 
-    if args.command == "snapshot":
+    def take_snapshot():
         try:
             state = collector.poll(force_full=True)
         except (GraphQLError, GitHubError) as e:
             print(f"pr-prison: snapshot failed: {e}", file=sys.stderr)
-            return 1
+            return None
         state["history"] = combine_history(load_history(cfg.session_log_dir), state)
+        return state
+
+    if site_mode:
+        return site_command(args, take_snapshot)
+
+    if args.command == "snapshot":
+        state = take_snapshot()
+        if state is None:
+            return 1
         write_state_atomic(state, args.state_file)
         print(_status_line(state) + f" -> {args.state_file}", file=sys.stderr)
         return 0
