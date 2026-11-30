@@ -76,8 +76,9 @@ levels:
 #   effort  = clamp((log10(effective lines) - 1) / 2, 0, 1)
 #             + core_bonus if a changed file matches `core`, clamp 1
 #   neglect = min(passed_over / k, neglect_cap); passed_over = other PRs
-#             that got a human review since this PR entered the
-#             reviewer's court. `pr-prison measure-k` measures k.
+#             that got a human review since the later of this PR
+#             entering the reviewer's court and its own last human
+#             review. `pr-prison measure-k` measures k.
 # Per-repo path patterns (fnmatch; "*" also matches "/"): `ignore`
 # files count 0 lines, `half` files half. Repos not listed count every
 # file in full (doc and website repos).

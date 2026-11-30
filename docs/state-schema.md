@@ -72,8 +72,11 @@ is off. effort = clamp((log10(effective_lines) - 1) / 2, 0, 1) +
 core_bonus (0.2) if a changed file is in a core path, clamp 1; neglect =
 min(passed_over / k, neglect_cap) with k 352 and cap 2. passed_over =
 other PRs (all in-scope repos) with a submitted human non-author review
-since this PR last entered the reviewer's court (its creation, or the
-first author response after the last feedback). Changed files are the
+since the neglect start: the latest of the PR entering the reviewer's
+court (its creation, or the last author response after the last
+feedback) and the last submitted human non-author review on the PR
+itself (any review restarts the clock, even an approval that leaves the
+turn with the reviewers). Changed files are the
 current head's files when the event is first scored (a PR with no file
 list counts its whole size, no core bonus).
 

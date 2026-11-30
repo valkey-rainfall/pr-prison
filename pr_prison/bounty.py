@@ -12,7 +12,12 @@ no entry in bounty.repos counts every file in full.
 
 passed_over: the number of OTHER distinct PRs, over every in-scope repo,
 that got a qualifying review (a submitted review by a human who is not
-that PR's author) after this PR last entered the reviewer's court.
+that PR's author) since the neglect start: the LATEST of the PR entering
+the reviewer's court (its creation, or the last author response after
+the last feedback) and the last qualifying review on the PR itself. Any
+human review means the PR got attention, so the clock restarts there
+even when the turn stays with the reviewers (owner decision, as in the
+calibration).
 
 Only a PR in the reviewer's court gets a multiplier; needs_nudge PRs and
 PRs in any other court get 1.0. Decision points are never multiplied.
@@ -112,7 +117,7 @@ def measure_k(index, now, weeks=8):
 def court_entry(pr, policy, at=None):
     """When the PR last entered the reviewer's court before `at`: its
     creation when no reviewer act ever handed it to the author, else the
-    first author response after the last such act. None when the author
+    last author response after the last such act. None when the author
     has not responded since (the PR is not in the reviewer's court by a
     response; needs_nudge PRs are excluded anyway)."""
     activity, _ = author_activity_times(pr, policy.bots, at)
@@ -120,7 +125,17 @@ def court_entry(pr, policy, at=None):
     if not moves:
         return ts(pr["created_at"])
     after = [a for a in activity if a > moves[-1][0]]
-    return after[0] if after else None
+    return after[-1] if after else None
+
+
+def neglect_start(pr, policy, at=None):
+    """The later of court_entry and the PR's last qualifying review
+    before `at`; None when the PR has no court entry."""
+    entry = court_entry(pr, policy, at)
+    if entry is None:
+        return None
+    reviews = [t for t in qualifying_review_times(pr, policy.bots) if at is None or t < at]
+    return max([entry] + reviews)
 
 
 def bounty_for(pr, key, repo, turn, rules, index, at=None):
@@ -131,7 +146,7 @@ def bounty_for(pr, key, repo, turn, rules, index, at=None):
     if not b.enabled or turn["turn"] != "reviewer" or turn["reason"] == "needs_nudge":
         return dict(NO_BOUNTY)
     e = effort(pr, b.effort_paths(repo), b.core_bonus)
-    entry = court_entry(pr, rules.policy, ts(at) if at else None)
-    passed = index.passed_over(key, entry, ts(at) if at else None) if entry is not None else 0
+    start = neglect_start(pr, rules.policy, ts(at) if at else None)
+    passed = index.passed_over(key, start, ts(at) if at else None) if start is not None else 0
     n = min(passed / b.k, b.neglect_cap)
     return {"bounty": round(1 + e * (1 + n), 4), "effort": round(e, 4), "neglect": round(n, 4)}

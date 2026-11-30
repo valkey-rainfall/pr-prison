@@ -110,9 +110,11 @@ moment of the review, and that number is locked into the round:
   (`bounty.repos` in the rules).
 - `neglect` = min(passed_over / `k`, `neglect_cap`). passed_over is the
   number of OTHER PRs, over every in-scope repo, that got a submitted
-  human non-author review since this PR last entered the reviewer's
-  court (its creation, or the first author response after the last
-  feedback). `k` defaults to 352 (`pr-prison measure-k` measures it:
+  human non-author review since the neglect start: the latest of the
+  PR entering the reviewer's court (its creation, or the last author
+  response after the last feedback) and the last such review on the PR
+  itself. Any human review restarts the clock, even when the turn stays
+  with the reviewers. `k` defaults to 352 (`pr-prison measure-k` measures it:
   distinct PRs reviewed in the last 8 weeks / 2); `neglect_cap` is 2, so
   multipliers stay in 1.0 - 4.0.
 - Only PRs in the reviewer's court get a bounty. needs_nudge PRs and PRs

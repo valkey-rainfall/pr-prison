@@ -7,6 +7,7 @@ from pr_prison.bounty import (
     ReviewIndex,
     bounty_for,
     court_entry,
+    neglect_start,
     effective_lines,
     effort,
     measure_k,
@@ -85,7 +86,7 @@ class TestCourtEntryAndBounty:
         assert court_entry(pr(created_days=-30), RULES.policy) == m(days=-30)
         fed = pr(reviews=[review("rev", "CHANGES_REQUESTED", days=-10)],
                  events=[event("push", days=-5, actor="auth"), event("push", days=-2, actor="auth")])
-        assert court_entry(fed, RULES.policy) == m(days=-5)          # first response after feedback
+        assert court_entry(fed, RULES.policy) == m(days=-2)          # last response after feedback
         waiting = pr(reviews=[review("rev", "CHANGES_REQUESTED", days=-1)])
         assert court_entry(waiting, RULES.policy) is None
         assert court_entry(fed, RULES.policy, at=m(days=-6)) is None
@@ -120,6 +121,23 @@ class TestCourtEntryAndBounty:
         off = build_rules({"bounty": {"enabled": False}})
         p = pr(size=1000)
         assert bounty_for(p, "1", "o/x", classify_turn(p, m(), off.policy), off, ReviewIndex({}))["bounty"] == 1.0
+
+    def test_recent_non_moving_review_restarts_the_neglect_clock(self):
+        # An approval keeps the PR in the reviewer's court, but it got attention: neglect counts from it.
+        p = pr(size=1000, created_days=-30, reviews=[review("rev", "APPROVED", days=-3)])
+        turn = classify_turn(p, m(), RULES.policy)
+        assert (turn["turn"], turn["reason"]) == ("reviewer", "needs_more_approvals")
+        assert neglect_start(p, RULES.policy) == m(days=-3)
+        idx = ReviewIndex({"2": [m(days=-20)], "3": [m(days=-10)], "4": [m(days=-1)]})
+        b = bounty_for(p, "1", "o/x", turn, RULES, idx)
+        assert b["neglect"] == pytest.approx(round(1 / 352, 4))      # only PR 4 is after the approval
+        assert neglect_start(p, RULES.policy, at=m(days=-4)) == m(days=-30)   # before the approval: creation
+
+    def test_neglect_start_after_an_author_response_and_a_later_comment_review(self):
+        p = pr(reviews=[review("rev", "CHANGES_REQUESTED", days=-10), review("rev2", "APPROVED", days=-1)],
+               events=[event("push", days=-5, actor="auth")])
+        assert neglect_start(p, RULES.policy) == m(days=-1)
+        assert neglect_start(pr(reviews=[review("rev", "CHANGES_REQUESTED", days=-1)]), RULES.policy) is None
 
     def test_reviewer_court_by_response_with_no_reviews_since(self):
         p = pr(size=1000, reviews=[review("rev", "CHANGES_REQUESTED", days=-10)],
