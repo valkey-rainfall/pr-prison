@@ -121,6 +121,45 @@ def test_demo_levels_series(phase):
     assert "series" not in build_demo_state(phase)["windows"]["room"]["levels"]
 
 
+def _script():
+    return re.search(r"<script>(.*)</script>", PAGE, re.S).group(1)
+
+
+def test_assigned_total_has_one_source():
+    # "N assigned" in the main panel, the level panel and the world view summary
+    # all come from assignedTotal(); no other code reads the two fields it uses.
+    js = re.sub(r"^\s*//.*$", "", _script(), flags=re.M)   # whole-line comments may name the fields
+    helper = re.search(r"function assignedTotal\(s\) \{.*?\n\}", js, re.S).group(0)
+    rest = js.replace(helper, "")
+    for field in ("assigned_open_at_start", "assigned_open_now", "assigned_total"):
+        assert field not in rest, field
+    assert "assigned_open_at_start" in helper and "assigned_open_now" in helper
+    assert rest.count("assignedTotal(") >= 3   # main panel, level panel, world summary
+
+
+@pytest.mark.parametrize("phase", sorted(NOW))
+def test_demo_assigned_numbers_agree(phase):
+    s = build_demo_state(phase)
+    room = s["windows"]["room"]
+    open_now = sum(room["courts"]["now"].values())
+    assert s["assignments"]["assigned_open_now"] == open_now == s["turns"]["assigned_open"]["total"]
+    if phase == "before":
+        assert room["assigned_open_at_start"] is None
+    else:
+        # the first sample is taken at the room start: it holds exactly the assigned PRs open then
+        first = room["courts"]["series"][0]
+        assert first["t"] == room["start"]
+        assert sum(first[k] for k in room["courts"]["now"]) == room["assigned_open_at_start"]
+        assert open_now <= room["assigned_open_at_start"] <= s["assignments"]["assigned_total"]
+    # world side: all open PRs agree between courts, backlog and turns
+    g = s["windows"]["global"]
+    g_open = sum(g["courts"]["now"].values())
+    assert s["backlog"]["open"] == g_open == s["turns"]["all_open"]["total"]
+    assert g["open_at_start"] == s["backlog"]["open_at_global_start"] == sum(
+        g["courts"]["series"][0][k] for k in g["courts"]["now"])
+    assert s["backlog"]["delta_since_global_start"] == g_open - g["open_at_start"]
+
+
 def test_fixture_matches_generator():
     assert json.loads(FIXTURE.read_text()) == build_demo_state("during")
 

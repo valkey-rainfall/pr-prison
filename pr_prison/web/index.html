@@ -425,17 +425,28 @@ var COURTS = [
   ["merge_ready", "ready to merge", 0.24],
   ["draft", "draft", 0.15]
 ];
+// The ONE source for "N assigned" anywhere on the page: assigned PRs open at
+// the room start (windows.room.assigned_open_at_start), the denominator of the
+// 35% target. Before the room starts that number does not exist yet, so the
+// page falls back to the assigned PRs open now (assignments.assigned_open_now)
+// and says "now". tests/test_web_page.py pins that no other code reads either field.
+function assignedTotal(s) {
+  var atStart = num(s.windows.room.assigned_open_at_start);
+  if (atStart !== null) return {n: atStart, atStart: true};
+  return {n: num((s.assignments || {}).assigned_open_now), atStart: false};
+}
 function renderMain(vm, ph) {
   var cn = vm.courts.now || {}, series = vm.courts.series || [], w = vm.w;
   var total = 0;
   COURTS.forEach(function (c) { total += num(cn[c[0]]) || 0; });
+  if (vm.key === "room") total = show(assignedTotal(state).n);
   $("biglabel").textContent = vm.bigLabel;
   setNum($("big"), num(cn.reviewer));
   var atStart = null;
   if (series.length && t(series[0].t) - t(w.start) < 30 * 60000) atStart = num(series[0].reviewer);
   $("bigsub").textContent = ph === "before"
     ? "of " + total + " " + vm.totalWord + " now - counting starts " + (vm.key === "room" ? "at " + hm(t(w.start)) : day(t(w.start)))
-    : "of " + total + " " + vm.totalWord + ", " + show(atStart) + " " + vm.startWord;
+    : "of " + total + " " + vm.totalWord + ", " + show(atStart) + " waiting " + vm.startWord;
 
   drawCourtsChart(vm, ph);
   drawLevelChart(vm, ph);
@@ -684,7 +695,7 @@ function renderLevel(vm, s, ph) {
   function fact(v, label) { dl.appendChild(el("dt", null, v)); dl.appendChild(el("dd", null, label)); }
   var dec = w.decisions || {};
   if (vm.key === "room") {
-    var aw = num(w.assigned_with_outcome), ao = num(w.assigned_open_at_start);
+    var at = assignedTotal(s), aw = num(w.assigned_with_outcome), ao = at.atStart ? at.n : null;
     var pct = (aw !== null && ao) ? Math.round(100 * aw / ao) + "%" : "-";
     fact(show(aw), ao === null ? "PRs with a clear next step, counted from " + hm(t(w.start)) + " (target 35%)"
       : "PRs with a clear next step, of " + ao + " assigned (" + pct + ", target 35%)");
@@ -896,7 +907,7 @@ function renderBottom(s, vm) {
     else {
       item(ph === "during" ? "Live now" : "Finished", "");
       item("Level " + show(num(lv.level)), show(num(lv.points) === null ? null : Math.floor(lv.points)) + " points");
-      item(show(num(w.assigned_with_outcome)), "of " + show(num(w.assigned_open_at_start)) + " assigned PRs with a clear next step");
+      item(show(num(w.assigned_with_outcome)), "of " + show(assignedTotal(s).n) + " assigned PRs with a clear next step");
     }
   }
   var c = $("commentary");

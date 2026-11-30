@@ -165,6 +165,9 @@ def _points_series(levels, start, now, rng):
     return out
 
 
+COURT_KEYS = ("reviewer", "author", "tsc", "merge_ready", "draft")
+
+
 def build_demo_state(phase="during", victories=False, levels_series=False):
     now = NOW[phase]
     rng = random.Random(7)
@@ -197,19 +200,25 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
                   {"before": None, "during": 9, "after": 21}[phase], 112 if started else None)
     room["courts"] = {"scope": "assigned open PRs", "now": room_now, "series": series}
     room["levels"] = _levels(points, ROOM_THRESHOLDS, room_reached)
+    if series:   # the first sample is taken at the room start: the assigned PRs open then
+        room["assigned_open_at_start"] = sum(series[0][k] for k in COURT_KEYS)
 
     gseries = []
     gt, gv = GLOBAL_START, 322
     grng = random.Random(3)
+    steps = int((now - GLOBAL_START).total_seconds() // 900) + 1
     while gt <= now:
-        gseries.append({"t": iso(gt), "reviewer": gv, "author": 62, "tsc": 101, "merge_ready": 3, "draft": 33,
+        # author's court grows from 34 at the start (493 open) to 70 now
+        author = 34 + round(36 * len(gseries) / max(1, steps - 1))
+        gseries.append({"t": iso(gt), "reviewer": gv, "author": author, "tsc": 101, "merge_ready": 3, "draft": 33,
                         "to_author": 0, "to_reviewer": 0})
         gt += timedelta(seconds=900)
         gv = max(250, gv + grng.choice([-1, 0, 0, 0, 1]))
     gpoints = {"before": 95.125, "during": 131.625, "after": 162.75}[phase]
     glob = window(GLOBAL_START, GLOBAL_END, "during", 83 + (with_outcome or 0), None, 30, 10, 3, 114)
-    glob.update({"assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": with_outcome or 0,
-                 "open_at_start": 493})
+    glob.update({"assigned_total": 120, "assigned_open_at_start": room["assigned_open_at_start"],
+                 "assigned_with_outcome": with_outcome or 0,
+                 "open_at_start": sum(gseries[0][k] for k in COURT_KEYS)})
     glob["by_kind"] = {"merged_after_review": 24, "feedback_given": 45, "closed_with_reason": 11, "decision_recorded": 3}
     glob["courts"] = {"scope": "all open PRs in the primary repo",
                       "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
@@ -250,6 +259,8 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
         srng = random.Random(11)
         room["levels"]["series"] = _points_series(room["levels"], ROOM_START, min(now, ROOM_END), srng)
         glob["levels"]["series"] = _points_series(glob["levels"], GLOBAL_START, now, srng)
+    gnow = glob["courts"]["now"]
+    g_open = sum(gnow.values())   # backlog and turns agree with the world-view courts
     state = {
         "schema_version": 2,
         "demo": True,
@@ -260,17 +271,19 @@ def build_demo_state(phase="during", victories=False, levels_series=False):
         "windows": {"room": room, "global": glob, "pre_meeting": pre},
         "assignments": {"loaded": True, "assigned_total": 120, "assigned_open_now": sum(room_now.values()),
                         "attendees": 12, "pool_total": 30, "warnings": []},
-        "backlog": {"repo": "valkey-io/valkey", "open": 518 - (with_outcome or 0) // 4, "draft": 33,
-                    "ready": 485 - (with_outcome or 0) // 4, "ready_no_human_review": 208,
+        "backlog": {"repo": "valkey-io/valkey", "open": g_open, "draft": 33,
+                    "ready": g_open - 33, "ready_no_human_review": 208,
                     "major_decision_pending": 112 - ({"before": 0, "during": 9, "after": 21}[phase]),
                     "age_buckets": {"all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},
                                     "ready": {"lt_30d": 167, "d30_90": 140, "d90_365": 129, "gt_365d": 49}},
-                    "open_at_room_start": 515 if started else None, "open_at_global_start": 493,
-                    "delta_since_room_start": (-(with_outcome or 0) // 4) if started else None,
-                    "delta_since_global_start": 25,
+                    "open_at_room_start": 515 if started else None, "open_at_global_start": glob["open_at_start"],
+                    "delta_since_room_start": (g_open - 515) if started else None,
+                    "delta_since_global_start": g_open - glob["open_at_start"],
                     "series": [{"t": s["t"], "open": 493 + i // 20} for i, s in enumerate(gseries)]},
         "turns": {
-            "all_open": {"total": 518, "by_turn": {"author": 70, "reviewer": 310, "tsc": 102, "merge_ready": 3, "none": 33},
+            "all_open": {"total": g_open, "by_turn": {"author": gnow["author"], "reviewer": gnow["reviewer"],
+                                                      "tsc": gnow["tsc"], "merge_ready": gnow["merge_ready"],
+                                                      "none": gnow["draft"]},
                          "by_reason": {"needs_nudge": 100, "first_review": 110, "rereview_after_author_response": 65},
                          "needs_nudge": 100, "back_to_reviewer_in_room": 9, "back_to_reviewer_in_global": 40},
             "assigned_open": {"total": sum(room_now.values()),
