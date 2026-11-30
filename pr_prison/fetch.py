@@ -261,6 +261,8 @@ def classify_threads(node, bots):
     inline comment is a reply in a bot's thread."""
     conn = node.get("comments") or {}
     nodes = [c for c in (conn.get("nodes") or []) if c]
+    # shortcut: a review with more than THREAD_COMMENTS inline comments is
+    # treated as a normal review; page the comments if that ever matters.
     if not nodes or _total(conn) > len(nodes):
         return "new"
     owners = []
