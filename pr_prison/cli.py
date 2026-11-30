@@ -6,6 +6,7 @@ import argparse
 import sys
 import time
 
+from .bounty import measure_k
 from .config import load_config
 from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .gql import GraphQL, GraphQLError
@@ -61,11 +62,31 @@ def _poll_loop(collector, cfg, state_file):
         return 0
 
 
+K_WEEKS = 8
+
+
+def measure_k_command(collector):
+    """Print K = distinct PRs reviewed in the last 8 weeks / 2, from the
+    review backfill (fetched now if the cache has none). Writes nothing
+    but the cache."""
+    now = collector.clock()
+    if int(collector.cfg.poll["review_backfill_days"]) < K_WEEKS * 7:
+        print(f"pr-prison: poll.review_backfill_days must be at least {K_WEEKS * 7} for measure-k", file=sys.stderr)
+        return 2
+    collector.backfill_reviews(now)
+    count, k = measure_k(collector.review_index(), now, K_WEEKS)
+    collector.save_cache()
+    print(f"distinct PRs reviewed in the last {K_WEEKS} weeks: {count}")
+    print(f"K = {k}   (set bounty: {{k: {k}}} in the rules file)")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pr-prison", description="Mission control for group PR-review sessions.")
-    ap.add_argument("command", choices=["poll", "serve", "snapshot"],
+    ap.add_argument("command", choices=["poll", "serve", "snapshot", "measure-k"],
                     help="poll: keep state.json current; serve: poll + dashboard on 127.0.0.1; "
-                         "snapshot: one full poll, write state, exit")
+                         "snapshot: one full poll, write state, exit; "
+                         "measure-k: print the bounty K from the last 8 weeks of reviews")
     ap.add_argument("--config", default="config.yaml", help="path to config.yaml")
     ap.add_argument("--state-file", "--out", dest="state_file", default="state.json",
                     help="where to write dashboard state")
@@ -88,6 +109,13 @@ def main(argv=None):
     vars_hint = " or ".join(f"${v}" for v in TOKEN_ENV_VARS)
     print(f"pr-prison: authenticated via ${gql.token_source} (one of {vars_hint})", file=sys.stderr)
     collector = Collector(cfg, gql, rest, cache_path=args.cache)
+
+    if args.command == "measure-k":
+        try:
+            return measure_k_command(collector)
+        except (GraphQLError, GitHubError) as e:
+            print(f"pr-prison: measure-k failed: {e}", file=sys.stderr)
+            return 1
 
     if args.command == "snapshot":
         try:

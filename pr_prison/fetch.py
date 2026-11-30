@@ -3,13 +3,13 @@
 The full snapshot of open PRs and the updated:>= delta search select the
 same PR fields (PR_FIELDS), so both produce the same record:
 
-    number, repo, title, state, draft, created_at, updated_at, merged_at,
+    id, number, repo, title, state, draft, created_at, updated_at, merged_at,
     closed_at, author, labels, mergeable, review_decision, ci,
     last_commit_at, last_commit_author, last_commit_merge, head_oid, size,
     truncated {reviews, timeline},
     reviews [{id, author, author_type, state, at, body_len, inline, commit}],
     events  [{type, at, actor, actor_type, label?, reason?, merge?,
-              body_len?, suggestion?}]
+              body_len?, suggestion?, marker_match?}]
 
 event types: labeled, unlabeled, closed, reopened, comment, push, commit.
 "push" is a force push (rebase) of the head branch. A "commit" event has
@@ -19,6 +19,10 @@ GitHub account) and merge=True for a merge-from-base headline.
 Comment and review bodies are reduced to a length (comments: without
 quoted lines) and a has-suggestion flag at parse time; no body text is
 kept in memory, the cache or state.json. size = additions + deletions.
+marker_match: the comment contains one of the configured
+bot_comment_markers, case-insensitive (computed at fetch time; only the
+flag is kept). text_hash: a short hash of the normalized comment text
+(template detection); the text itself is not kept.
 
 Thread replies: whether a review's inline comments are replies (and in
 whose thread) is not in PR_FIELDS, because `replyTo` there costs 14
@@ -30,8 +34,12 @@ same way (about 1 point per 100 reviews, body included; measured
 
 from __future__ import annotations
 
+import hashlib
+import re
+from datetime import timedelta
+
 from .gql import RATE_FIELDS
-from .rules import is_bot
+from .rules import is_bot, iso
 
 # commit.author is a single GitActor, so it is free. authors(first: 1)
 # is a connection and costs 26 points per page of 25 PRs (measured
@@ -42,7 +50,7 @@ TIMELINE_CAP = 100
 SEARCH_CAP = 1000
 
 PR_FIELDS = """
-  number title state isDraft createdAt updatedAt mergedAt closedAt
+  id number title state isDraft createdAt updatedAt mergedAt closedAt
   mergeable reviewDecision additions deletions
   repository { nameWithOwner }
   author { __typename login }
@@ -146,6 +154,29 @@ def measure_comment(body):
     return len(own.strip()), _has_suggestion(lines)
 
 
+def has_marker(body, markers):
+    """Does the text contain one of the markers (case-insensitive
+    substring)? Only this flag is kept."""
+    text = (body or "").lower()
+    return any(m.lower() in text for m in markers)
+
+
+_MENTION = re.compile(r"@[\w-]+")
+_DIGITS = re.compile(r"\d+")
+_SPACE = re.compile(r"\s+")
+
+
+def text_hash(body, markers=()):
+    """16 hex chars of sha256 over the normalized text: quoted lines and
+    lines with a bot_comment_markers string removed, @mentions and
+    numbers removed, lower case, spaces collapsed. Two copies of one
+    template on different PRs get the same hash; the text is not kept."""
+    own = "\n".join(line for line in (body or "").splitlines()
+                    if not line.lstrip().startswith(">") and not has_marker(line, markers))
+    norm = _SPACE.sub(" ", _DIGITS.sub("", _MENTION.sub("", own.lower()))).strip()
+    return hashlib.sha256(norm.encode()).hexdigest()[:16]
+
+
 def _commit_login(commit):
     return (((commit.get("author") or {}).get("user")) or {}).get("login") or ""
 
@@ -167,7 +198,7 @@ def parse_review(r):
     }
 
 
-def parse_event(item):
+def parse_event(item, markers=()):
     """One timeline node -> event dict, or None when it is not kept."""
     kind = item.get("__typename")
     actor = item.get("actor") or item.get("author")
@@ -183,7 +214,9 @@ def parse_event(item):
         length, suggestion = measure_comment(item.get("body"))
         if not (item.get("body") or "").strip():
             return None
-        return {"type": "comment", "at": item["createdAt"], "body_len": length, "suggestion": suggestion, **base}
+        return {"type": "comment", "at": item["createdAt"], "body_len": length, "suggestion": suggestion,
+                "marker_match": has_marker(item.get("body"), markers), "text_hash": text_hash(item.get("body"), markers),
+                **base}
     if kind == "HeadRefForcePushedEvent":
         return {"type": "push", "at": item["createdAt"], **base}
     if kind == "PullRequestCommit":
@@ -195,7 +228,7 @@ def parse_event(item):
     return None
 
 
-def parse_pr(node):
+def parse_pr(node, markers=()):
     commits = ((node.get("commits") or {}).get("nodes") or [])
     head = (commits[-1].get("commit") or {}) if commits else {}
     rollup = head.get("statusCheckRollup") or {}
@@ -205,8 +238,9 @@ def parse_pr(node):
     timeline_nodes = [i for i in (timeline_conn.get("nodes") or []) if i]
     # PENDING reviews have no submittedAt
     reviews = [parse_review(r) for r in review_nodes if r.get("submittedAt")]
-    events = [e for e in (parse_event(i) for i in timeline_nodes) if e]
+    events = [e for e in (parse_event(i, markers) for i in timeline_nodes) if e]
     return {
+        "id": node.get("id") or "",
         "number": node["number"],
         "repo": ((node.get("repository") or {}).get("nameWithOwner")) or "",
         "title": node.get("title") or "",
@@ -238,7 +272,7 @@ def parse_pr(node):
 
 # -- fetchers -------------------------------------------------------------
 
-def fetch_open_prs(gql, repo, page_size=25):
+def fetch_open_prs(gql, repo, page_size=25, markers=()):
     """All open PRs of one repo. Returns (total_count, [PR record])."""
     owner, name = repo.split("/", 1)
     out, after, total = [], None, 0
@@ -246,7 +280,7 @@ def fetch_open_prs(gql, repo, page_size=25):
         data = gql.execute(OPEN_PRS_QUERY, {"owner": owner, "name": name, "n": page_size, "after": after})
         conn = data["repository"]["pullRequests"]
         total = conn["totalCount"]
-        out.extend(parse_pr(n) for n in conn["nodes"] if n)
+        out.extend(parse_pr(n, markers) for n in conn["nodes"] if n)
         if not conn["pageInfo"]["hasNextPage"]:
             return total, out
         after = conn["pageInfo"]["endCursor"]
@@ -260,7 +294,7 @@ def search_query_updated_since(repos, since_iso):
     return f"{scope} is:pr updated:>={since_iso} sort:updated-asc"
 
 
-def fetch_updated_prs(gql, repos, since_iso, page_size=25, max_pages=60):
+def fetch_updated_prs(gql, repos, since_iso, page_size=25, max_pages=60, markers=()):
     """(issue_count, [PR record]) for every PR of one repo or several
     updated at or after since_iso. Each record has its `repo`.
 
@@ -274,7 +308,7 @@ def fetch_updated_prs(gql, repos, since_iso, page_size=25, max_pages=60):
         data = gql.execute(DETAIL_SEARCH_QUERY, {"q": query, "n": page_size, "after": after})
         conn = data["search"]
         count = conn.get("issueCount") or 0
-        out.extend(parse_pr(n) for n in conn["nodes"] if n and "number" in n)
+        out.extend(parse_pr(n, markers) for n in conn["nodes"] if n and "number" in n)
         if not conn["pageInfo"]["hasNextPage"]:
             break
         after = conn["pageInfo"]["endCursor"]
@@ -295,19 +329,21 @@ query($ids: [ID!]!) {
 THREAD_COMMENTS = 20
 
 
-def classify_threads(node, bots):
-    """{kind, len, suggestion} for one looked-up review.
+def classify_threads(node, bots, markers=()):
+    """{kind, len, suggestion, marker_match} for one looked-up review.
 
     kind: "new" when the review opens at least one new inline thread (or
     its comments could not all be read), "human" when every inline
     comment is a reply and at least one is in a human's thread, "bot"
     when every inline comment is a reply in a bot's thread. len and
-    suggestion describe the longest reply (rules.is_substantial)."""
+    suggestion describe the longest reply (rules.is_substantial);
+    marker_match: a reply contains a bot_comment_markers string."""
     conn = node.get("comments") or {}
     nodes = [c for c in (conn.get("nodes") or []) if c]
     sizes = [measure_comment(c.get("body")) for c in nodes]
     out = {"kind": "new", "len": max((n for n, _ in sizes), default=0),
-           "suggestion": any(sug for _, sug in sizes)}
+           "suggestion": any(sug for _, sug in sizes),
+           "marker_match": any(has_marker(c.get("body"), markers) for c in nodes)}
     # shortcut: a review with more than THREAD_COMMENTS inline comments is
     # treated as a normal review; page the comments if that ever matters.
     if not nodes or _total(conn) > len(nodes) or any(not c.get("replyTo") for c in nodes):
@@ -317,8 +353,8 @@ def classify_threads(node, bots):
     return out
 
 
-def fetch_review_threads(gql, review_ids, bots, batch=100):
-    """{review id: {kind, len, suggestion}} (see classify_threads)."""
+def fetch_review_threads(gql, review_ids, bots, batch=100, markers=()):
+    """{review id: {kind, len, suggestion, marker_match}} (see classify_threads)."""
     out = {}
     ids = list(dict.fromkeys(i for i in review_ids if i))
     query = REVIEW_THREADS_QUERY % (RATE_FIELDS, THREAD_COMMENTS)
@@ -326,7 +362,7 @@ def fetch_review_threads(gql, review_ids, bots, batch=100):
         data = gql.execute(query, {"ids": ids[start:start + batch]})
         for node in data.get("nodes") or []:
             if node and node.get("id"):
-                out[node["id"]] = classify_threads(node, bots)
+                out[node["id"]] = classify_threads(node, bots, markers)
     return out
 
 
@@ -350,3 +386,87 @@ def fetch_search_counts(gql, queries, batch=20):
         for i, q in enumerate(chunk):
             out[q] = data[f"s{i}"]["issueCount"]
     return out
+
+
+# -- bounty data ---------------------------------------------------------------
+
+PR_FILES_QUERY = """
+query($ids: [ID!]!) {
+  %s
+  nodes(ids: $ids) {
+    ... on PullRequest { id headRefOid files(first: 100) { totalCount nodes { path additions deletions } } }
+  }
+}
+""" % RATE_FIELDS
+
+
+def fetch_pr_files(gql, pr_ids, batch=50):
+    """{PR node id: {head, files [[path, lines]], complete}}. Files past
+    the first 100 are not listed (complete false; bounty.pr_files counts
+    their lines in full)."""
+    out = {}
+    ids = list(dict.fromkeys(i for i in pr_ids if i))
+    for start in range(0, len(ids), batch):
+        data = gql.execute(PR_FILES_QUERY, {"ids": ids[start:start + batch]})
+        for node in data.get("nodes") or []:
+            if not node or not node.get("id"):
+                continue
+            conn = node.get("files") or {}
+            files = [[f["path"], int(f.get("additions") or 0) + int(f.get("deletions") or 0)]
+                     for f in conn.get("nodes") or [] if f]
+            out[node["id"]] = {"head": node.get("headRefOid") or "", "files": files,
+                               "complete": _total(conn) <= len(files)}
+    return out
+
+
+REVIEW_TIMES_QUERY = """
+query($q: String!, $after: String) {
+  %s
+  search(query: $q, type: ISSUE, first: 100, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { number repository { nameWithOwner } author { __typename login }
+            reviews(last: 100) { nodes { state submittedAt author { __typename login } } } } }
+  }
+}
+""" % RATE_FIELDS
+
+
+def _review_times_page(node, bots):
+    """(repo, number, [times]) of qualifying reviews: submitted, by a
+    human who is not the PR author. No login is returned."""
+    author = _login(node.get("author"))
+    times = [r["submittedAt"] for r in ((node.get("reviews") or {}).get("nodes") or [])
+             if r and r.get("submittedAt") and r.get("state") != "PENDING"
+             and not is_bot(_login(r.get("author")), _type(r.get("author")), bots)
+             and _login(r.get("author")) != author]
+    return ((node.get("repository") or {}).get("nameWithOwner")) or "", node["number"], times
+
+
+def _search_range(repos, start, end):
+    scope = " ".join(f"repo:{r}" for r in repos)
+    return f"{scope} is:pr updated:{start}..{end}"
+
+
+_MIN_SPLIT = timedelta(hours=1)
+
+
+def fetch_review_times(gql, repos, start, end, bots):
+    """[(repo, number, [review times])] for every PR of `repos` updated in
+    [start, end] (datetimes). A range whose search has more than
+    SEARCH_CAP results is split in two, so no PR is missed. reviews(last:
+    100): a PR with more reviews loses its oldest ones, which only matter
+    for very old court entries."""
+    out, after = [], None
+    query = _search_range(repos, iso(start), iso(end))
+    while True:
+        data = gql.execute(REVIEW_TIMES_QUERY, {"q": query, "after": after})
+        conn = data["search"]
+        if (conn.get("issueCount") or 0) > SEARCH_CAP and end - start > _MIN_SPLIT:
+            mid = start + (end - start) / 2
+            return (fetch_review_times(gql, repos, start, mid, bots)
+                    + fetch_review_times(gql, repos, mid, end, bots))
+        out.extend(_review_times_page(n, bots) for n in conn["nodes"] if n and "number" in n)
+        if not conn["pageInfo"]["hasNextPage"]:
+            return out
+        after = conn["pageInfo"]["endCursor"]

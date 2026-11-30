@@ -6,8 +6,20 @@ ever written to the state (tests check this).
 
 from __future__ import annotations
 
-from .levels import merge_scored, sample_points, scored_list, update_levels, update_victories, victory_checks
-from .outcomes import COUNTED_KINDS, counted_outcome, is_decision, outcome_events, outcomes_in_window, review_rounds
+from .bounty import bounty_for
+from .levels import sample_points, update_levels, update_victories, victory_checks
+import dataclasses
+
+from .outcomes import (
+    COUNTED_KINDS,
+    counted_outcome,
+    is_decision,
+    outcome_events,
+    outcomes_in_window,
+    template_hashes,
+)
+from .rulebook import single_book
+from .scoring import entry_key, score_pr, scored_list
 from .rules import (
     AGE_BUCKETS,
     PENDING_LABEL,
@@ -25,7 +37,7 @@ from .rules import (
 )
 from .series import court_counts, sample_courts, sample_series
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 FEED_SIZE = 20
 
 
@@ -69,15 +81,58 @@ def pr_key(repo, number, primary):
     return str(number) if repo == primary else f"{repo}#{number}"
 
 
-def score_repo(repo, details, start, end, cfg, counted, fresh, events):
+SCORE_KEYS = ("points", "round", "weight", "base", "bounty", "effort", "neglect", "version")
+
+
+def event_score(entry, o, pr, policy):
+    """What one outcome event earned: its locked entry, or 0 points."""
+    if entry:
+        return {k: entry.get(k) for k in SCORE_KEYS}
+    weight = 1.0 if o["kind"] == "decision_recorded" else size_weight(pr, policy)
+    return {"points": 0.0, "round": None, "weight": weight, "base": 0.0, "bounty": 1.0, "effort": 0.0,
+            "neglect": 0.0, "version": None}
+
+
+def _uncount_template(counted, key, entries, outs):
+    """A PR counted only for a comment that is now a template copy (its
+    entry was zeroed) is counted by its next counted outcome, or not at
+    all, so counts follow points."""
+    o = counted.get(key)
+    zeroed = {e["at"] for e in entries if e.get("zeroed")}
+    if not o or o["kind"] != "comment_given" or iso(o["at"]) not in zeroed:
+        return
+    first = counted_outcome(outs)
+    if first:
+        counted[key] = {"kind": first["kind"], "at": first["at"]}
+    else:
+        del counted[key]
+
+
+def data_records(cfg, details, secondary):
+    """[(PR key, record)] of every PR record held, all repos."""
+    out = [(pr_key(cfg.primary_repo, n, cfg.primary_repo), pr) for n, pr in details.items()]
+    out += [(pr_key(r, n, cfg.primary_repo), pr) for r, prs in (secondary or {}).items() for n, pr in prs.items()]
+    return out
+
+
+def templates_in(templates, records, start, end):
+    """How many template texts have a copy in [start, end)."""
+    return len({e["text_hash"] for _, pr in records for e in pr.get("events") or []
+                if e.get("text_hash") in templates and in_window(e["at"], start, end)})
+
+
+def score_repo(repo, details, start, end, ctx, counted, scored, events):
     """Outcomes and points of one repo's PRs in [start, end).
 
-    Adds first counted outcomes to `counted` and fresh point entries to
-    `fresh` (both keyed by pr_key), and every outcome event, with what it
-    earned, to `events`. Returns ({number: outcomes}, nudges, rereviews)."""
+    Adds first counted outcomes to `counted` and new locked point entries
+    to `scored` (both keyed by pr_key), and every outcome event, with what
+    it earned, to `events`. ctx: (cfg, book, index, template hashes).
+    Returns ({number: outcomes}, nudges, rereviews)."""
+    cfg, book, index, templates = ctx
+    policy = dataclasses.replace(cfg.policy, template_hashes=templates)
     outcomes, nudges, rereviews = {}, 0, 0
     for n, pr in details.items():
-        outs = outcomes_in_window(pr, start, end, cfg.policy)
+        outs = outcomes_in_window(pr, start, end, policy)
         if not outs:
             continue
         key = pr_key(repo, n, cfg.primary_repo)
@@ -86,18 +141,15 @@ def score_repo(repo, details, start, end, cfg, counted, fresh, events):
         first = counted_outcome(outs)
         if first and key not in counted:
             counted[key] = {"kind": first["kind"], "at": first["at"]}
-        rounds = review_rounds(pr, start, end, cfg.policy)
-        rereviews += max(0, sum(1 for r in rounds if r["kind"] == "round") - 1)
-        if rounds:
-            fresh[key] = [{"at": iso(r["at"]), "points": r["points"]} for r in rounds]
-        earned = {(r["event"], r["at"]): r for r in rounds}
-        weight = size_weight(pr, cfg.policy)
-        for o in outcome_events(pr, start, end, cfg.policy):
-            r = earned.get((o["kind"], o["at"]))
-            events.append(dict(o, repo=repo, number=n, title=pr.get("title") or "", score={
-                "points": r["points"] if r else 0.0,
-                "round": r["round"] if r else None,
-                "weight": r["weight"] if r else (1.0 if o["kind"] == "decision_recorded" else weight)}))
+        entries = score_pr(pr, key, repo, start, end, book, scored.get(key), index, templates)
+        if entries:
+            scored[key] = entries
+        _uncount_template(counted, key, entries, outs)
+        rereviews += max(0, sum(1 for e in entries if e["kind"] == "round") - 1)
+        earned = {entry_key(e): e for e in entries}
+        for o in outcome_events(pr, start, end, policy):
+            score = event_score(earned.get(entry_key({"event": o["kind"], "at": o["at"]})), o, pr, policy)
+            events.append(dict(o, repo=repo, number=n, title=pr.get("title") or "", score=score))
     return outcomes, nudges, rereviews
 
 
@@ -111,9 +163,9 @@ def _repo_totals(cfg, counted, scored):
     return out
 
 
-def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns, persisted, secondary=None):
-    """Metrics for one window. persisted (mutated): series, levels,
-    counted, scored, points_series.
+def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns, persisted, secondary=None):
+    """Metrics for one window. ctx: (cfg, book, index, template hashes). persisted
+    (mutated): series, levels, counted, scored, points_series.
 
     prs_with_outcome, by_kind and the assignment and decision numbers are
     for the primary repo. Points and levels are summed over every
@@ -121,19 +173,24 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
     scored rounds are persisted, so neither ever drops.
     Returns (block, primary outcomes by number, events).
     """
+    cfg = ctx[0]
     status = window_status(now, start, end)
     t0 = min(start, now)
     open_at_start = open_set_at(t0, open_prs, details)
 
     counted = {k: dict(o, at=ts(o["at"])) for k, o in (persisted["counted"].get(name) or {}).items()}
-    fresh, events, nudges, rereviews, all_outcomes = {}, [], 0, 0, {}
+    scored = dict(persisted["scored"].get(name) or {})
+    events, nudges, rereviews, all_outcomes = [], 0, 0, {}
     if now >= start:
-        all_outcomes, nudges, rereviews = score_repo(cfg.primary_repo, details, start, end, cfg,
-                                                     counted, fresh, events)
+        block_templates = templates_in(ctx[3], data_records(cfg, details, secondary), start, end)
+        all_outcomes, nudges, rereviews = score_repo(cfg.primary_repo, details, start, end, ctx,
+                                                     counted, scored, events)
         for repo, prs in (secondary or {}).items():
-            score_repo(repo, prs, start, end, cfg, counted, fresh, events)
+            score_repo(repo, prs, start, end, ctx, counted, scored, events)
+    else:
+        block_templates = 0
     persisted["counted"][name] = {k: {"kind": o["kind"], "at": iso(o["at"])} for k, o in counted.items()}
-    persisted["scored"][name] = merge_scored(persisted["scored"].get(name), fresh)
+    persisted["scored"][name] = scored
 
     primary = {int(k): o for k, o in counted.items() if "#" not in k}
     by_kind = {k: 0 for k in COUNTED_KINDS}
@@ -155,6 +212,7 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
         "by_repo": _repo_totals(cfg, counted, persisted["scored"][name]),
         "rereviews": rereviews,
         "nudges": nudges,
+        "template_comments": block_templates,
         "assigned_total": len(assigned_set),
         "assigned_open_at_start": len(assigned_scope),
         "assigned_with_outcome": len(assigned_scope & set(primary)),
@@ -174,13 +232,20 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
             "now": court_counts(turns, numbers),
             "series": persisted["series"][key]["series"],
         }
-        block["levels"] = levels_block(name, start, end, now, cfg, persisted)
+        block["levels"] = levels_block(name, start, end, now, ctx, persisted)
     return block, all_outcomes, events
 
 
-def levels_block(name, start, end, now, cfg, persisted):
-    """Level fields plus the points series for one window (persisted)."""
-    reached, summary = update_levels(cfg.levels[name], scored_list(persisted["scored"][name]),
+def levels_block(name, start, end, now, ctx, persisted):
+    """Level fields plus the points series for one window (persisted).
+    Each level not reached yet uses the level rule in force when the
+    running total crosses it."""
+    cfg, book = ctx[0], ctx[1]
+
+    def spec_at(t):
+        return book.rules(book.version_at(t)).levels[name]
+
+    reached, summary = update_levels(spec_at, scored_list(persisted["scored"][name]),
                                      persisted["levels"].get(name), now)
     persisted["levels"][name] = reached
     persisted["points_series"][name] = sample_points(
@@ -291,7 +356,7 @@ def pool_block(now, cfg, open_prs, pool, turns):
     out = []
     for n in pool:
         pr = open_prs.get(n)
-        if not pr or turns[n]["turn"] in ("author", "none"):
+        if not pr or turns[n]["turn"] in ("author", "abandoned_candidate", "none"):
             continue
         out.append({"number": n, "title": pr["title"], "age_days": (now - ts(pr["created_at"])).days,
                     "turn": turns[n]["turn"], "reason": turns[n]["reason"],
@@ -315,8 +380,29 @@ def secondary_block(now, cfg, counts, weekly, persisted):
     return out
 
 
+def bounties_block(now, ctx, open_sets, turn_by_pr):
+    """Open reviewer's-court PRs whose live multiplier is at least
+    bounty.list_min, highest first: [{number, repo, title, multiplier}].
+    open_sets: {repo: {number: record}}; turn_by_pr: primary-repo turns
+    (other repos are classified here)."""
+    cfg, book, index = ctx[:3]
+    rules = cfg.rules
+    if not rules.bounty.enabled or index is None:
+        return []
+    out = []
+    for repo, prs in open_sets.items():
+        for n, pr in prs.items():
+            turn = turn_by_pr.get(n) if repo == cfg.primary_repo else None
+            turn = turn or classify_turn(pr, now, rules.policy)
+            b = bounty_for(pr, pr_key(repo, n, cfg.primary_repo), repo, turn, rules, index)
+            if b["bounty"] >= rules.bounty.list_min:
+                out.append({"number": n, "repo": repo, "title": pr.get("title") or "", "multiplier": b["bounty"]})
+    return sorted(out, key=lambda b: (-b["multiplier"], b["repo"], b["number"]))
+
+
 def build_state(cfg, now, open_prs, details, assignments, secondary_counts, weekly,
-                ci, rate, persisted, errors=(), secondary_details=None):
+                ci, rate, persisted, errors=(), secondary_details=None, book=None, index=None,
+                secondary_open=None):
     persisted.setdefault("series", {})
     persisted.setdefault("levels", {})
     persisted.setdefault("counted", {})
@@ -324,10 +410,17 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
     persisted.setdefault("points_series", {})
     assigned = assignments.get("assigned") or {}
 
+    book = book or single_book(cfg.rules_raw)
+    # One template set over every window's span (review G3): a text copied
+    # on 3 PRs anywhere in the data is a template in every window.
+    spans = windows_of(cfg)
+    templates = template_hashes(data_records(cfg, details, secondary_details),
+                                min(s for _, s, _ in spans), max(e for _, _, e in spans), cfg.policy)
+    ctx = (cfg, book, index, templates)
     turns, turn_by_pr = turns_block(now, cfg, open_prs, assigned)
     windows, window_events = {}, {}
     for name, start, end in windows_of(cfg):
-        block, _, events = window_block(name, start, end, now, cfg, open_prs, details, assigned, turn_by_pr,
+        block, _, events = window_block(name, start, end, now, ctx, open_prs, details, assigned, turn_by_pr,
                                         persisted, secondary_details)
         windows[name] = block
         window_events[name] = events
@@ -358,6 +451,9 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
         "feed": feed_block(window_events, cfg.primary_repo, assigned),
         "turns": turns,
         "victories": victories,
+        "rules": book.state_block(),
+        "rules_changed_at": book.changed_at(),
+        "bounties": bounties_block(now, ctx, {cfg.primary_repo: open_prs, **(secondary_open or {})}, turn_by_pr),
         "pool": pool_block(now, cfg, open_prs, pool, turn_by_pr),
         "secondary": secondary_block(now, cfg, secondary_counts, weekly, persisted),
         "ci": ci,

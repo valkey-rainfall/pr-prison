@@ -1,4 +1,4 @@
-# state.json schema (schema_version 3)
+# state.json schema (schema_version 4)
 
 One JSON object, written atomically on every poll. Times are ISO 8601
 UTC strings ending in "Z". A count that cannot be known yet (a window
@@ -8,6 +8,18 @@ display name or a per-person number.
 Window names: `room` (the meeting), `global` (the week around it),
 `pre_meeting` (from `windows.assignments_sent` to room start; null when
 not configured). Windows are half-open: start <= t < end.
+
+Changes from version 3: top-level `rules`, `rules_changed_at` and
+`bounties`; feed `score` / `breakdown` gain `base`, `bounty`, `effort`,
+`neglect` and `version`; new turn `abandoned_candidate` (reason
+`no_response_after_nudge`) with its court bucket `possibly_abandoned`
+in `courts.now` and `courts.series`; `turns.*.by_turn` has an
+`abandoned_candidate` key; errors "rules file", "review backfill", "PR
+file lookup", "secondary open PRs". Points are now locked per scored
+round (see "Rule versions" below). Comments and thread replies by
+`bot_comment_accounts` that contain a `bot_comment_markers` string
+(default "robo-rain", case-insensitive) are bot activity. New window
+field `template_comments`.
 
 Changes from version 2: `data_as_of`, `victories`, `backlog.truncated_prs`,
 outcome kinds `review_given` (replaces `feedback_given`) and
@@ -30,8 +42,53 @@ assigned or pool PRs. Only the assigned-PR numbers are:
 `turns.assigned_open`, `assignments.*`, the feed flag `assigned`, and
 the `room_clear` victory.
 
+Rule versions (non-retroactive). The scoring rules come from config.yaml
+and the rules file (`rules_file`, re-read on each poll when its mtime
+changed). A valid change appends a version effective at that poll; an
+invalid file keeps the current version and adds an error ("rules
+file"). Edge cases:
+
+- Every scored round or decision uses the version in force at the
+  event's own time. Version 1 covers everything before version 2,
+  including events older than the first poll.
+- An event that happened before a change but is first seen after it
+  (search lag, a restart) is scored with the OLD version.
+- A scored entry is locked: its points, bounty, effort and neglect never
+  change, even if the rules, the bot lists or the PR data change later.
+  The one exception: a comment_given entry whose text becomes a template
+  (a third copy appears) is set to 0 points. Reached levels stay.
+- The rules file is read only when its mtime is at least 2 s old; a newer
+  file waits for the next poll. Edit a copy, then mv it over rules.yaml.
+  A late event with an earlier time than locked entries gets what is
+  left of the per-PR cap.
+- Levels: a reached level keeps its threshold. Level n+1 needs level n's
+  threshold plus step n+1 of the level rule in force when the running
+  total crosses it, so a change applies only to levels not reached yet.
+- The rules file changing while the collector is stopped becomes a new
+  version at the next start.
+- `bot_comment_markers` are matched when a comment is fetched (only the
+  flag is kept), so a marker change applies to comments fetched after it.
+
+Bounty multiplier: `1 + effort x (1 + neglect)`, taken at the time of
+each round-opening event and locked into it; 1.0 for needs_nudge PRs,
+PRs not in the reviewer's court, decisions, and when `bounty.enabled`
+is off. With `bounty_requires_substance` (default true) only a
+substantive event gets a bounty: a review with an inline comment or a
+body of at least substantial_comment_min_chars, a substantial comment,
+or a merge or close made to count by one; others use 1.0. effort = clamp((log10(effective_lines) - 1) / 2, 0, 1) +
+core_bonus (0.2) if a changed file is in a core path, clamp 1; neglect =
+min(passed_over / k, neglect_cap) with k 352 and cap 2. passed_over =
+other PRs (all in-scope repos) with a submitted human non-author review
+since the neglect start: the latest of the PR entering the reviewer's
+court (its creation, or the last author response after the last
+feedback) and the last submitted human non-author review on the PR
+itself (any review restarts the clock, even an approval that leaves the
+turn with the reviewers). Changed files are the
+current head's files when the event is first scored (a PR with no file
+list counts its whole size, no core bonus).
+
 ```
-schema_version        3
+schema_version        4
 generated_at          time this file was written. After a failed poll
                       the last good state is written again with a new
                       generated_at and the error in `errors`
@@ -66,6 +123,16 @@ windows.<room|global|pre_meeting>:
                         (repos.secondary) earn points by the same rules
                         (owner decision); levels.points is the sum
   rereviews             primary-repo review rounds after the first
+  template_comments     distinct template texts in the window: a human
+                        non-author issue comment (any length) whose
+                        normalized text hash (quoted and marker lines,
+                        @mentions and numbers removed, lower case) is on
+                        at least template_min_prs (3) distinct PRs
+                        anywhere in the data (all windows' span). Each
+                        copy is a "nudged" event, 0 points. A copy scored
+                        before the third copy appeared is set back to 0
+                        when it appears (the feed then shows it as
+                        nudged)
   nudges                PRs with a "nudged" event (shown, not counted):
                         a short human comment or reply on an inactive PR
                         (turn needs_nudge, or nothing happened on it for
@@ -83,9 +150,12 @@ windows.<room|global|pre_meeting>:
   courts                (room and global only) reviewer-court burn-down
     scope               "assigned open PRs" (room) or "all open PRs in
                         the primary repo" (global)
-    now                 {reviewer, author, tsc, merge_ready, draft}
-    series              [{t, reviewer, author, tsc, merge_ready, draft,
-                          to_author, to_reviewer}]; to_* = PRs that moved
+    now                 {reviewer, author, tsc, merge_ready,
+                         possibly_abandoned, draft}; possibly_abandoned =
+                         turn abandoned_candidate (not in reviewer)
+    series              [{t, reviewer, author, tsc, merge_ready,
+                          possibly_abandoned, draft, to_author,
+                          to_reviewer}]; to_* = PRs that moved
                           reviewer->author / author->reviewer since the
                           previous sample. Room: sampled on change (at
                           most every series.room_seconds when unchanged);
@@ -104,7 +174,10 @@ windows.<room|global|pre_meeting>:
                         comment_given, merged_after_review and
                         closed_with_reason events between author
                         responses); the first decision_recorded earns
-                        1.0 on its own; total capped at 2.0 * w.
+                        1.0 on its own; total capped at 2.0 * w
+                        (rules key points: first_round, round_ratio,
+                        decision, per_pr_cap). Each round is then
+                        multiplied by its locked bounty.
                         w = 1 unless size_weight is on (then by
                         additions + deletions: <50 -> 1, <300 -> 1.5,
                         <1000 -> 2, else 3; size_weight_bands).
@@ -147,7 +220,8 @@ backlog (primary repo, now):
 
 turns (whose turn, now):
   all_open, assigned_open:
-    total, by_turn {author, reviewer, tsc, merge_ready, none},
+    total, by_turn {author, reviewer, tsc, merge_ready,
+    abandoned_candidate, none},
     by_reason {reason: count}, needs_nudge,
     back_to_reviewer_in_room, back_to_reviewer_in_global
   ready_for_rereview    up to 10 PRs handed back to the reviewer (author
@@ -159,7 +233,16 @@ turns (whose turn, now):
   (a reviewer's reply in a human thread after an author response),
   merge_conflict, ci_failing, needs_nudge, rereview_after_author_response,
   approved, approval_stale_head, needs_more_approvals, first_review,
-  review
+  review, no_response_after_nudge
+
+  Nudges: an issue comment by anyone but the PR author (human, bot or
+  bot_comment_accounts) or a thread-reply-only review by a non-author,
+  on a PR in the author's court or needs_nudge, puts it back in the
+  author's court with a fresh author_stale_days clock (`since` = the
+  last nudge). When that clock runs out with no author response, the
+  turn is abandoned_candidate, reason no_response_after_nudge, since =
+  the last nudge. It is not in the reviewer's court, the pool or the
+  bounties.
 
 feed                  last 20 outcome events of every configured repo,
                       newest first (every event, not only the first of
@@ -170,16 +253,22 @@ feed                  last 20 outcome events of every configured repo,
                       counted)
                       windows: the windows the event is in
                       assigned: true only for an assigned primary PR
-                      score: {window: {points, round, weight}} = what
-                      the event earned in that window. round is the
+                      score: {window: {points, round, weight, base,
+                      bounty, effort, neglect, version}} = what the
+                      event earned in that window (locked when first
+                      scored). base = round points after the per-PR
+                      cap; points = base x bounty; bounty = the
+                      multiplier at the event time (1.0 for a decision
+                      or a 0-point event); effort, neglect = its parts;
+                      version = the rule version used (null when the
+                      event earned no entry). round is the
                       review round it opened (1, 2, ...), null when it
                       opened none (it is part of an open round, or it is
                       a decision or a nudge); weight is the size weight
                       (1.0 while size_weight is off; 1.0 for decisions)
                       points, breakdown: the room window's score when
                       the event is in the room window, else the first
-                      window's; breakdown = {points, round, weight,
-                      window}
+                      window's; breakdown = that score plus window
                       approved_on_older_head: present (true) only on a
                       merged_after_review event whose approvals were
                       all on an older head commit. Shown, not counted.
@@ -199,8 +288,27 @@ victories             [{id, title, window, reached_at}]: always all three,
                       A victory is reached at the first poll where its
                       condition holds while its window is "during".
 
+rules                 {current_version, file_error, versions: [{version,
+                      effective_at, changed}]}; changed = the top-level
+                      rule keys that differ from the previous version
+                      ([] for version 1); file_error = the error text of
+                      an invalid rules file (old rules stay in force),
+                      or null; it stays until a valid file loads
+rules_changed_at      effective_at of the newest version when there is
+                      more than one, else null (for a short "rules
+                      changed" note on the page)
+
+bounties              open PRs of every configured repo in the reviewer's
+                      court (not needs_nudge) whose live multiplier is at
+                      least bounty.list_min (1.5), highest first:
+                      [{number, repo, title, multiplier}]; [] when the
+                      bounty is off. Live = computed this poll; the
+                      points a review earns use the multiplier at the
+                      review time
+
 pool                  up to pool_size pool PRs that are open and not the
-                      author's move: [{number, title, age_days, turn,
+                      author's move (author's court, abandoned_candidate
+                      or draft): [{number, title, age_days, turn,
                       reason, labels}]
 
 secondary             [{repo, open_now, history: [{t, open, source}]}];
@@ -231,7 +339,11 @@ errors      [{at, what, error}] last 10 problems, oldest first. what:
             are missing), "review thread lookup", "secondary repos"
             (the secondary delta failed; their points wait),
             "updated PR search (secondary)", "secondary open
-            counts", "weekly history", "mainline CI"
+            counts", "weekly history", "mainline CI", "rules file"
+            (invalid rules file; the old version stays), "review
+            backfill" (neglect counts only reviews in fetched PR
+            records until it works), "PR file lookup" (effort uses
+            the PR size), "secondary open PRs"
 history     cross-session totals from sessions/ logs:
             {sessions, total_prs_with_outcome, burndown [{session, end, open_count}]}
 ```

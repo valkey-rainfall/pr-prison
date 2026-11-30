@@ -1,0 +1,101 @@
+# PR Prison scoring rules. Copy to rules.yaml (config rules_file).
+#
+# The collector re-reads this file on every poll when it changed. A
+# valid change becomes a new rule version, effective from that poll;
+# an invalid file keeps the old rules and shows an error. Changes are
+# never retroactive: each event is scored with the rules in force at
+# the event's time, and points already scored never change. A new level
+# rule applies only to levels not reached yet. Unknown keys are rejected.
+
+# Automation accounts. Never counted as human reviewers or commenters.
+# Logins ending in "[bot]" and GraphQL actors of type Bot are bots too.
+bots:
+  - coderabbitai
+  - valkey-review-bot
+  - copilot-pull-request-reviewer
+  - github-actions
+  - valkeyrie-ops
+
+# Human accounts that also post automated comments. Their issue
+# comments and thread replies that contain a marker below are bot
+# activity: 0 points, no "nudged" outcome, no feed entry. Their other
+# comments and all their submitted reviews stay human.
+bot_comment_accounts:
+  - rainsupreme
+# Case-insensitive substrings. The owner's automation signs its comments
+# "Comment by Robo-Rain, for my human". An empty list makes every
+# comment of these accounts bot activity. Only a match flag is kept,
+# never the text.
+bot_comment_markers:
+  - robo-rain
+
+# A human comment of any length whose normalized text (no quoted lines,
+# marker lines, @mentions or numbers; lower case) appears on at least
+# this many distinct PRs in a window is a template: it counts as
+# "nudged", 0 points. Only a hash of the text is kept. 0 = off.
+template_min_prs: 3
+
+# Author's court this long without an author response -> needs_nudge.
+# After a nudge (any non-author comment), this long again without an
+# author response -> abandoned_candidate.
+author_stale_days: 14
+
+# Review round k on a PR is worth first_round * round_ratio^(k-1);
+# the first decision label earns `decision`; a PR earns at most
+# per_pr_cap per window (before the bounty multiplier).
+points:
+  first_round: 1.0
+  round_ratio: 0.5
+  decision: 1.0
+  per_pr_cap: 2.0
+
+# An issue comment, or a review whose inline comments are all thread
+# replies, is review work only when it has at least this many
+# characters without quoted ("> ") lines, or a ```suggestion block.
+substantial_comment_min_chars: 80
+
+# Weight round points and the cap by PR size (additions + deletions).
+# Quote "on"/"off" or use true/false. Bands: [max lines (exclusive) or
+# null, weight].
+size_weight: "off"
+size_weight_bands:
+  - [50, 1]
+  - [300, 1.5]
+  - [1000, 2]
+  - [null, 3]
+
+# Levels never end: step k is first_step * ratio^(k-1) points, and
+# level n needs the sum of the first n steps. Room: 10, 25, 47.5, ...
+levels:
+  room: {first_step: 10, ratio: 1.5}
+  global: {first_step: 30, ratio: 1.5}
+
+# Bounty: multiplier = 1 + effort * (1 + neglect), taken at review time
+# and locked into that review's points. Only PRs in the reviewer's court
+# (not needs_nudge) get one; decisions are never multiplied.
+#   effort  = clamp((log10(effective lines) - 1) / 2, 0, 1)
+#             + core_bonus if a changed file matches `core`, clamp 1
+#   neglect = min(passed_over / k, neglect_cap); passed_over = other PRs
+#             that got a human review since the later of this PR
+#             entering the reviewer's court and its own last human
+#             review. `pr-prison measure-k` measures k.
+# Per-repo path patterns (fnmatch; "*" also matches "/"): `ignore`
+# files count 0 lines, `half` files half. Repos not listed count every
+# file in full (doc and website repos).
+# Only a substantive review (an inline comment, or a body of at least
+# substantial_comment_min_chars), a substantial comment, or a merge or
+# close made to count by one gets the bounty; others use 1.0.
+bounty_requires_substance: true
+
+bounty:
+  enabled: true
+  k: 352
+  neglect_cap: 2
+  core_bonus: 0.2
+  list_min: 1.5          # state.json bounties: PRs at or above this
+  repos:
+    valkey-io/valkey:
+      ignore: ["*.md", "deps/*", "src/commands.def"]
+      half: ["tests/*", "src/unit/*"]
+      core: ["src/cluster*", "src/replication.c", "src/rdb*", "src/aof*", "src/networking.c",
+             "src/zmalloc*", "src/defrag*", "src/server.c", "src/module*"]

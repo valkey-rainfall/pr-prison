@@ -6,14 +6,17 @@ rules.Policy (bots, stale days, comment length, size weight).
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from .rules import (
     PENDING_LABEL,
     author_activity_times,
+    human_comment_event,
     in_window,
     inactive_at,
     is_bot,
+    is_bot_comment,
     is_human_other,
     is_substantial,
     review_kind,
@@ -49,36 +52,63 @@ SELF_EXPLAINING_CLOSE = {"DUPLICATE"}
 # be this close to the close / label event.
 EXPLAIN_WINDOW = timedelta(hours=24)
 EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
-ROUND_CAP = 2.0
-DECISION_POINTS = 1.0
 
 
-def _comment_items(pr):
-    """[(time, actor, actor_type)] of issue comments and of reviews with
-    a body or inline comments."""
-    items = [(ts(e["at"]), e.get("actor"), e.get("actor_type")) for e in pr.get("events") or []
-             if e["type"] == "comment"]
-    items += [(ts(r["at"]), r["author"], r.get("author_type")) for r in pr.get("reviews") or []
-              if r.get("body_len") or r.get("inline")]
+def _comment_items(pr, policy):
+    """[(time, actor, actor_type)] of issue comments (not bot comments,
+    see rules.is_bot_comment) and of reviews with a body or inline
+    comments."""
+    items = [(ts(e["at"]), e.get("actor"), e.get("actor_type"),
+              is_substantial(e.get("body_len"), e.get("suggestion"), policy)) for e in pr.get("events") or []
+             if e["type"] == "comment"
+             and not is_bot_comment(e.get("actor"), e.get("actor_type"), e.get("marker_match"), policy)]
+    items += [(ts(r["at"]), r["author"], r.get("author_type"), is_substantive_review(r, policy))
+              for r in pr.get("reviews") or [] if r.get("body_len") or r.get("inline")]
     return items
 
 
+def is_substantive_review(r, policy):
+    """A review with at least one inline comment or a body of at least
+    comment_min_chars (bounty_requires_substance)."""
+    return int(r.get("inline") or 0) > 0 or int(r.get("body_len") or 0) >= policy.comment_min_chars
+
+
 def human_comments(pr, policy):
-    """[(time, substantial)] of human non-author comments: issue comments
-    and review-thread replies (reviews whose inline comments are all
-    replies). Substantial = at least comment_min_chars without quoted
-    lines, or a suggestion block."""
+    """[(time, substantial, template, text hash)] of human non-author
+    comments: issue comments and review-thread replies (reviews whose
+    inline comments are all replies). Substantial = at least
+    comment_min_chars without quoted lines, or a suggestion block.
+    template = an issue comment whose text hash is in
+    policy.template_hashes. The hash is "" for replies."""
     author, out = pr.get("author", ""), []
     for e in pr.get("events") or []:
-        if e["type"] == "comment" and is_human_other(e.get("actor"), e.get("actor_type"), author, policy.bots):
-            out.append((ts(e["at"]), is_substantial(e.get("body_len"), e.get("suggestion"), policy)))
+        if human_comment_event(e, author, policy):
+            out.append((ts(e["at"]), is_substantial(e.get("body_len"), e.get("suggestion"), policy),
+                        e.get("text_hash") in policy.template_hashes, e.get("text_hash") or ""))
     for r in pr.get("reviews") or []:
         kind = review_kind(r, author, policy)
         if kind in ("reply_human", "reply_bot"):
-            out.append((ts(r["at"]), is_substantial(r.get("reply_len"), r.get("reply_suggestion"), policy)))
+            out.append((ts(r["at"]), is_substantial(r.get("reply_len"), r.get("reply_suggestion"), policy), False, ""))
         elif kind == "plain":
-            out.append((ts(r["at"]), False))
+            out.append((ts(r["at"]), False, False, ""))
     return out
+
+
+def template_hashes(records, start, end, policy):
+    """Text hashes of human non-author issue comments (any length; bot
+    comments excluded, see rules.is_bot_comment) in [start, end) that
+    appear on at least policy.template_min_prs distinct PRs. records:
+    iterable of (PR key, record). Empty when the rule is off. shortcut: thread replies are not hashed; add their hash to the
+    thread lookup if template replies show up."""
+    if not policy.template_min_prs:
+        return frozenset()
+    prs = defaultdict(set)
+    for key, pr in records:
+        author = pr.get("author", "")
+        for e in pr.get("events") or []:
+            if e.get("text_hash") and in_window(e["at"], start, end) and human_comment_event(e, author, policy):
+                prs[e["text_hash"]].add(key)
+    return frozenset(h for h, keys in prs.items() if len(keys) >= policy.template_min_prs)
 
 
 # -- one rule per kind -----------------------------------------------------
@@ -96,7 +126,8 @@ def _merged_event(pr, policy):
     approvals = [r for r in before if r["state"] == "APPROVED"]
     head = pr.get("head_oid") or ""
     older = bool(approvals and head and all(r.get("commit") and r["commit"] != head for r in approvals))
-    return {"kind": "merged_after_review", "at": merged_at, "approved_on_older_head": older}
+    return {"kind": "merged_after_review", "at": merged_at, "approved_on_older_head": older,
+            "substantive": any(is_substantive_review(r, policy) for r in before)}
 
 
 def _closed_event(pr, policy):
@@ -112,11 +143,12 @@ def _closed_event(pr, policy):
     closer, ref = close.get("actor"), max(closed_at, ts(close["at"]))
     if is_bot(closer, close.get("actor_type"), bots):
         return None
-    explained = close.get("reason") in SELF_EXPLAINING_CLOSE or any(
-        ref - EXPLAIN_WINDOW <= t <= ref and not is_bot(who, kind, bots)
-        and (who == closer or who != author)
-        for t, who, kind in _comment_items(pr))
-    return {"kind": "closed_with_reason", "at": closed_at} if explained else None
+    reasons = [substantial for t, who, kind, substantial in _comment_items(pr, policy)
+               if ref - EXPLAIN_WINDOW <= t <= ref and not is_bot(who, kind, bots)
+               and (who == closer or who != author)]
+    if not reasons and close.get("reason") not in SELF_EXPLAINING_CLOSE:
+        return None
+    return {"kind": "closed_with_reason", "at": closed_at, "substantive": any(reasons)}
 
 
 def _decision_events(pr, start, end, policy):
@@ -125,7 +157,7 @@ def _decision_events(pr, start, end, policy):
     of the label event (N4); or a human who is not the author adds a
     process label with such a comment."""
     author, bots, out = pr.get("author", ""), policy.bots, []
-    comments = [t for t, who, kind in _comment_items(pr) if is_human_other(who, kind, author, bots)]
+    comments = [t for t, who, kind, _ in _comment_items(pr, policy) if is_human_other(who, kind, author, bots)]
     for e in pr.get("events") or []:
         if e["type"] != "labeled" or not in_window(e["at"], start, end):
             continue
@@ -140,17 +172,17 @@ def _decision_events(pr, start, end, policy):
 
 
 def _comment_events(pr, start, end, policy, shown):
-    """comment_given for each substantial human non-author comment; one
-    "nudged" (shown, never counted) for the first short comment made
-    while the PR was inactive (rules.inactive_at). Other short comments
-    are ignored."""
+    """comment_given for each substantial human non-author comment that
+    is not a template; one "nudged" (shown, never counted) for the first
+    template comment or the first short comment made while the PR was
+    inactive (rules.inactive_at). Other short comments are ignored."""
     out, nudged = [], not shown
-    for t, substantial in sorted(human_comments(pr, policy)):
+    for t, substantial, template, text_hash in sorted(human_comments(pr, policy)):
         if not in_window(t, start, end):
             continue
-        if substantial:
-            out.append({"kind": "comment_given", "at": t})
-        elif not nudged and inactive_at(pr, t, policy):
+        if substantial and not template:
+            out.append({"kind": "comment_given", "at": t, "substantive": True, "text_hash": text_hash})
+        elif not nudged and (template or inactive_at(pr, t, policy)):
             out.append({"kind": "nudged", "at": t})
             nudged = True
     return out
@@ -169,7 +201,8 @@ def outcome_events(pr, start, end, policy, shown=True):
         found.append(_merged_event(pr, policy))
     for r in pr.get("reviews") or []:
         if in_window(r["at"], start, end) and review_kind(r, author, policy) == "review":
-            found.append({"kind": "review_given", "at": ts(r["at"]), "state": r["state"]})
+            found.append({"kind": "review_given", "at": ts(r["at"]), "state": r["state"],
+                          "substantive": is_substantive_review(r, policy)})
     found.extend(_comment_events(pr, start, end, policy, shown))
     closed_at = ts(pr.get("closed_at"))
     if pr.get("state") == "CLOSED" and not merged_at and closed_at and start <= closed_at < end:
@@ -214,22 +247,24 @@ def review_rounds(pr, start, end, policy):
     after the last event of the previous round. A round that began before
     the window (a round event before start with no author response since)
     is not counted again inside the window (N3). Round k in the window is
-    worth w / 2**(k-1), w = rules.size_weight (1 when off). The first
-    decision_recorded event earns DECISION_POINTS on its own, outside the
-    rounds. A PR's total in a window is capped at ROUND_CAP * w.
+    worth w * first_round * round_ratio**(k-1), w = rules.size_weight (1
+    when off). The first decision_recorded event earns decision_points on
+    its own, outside the rounds. A PR's total in a window is capped at
+    pr_cap * w (policy fields).
     Returns [{kind: "round"|"decision", round, at, event, weight, points}]
     in time order; event is the outcome kind that earned the entry,
     points are already capped.
     """
     w = size_weight(pr, policy)
     entries = [{"kind": "round", "round": k + 1, "at": e["at"], "event": e["kind"], "weight": w,
-                "value": w / (2 ** k)}
+                "value": w * policy.first_round * policy.round_ratio ** k,
+                "substantive": bool(e.get("substantive")), "text_hash": e.get("text_hash") or ""}
                for k, e in enumerate(_round_starts(pr, start, end, policy))]
     decisions = [o for o in outcome_events(pr, start, end, policy, shown=False) if o["kind"] == "decision_recorded"]
     if decisions:
         entries.append({"kind": "decision", "round": None, "at": decisions[0]["at"], "event": "decision_recorded",
-                        "weight": 1.0, "value": DECISION_POINTS})
-    total, cap = 0.0, ROUND_CAP * w
+                        "weight": 1.0, "value": policy.decision_points})
+    total, cap = 0.0, policy.pr_cap * w
     for e in sorted(entries, key=lambda e: e["at"]):
         e["points"] = max(0.0, min(e.pop("value"), cap - total))
         total += e["points"]

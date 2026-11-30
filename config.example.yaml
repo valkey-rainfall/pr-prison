@@ -9,14 +9,11 @@ repos:
     - valkey-io/valkey-doc
     - valkey-io/valkey-io.github.io
 
-# Automation accounts. Never counted as human reviewers or commenters.
-# Logins ending in "[bot]" and GraphQL actors of type Bot are bots too.
-bots:
-  - coderabbitai
-  - valkey-review-bot
-  - copilot-pull-request-reviewer
-  - github-actions
-  - valkeyrie-ops
+# Scoring rules (points, levels, bounty, bots, comment length, size
+# weight, author_stale_days) live in the rules file, which the collector
+# re-reads while it runs; see rules.example.yaml. The same keys are also
+# accepted here; a key in the rules file wins.
+rules_file: rules.yaml   # a missing file is fine (defaults)
 
 # Times: ISO 8601 with an offset, or relative to process start
 # ("now", "now-4h", "now+30m", "now-7d") for rehearsals. The CLI flags
@@ -42,33 +39,7 @@ poll:
   page_size: 25          # 50 has returned HTTP 502 with heavy fields
   overlap_seconds: 300
   secondary_snapshot_seconds: 1800   # secondary repos: repair pass this often (their delta runs every poll)
-
-# Room-wide levels on review-round points (round k on a PR is worth
-# 1/2^(k-1), at most 2.0 per PR per window; a decision label earns its
-# own 1.0 inside that cap). The levels never end: step k
-# is first_step * ratio^(k-1) points, and level n needs the sum of the
-# first n steps. Room: 10, 25, 47.5, 81.25, ... points.
-levels:
-  room: {first_step: 10, ratio: 1.5}
-  global: {first_step: 30, ratio: 1.5}
-
-# Every submitted human review (approve, request changes, or a comment
-# with a body or a new inline thread) is a review outcome. An issue
-# comment, or a review whose inline comments are all thread replies, is
-# a review outcome only when it is substantial: at least this many
-# characters without quoted ("> ") lines, or a ```suggestion block.
-# A short one on an inactive PR is shown as "nudged" (0 points).
-substantial_comment_min_chars: 80
-
-# Weight round points and the 2.0 per-PR cap by PR size (additions +
-# deletions). PENDING an owner decision, so it is off. Quote "on"/"off"
-# or use true/false. Bands: [max lines (exclusive) or null, weight].
-size_weight: "off"
-size_weight_bands:
-  - [50, 1]
-  - [300, 1.5]
-  - [1000, 2]
-  - [null, 3]
+  review_backfill_days: 180          # bounty: one-time backfill of review times (>= 56 for measure-k)
 
 series:
   room_seconds: 60          # burn-down: min seconds between unchanged samples
@@ -84,7 +55,6 @@ ci:
   commits_per_run: 30
 
 pool_size: 8
-author_stale_days: 14    # author's court this long without author activity -> needs_nudge
 history_weeks: 8
 session_log_dir: sessions
 cache_file: cache.json

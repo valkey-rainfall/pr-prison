@@ -21,7 +21,8 @@ it keeps rendering until the new screen replaces it.
 3. **Show whose turn it is.** Every open PR is in the author's,
    reviewer's or TSC's court, merge-ready, or a draft. The headline
    number is how many PRs are in the reviewer's court.
-4. **Repo-agnostic.** Everything project-specific lives in `config.yaml`.
+4. **Repo-agnostic.** Everything project-specific lives in `config.yaml`
+   and the rules file (`rules.yaml`).
 
 ## The clear-next-step rule
 
@@ -50,6 +51,29 @@ because reading `replyTo` in the main query costs 14 times more.
 and not a GraphQL actor of type Bot. A PR counts once per window
 (`prs_with_outcome`, monotonic).
 
+**Bot comments from a human account.** Issue comments and
+thread-reply-only reviews by a login in `bot_comment_accounts` (default
+`[rainsupreme]`) that contain a `bot_comment_markers` string (default
+`["robo-rain"]`, case-insensitive substring; the owner's automation signs
+"Comment by Robo-Rain, for my human") are bot activity: 0 points, not a
+`nudged` outcome, no feed entry, not a human review. That account's
+other comments and all its submitted reviews stay human. With an empty
+marker list, every comment of the account is bot activity. The
+collector keeps only a `marker_match` flag per comment, never the text
+(the flag is computed when a comment is fetched, so a marker change
+applies to comments fetched after it).
+
+**Template comments.** Every issue comment carries a 16-character hash
+of its normalized text (quoted lines and marker lines removed, @mentions
+and numbers removed, lower case, spaces collapsed); the text is never
+kept. A human non-author comment whose hash appears on at least
+`template_min_prs` (3) distinct PRs in the data (every window's span
+together) is a template: it counts as `nudged`, 0 points, whatever its
+length or author. Comments that are already bot activity (bots, signed
+Robo-Rain comments) stay bot activity. Copies scored before the third
+one appeared are set back to 0 points when it appears: the one exception
+to "a scored event never changes" (reached levels still stay).
+
 **Author response** = a commit whose git author is the PR author (not a
 "Merge branch ..." merge from the base branch), a force push by the PR
 author, or a comment or review by the PR author. Commits by anyone else
@@ -60,16 +84,74 @@ comment_given, merged_after_review or closed_with_reason events on a PR
 with no author response in between. A new round starts after the
 author responds. A round that began before the window (such an event
 before the window start and no author response since) earns nothing
-again inside the window. Round k is worth 1/2^(k-1) points; the first
-decision_recorded on a PR earns 1.0 on its own; the total is capped at
-2.0 per PR per window. With `size_weight: on` (PENDING an owner
+again inside the window. Round k is worth `first_round` x
+`round_ratio`^(k-1) points (1, 0.5, 0.25, ...); the first
+decision_recorded on a PR earns `decision` (1.0) on its own; the total
+is capped at `per_pr_cap` (2.0) per PR per window (rules key `points`). With `size_weight: on` (PENDING an owner
 decision, default off) rounds and the cap are multiplied by a size
 weight from additions + deletions (<50: 1, 50-299: 1.5, 300-999: 2,
 1000 and more: 3; `size_weight_bands`); the decision point is not
-weighted. Scored rounds are kept in the cache, so points
-never go down. Levels never end: step k costs `first_step *
-ratio^(k-1)` points (room 10, 15, 22.5, ... so levels at 10, 25, 47.5, ...; global steps 30, 45, 67.5, ...),
-and a reached level is never lost.
+weighted. Each scored round is locked in the cache when it is first
+scored, so its points never change, with one exception: copies of a
+template comment (see above). Levels never end:
+step k costs `first_step * ratio^(k-1)` points (room 10, 15, 22.5, ...
+so levels at 10, 25, 47.5, ...; global steps 30, 45, 67.5, ...), and a
+reached level is never lost.
+
+**Bounties.** A round's points are multiplied by the PR's bounty at the
+moment of the review, and that number is locked into the round:
+`multiplier = 1 + effort x (1 + neglect)`.
+
+- `effort` in [0, 1] = clamp((log10(effective_lines) - 1) / 2, 0, 1),
+  plus `core_bonus` (0.2) when a changed file is in a core path, clamped
+  to 1. In valkey-io/valkey, `*.md`, `deps/` and `src/commands.def` are
+  ignored and `tests/` and `src/unit/` count at half; core paths are
+  `src/cluster*`, `src/replication.c`, `src/rdb*`, `src/aof*`,
+  `src/networking.c`, `src/zmalloc*`, `src/defrag*`, `src/server.c`,
+  `src/module*`. Doc and website repos count every file
+  (`bounty.repos` in the rules).
+- `neglect` = min(passed_over / `k`, `neglect_cap`). passed_over is the
+  number of OTHER PRs, over every in-scope repo, that got a submitted
+  human non-author review since the neglect start: the latest of the
+  PR entering the reviewer's court (its creation, or the last author
+  response after the last feedback) and the last such review on the PR
+  itself. Any human review restarts the clock, even when the turn stays
+  with the reviewers. `k` defaults to 352 (`pr-prison measure-k` measures it:
+  distinct PRs reviewed in the last 8 weeks / 2); `neglect_cap` is 2, so
+  multipliers stay in 1.0 - 4.0.
+- Only PRs in the reviewer's court get a bounty. needs_nudge PRs and PRs
+  in any other court get 1.0. Decision points are never multiplied.
+- `bounty_requires_substance` (default true): the bounty applies only to
+  a review with at least one inline comment or a body of at least
+  `substantial_comment_min_chars`, or to a substantial comment. An empty
+  approval or a short "please hold" earns its base point with
+  multiplier 1.0. A merge or a close gets a bounty only when a review or
+  comment that made it count is substantive.
+- `state.json` `bounties` lists the open reviewer's-court PRs whose live
+  multiplier is at least `list_min` (1.5), for the shared-pool card.
+
+The defaults were calibrated on the Valkey backlog on 2026-11-30 (345
+reviewer's-court PRs: mean multiplier about 1.5, max 4.0).
+
+**Rules file and versions.** The scoring rules (`points`,
+`substantial_comment_min_chars`, `size_weight`, `size_weight_bands`,
+`levels`, `bounty`, `bounty_requires_substance`, `bots`,
+`bot_comment_accounts`, `bot_comment_markers`, `template_min_prs`,
+`author_stale_days`) can be set in `config.yaml`
+and in `rules.yaml` (`rules_file`; a key there replaces the same
+config.yaml key). The collector re-reads the rules file on every poll
+when its modification time changed and is at least 2 seconds old (a
+newer file is read on the next poll). **Edit a copy, then `mv` it over
+`rules.yaml`**, so the collector never reads a half-written file. A
+valid change adds a rule version (`state.json` `rules`,
+`rules_changed_at`); an invalid file keeps the old rules, adds an error
+("rules file"), and shows its error in `rules.file_error` until a valid
+file loads. Changes are never
+retroactive: every event is scored with the version in force at the
+event's time, an event already scored keeps its points, and a new level
+rule applies only to levels not reached yet. So an event that happened
+before a change but is first seen after it (search lag, a restart)
+still uses the old rules.
 
 **Repos.** The secondary repos (`repos.secondary`) earn points by the
 same rules, so window points and levels are the sum over every repo
@@ -99,6 +181,16 @@ reviewDecision APPROVED -> `merge_ready`; otherwise `reviewer`. A PR in
 the author's court with no author activity for more than
 `author_stale_days` (14) is `reviewer` with reason `needs_nudge`.
 
+**Nudges restart the author's clock.** A nudge is an issue comment by
+anyone but the PR author (a human, a bot, or a `bot_comment_accounts`
+login), or a thread-reply-only review by a non-author. A nudge on a PR
+in the author's court or needs_nudge puts it back in the author's court
+with a fresh `author_stale_days` clock (0 points, as before). When that
+clock runs out with no author response, the turn is
+`abandoned_candidate` (reason `no_response_after_nudge`): its own court
+bucket `possibly_abandoned`, not the reviewer's court. An author
+response hands the PR back to the reviewer as usual.
+
 The ideas behind this classifier (feedback hands the PR to the author,
 an author response hands it back, approvals go stale on a new push, TSC
 labels own the PR) come from the event-sourced reviewer state machine in
@@ -124,7 +216,13 @@ pr-prison snapshot --out state.json --room-start now-4h --room-end now \
 
 # Keep state.json current, and serve the page on 127.0.0.1:
 pr-prison serve
+
+# Measure the bounty K from the last 8 weeks of reviews:
+pr-prison measure-k
 ```
+
+Copy `rules.example.yaml` to `rules.yaml` to change scoring rules while
+the collector runs.
 
 `serve` binds to 127.0.0.1 only. There is no authentication, which is
 acceptable only because of the loopback bind; do not change it without

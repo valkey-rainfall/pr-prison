@@ -5,15 +5,14 @@ from helpers import T0
 
 from pr_prison.levels import (
     VICTORIES,
-    merge_scored,
     sample_points,
-    scored_list,
     threshold,
     update_levels,
     update_victories,
     victory_checks,
 )
 from pr_prison.rules import iso, ts
+from pr_prison.scoring import scored_list
 
 ROOM = {"first_step": 10, "ratio": 1.5}
 
@@ -81,29 +80,17 @@ class TestUpdateLevels:
 
     def test_level_time_is_capped_at_now(self):
         reached, _ = update_levels(ROOM, [(m(50), 10.0)], {}, m(40))
-        assert reached["1"] == iso(m(40))
+        assert reached["1"] == {"at": iso(m(40)), "threshold": 10.0}
 
     def test_no_pace_field(self):
         _, s = update_levels(ROOM, scored(5), {}, m(10))
         assert not any("rate" in k or "pace" in k or "per_" in k for k in s)
 
 
-class TestMergeScored:
-    def test_keeps_higher_earlier_rounds(self):
-        old = {"1": [{"at": iso(m(1)), "points": 1.0}, {"at": iso(m(5)), "points": 0.5}]}
-        new = merge_scored(old, {"1": [{"at": iso(m(1)), "points": 1.0}]})
-        assert new == old
-
-    def test_takes_fresh_when_not_lower(self):
-        fresh = {"1": [{"at": iso(m(1)), "points": 1.0}, {"at": iso(m(9)), "points": 0.5}],
-                 "2": [{"at": iso(m(3)), "points": 1.0}]}
-        new = merge_scored({"1": [{"at": iso(m(1)), "points": 1.0}]}, fresh)
-        assert new == fresh
-
-    def test_pr_missing_from_fresh_is_kept(self):
-        old = {"7": [{"at": iso(m(1)), "points": 1.0}]}
-        assert merge_scored(old, {}) == old
-        assert scored_list(old) == [(m(1), 1.0)]
+class TestScoredList:
+    def test_flattens_every_pr(self):
+        old = {"7": [{"at": iso(m(1)), "points": 1.0}], "8": [{"at": iso(m(2)), "points": 0.5}]}
+        assert sorted(scored_list(old)) == [(m(1), 1.0), (m(2), 0.5)]
 
 
 class TestPointsSeries:

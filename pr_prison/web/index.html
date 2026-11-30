@@ -1069,7 +1069,7 @@ async function refresh() {
     var r = await fetch("state.json", {cache: "no-store"});
     if (!r.ok) throw new Error("HTTP " + r.status);
     var s = await r.json();
-    if (!s || s.schema_version !== 3 || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
+    if (!s || (s.schema_version !== 3 && s.schema_version !== 4) || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
     state = s; loadError = null;
   } catch (e) {
     loadError = String(e && e.message || e);   // keep the last good data on screen
