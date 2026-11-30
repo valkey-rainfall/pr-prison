@@ -80,7 +80,7 @@ DEFAULT_BOUNTY = {
 
 RULE_KEYS = ("bots", "bot_comment_accounts", "bot_comment_markers", "template_min_prs", "author_stale_days",
              "substantial_comment_min_chars", "points", "size_weight", "size_weight_bands",
-             "levels", "bounty")
+             "levels", "bounty", "bounty_requires_substance")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -92,6 +92,7 @@ class Bounty:
     core_bonus: float = 0.2
     list_min: float = 1.5
     repos: tuple = ()     # ((repo, {ignore, half, core}), ...)
+    requires_substance: bool = True   # rule key bounty_requires_substance
 
     def effort_paths(self, repo):
         """{ignore, half, core} pattern lists for one repo (empty when
@@ -195,12 +196,13 @@ def _effort_repos(given):
     return tuple(out)
 
 
-def _bounty(given):
+def _bounty(given, requires_substance=True):
     b = merge_keys(DEFAULT_BOUNTY, given, "bounty")
     nums = {k: float(b[k]) for k in ("k", "neglect_cap", "core_bonus", "list_min")}
     if nums["k"] <= 0 or nums["neglect_cap"] < 0 or not 0 <= nums["core_bonus"] <= 1:
         raise ValueError("bounty needs k > 0, neglect_cap >= 0 and core_bonus in [0, 1]")
-    return Bounty(enabled=on_off(b["enabled"], "bounty.enabled"), repos=_effort_repos(b["repos"]), **nums)
+    return Bounty(enabled=on_off(b["enabled"], "bounty.enabled"), repos=_effort_repos(b["repos"]),
+                  requires_substance=on_off(requires_substance, "bounty_requires_substance"), **nums)
 
 
 def build_rules(raw):
@@ -233,7 +235,8 @@ def build_rules(raw):
         comment_markers=_markers(raw.get("bot_comment_markers", DEFAULT_BOT_COMMENT_MARKERS)),
         template_min_prs=template,
     )
-    return Rules(policy=policy, levels=_levels(raw.get("levels")), bounty=_bounty(raw.get("bounty")))
+    return Rules(policy=policy, levels=_levels(raw.get("levels")),
+                 bounty=_bounty(raw.get("bounty"), raw.get("bounty_requires_substance", True)))
 
 
 def rules_hash(raw):
@@ -269,6 +272,9 @@ def _mtime(path):
 
 # What an invalid rules file raises (bad values, wrong types, bad YAML).
 INVALID = (ValueError, TypeError, yaml.YAMLError)
+# A rules file changed less than this long ago is read on a later poll,
+# so an editor that writes in place is not read half-written.
+SETTLE_SECONDS = 2
 
 class RuleBook:
     """Rule versions in force over time.
@@ -286,8 +292,10 @@ class RuleBook:
         self.store.setdefault("versions", [])
         self.mtime = None
         self.errors = []
+        self.file_error = None    # text of the last invalid rules file, until a valid one loads
         self._built = {}
         if not self.store["versions"]:
+            self.mtime = _mtime(self.path) if self.path else None   # this read is version 1
             self._append(self._read_or_base(), now, [])
         self.reload(now)
 
@@ -302,7 +310,8 @@ class RuleBook:
         try:
             return self._load()
         except INVALID as e:
-            self.errors.append(f"rules file: {str(e)[:200]}")
+            self.file_error = f"rules file invalid, using config.yaml rules: {str(e)[:200]}"
+            self.errors.append(self.file_error)
             return dict(self.base)
 
     def _append(self, raw, now, changed):
@@ -317,12 +326,16 @@ class RuleBook:
         mtime = _mtime(self.path) if self.path else None
         if mtime == self.mtime:
             return False
+        if mtime is not None and now.timestamp() - mtime < SETTLE_SECONDS:
+            return False    # may still be being written; read it on the next poll
         self.mtime = mtime
         try:
             raw = self._load()
         except INVALID as e:
-            self.errors.append(f"rules file invalid, kept version {self.current_version}: {str(e)[:200]}")
+            self.file_error = f"rules file invalid, kept version {self.current_version}: {str(e)[:200]}"
+            self.errors.append(self.file_error)
             return False
+        self.file_error = None
         last = self.store["versions"][-1]
         if rules_hash(raw) == last["hash"]:
             return False
@@ -368,7 +381,7 @@ class RuleBook:
         """state.json `rules`: current version and every version
         without the raw values."""
         vs = self.store["versions"]
-        return {"current_version": self.current_version,
+        return {"current_version": self.current_version, "file_error": self.file_error,
                 "versions": [{"version": v["version"], "effective_at": v["effective_at"],
                               "changed": list(v["changed"])} for v in vs]}
 

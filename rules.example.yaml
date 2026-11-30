@@ -82,6 +82,11 @@ levels:
 # Per-repo path patterns (fnmatch; "*" also matches "/"): `ignore`
 # files count 0 lines, `half` files half. Repos not listed count every
 # file in full (doc and website repos).
+# Only a substantive review (an inline comment, or a body of at least
+# substantial_comment_min_chars), a substantial comment, or a merge or
+# close made to count by one gets the bounty; others use 1.0.
+bounty_requires_substance: true
+
 bounty:
   enabled: true
   k: 352

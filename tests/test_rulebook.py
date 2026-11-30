@@ -77,7 +77,7 @@ class TestRuleBook:
         assert book.current_version == 1
         assert book.current.policy.stale_days == 7          # the file wins
         assert book.current.policy.comment_min_chars == 40  # config.yaml keeps the rest
-        assert book.state_block() == {"current_version": 1,
+        assert book.state_block() == {"current_version": 1, "file_error": None,
                                       "versions": [{"version": 1, "effective_at": "2026-12-11T19:00:00Z",
                                                     "changed": []}]}
         assert book.changed_at() is None

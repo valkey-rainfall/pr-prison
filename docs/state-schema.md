@@ -55,6 +55,10 @@ file"). Edge cases:
   (search lag, a restart) is scored with the OLD version.
 - A scored entry is locked: its points, bounty, effort and neglect never
   change, even if the rules, the bot lists or the PR data change later.
+  The one exception: a comment_given entry whose text becomes a template
+  (a third copy appears) is set to 0 points. Reached levels stay.
+- The rules file is read only when its mtime is at least 2 s old; a newer
+  file waits for the next poll. Edit a copy, then mv it over rules.yaml.
   A late event with an earlier time than locked entries gets what is
   left of the per-PR cap.
 - Levels: a reached level keeps its threshold. Level n+1 needs level n's
@@ -68,7 +72,10 @@ file"). Edge cases:
 Bounty multiplier: `1 + effort x (1 + neglect)`, taken at the time of
 each round-opening event and locked into it; 1.0 for needs_nudge PRs,
 PRs not in the reviewer's court, decisions, and when `bounty.enabled`
-is off. effort = clamp((log10(effective_lines) - 1) / 2, 0, 1) +
+is off. With `bounty_requires_substance` (default true) only a
+substantive event gets a bounty: a review with an inline comment or a
+body of at least substantial_comment_min_chars, a substantial comment,
+or a merge or close made to count by one; others use 1.0. effort = clamp((log10(effective_lines) - 1) / 2, 0, 1) +
 core_bonus (0.2) if a changed file is in a core path, clamp 1; neglect =
 min(passed_over / k, neglect_cap) with k 352 and cap 2. passed_over =
 other PRs (all in-scope repos) with a submitted human non-author review
@@ -120,10 +127,12 @@ windows.<room|global|pre_meeting>:
                         non-author issue comment (any length) whose
                         normalized text hash (quoted and marker lines,
                         @mentions and numbers removed, lower case) is on
-                        at least template_min_prs (3) distinct PRs.
-                        Each copy is a "nudged" event, 0 points. A copy
-                        scored before the third copy appeared keeps its
-                        locked points
+                        at least template_min_prs (3) distinct PRs
+                        anywhere in the data (all windows' span). Each
+                        copy is a "nudged" event, 0 points. A copy scored
+                        before the third copy appeared is set back to 0
+                        when it appears (the feed then shows it as
+                        nudged)
   nudges                PRs with a "nudged" event (shown, not counted):
                         a short human comment or reply on an inactive PR
                         (turn needs_nudge, or nothing happened on it for
@@ -279,10 +288,12 @@ victories             [{id, title, window, reached_at}]: always all three,
                       A victory is reached at the first poll where its
                       condition holds while its window is "during".
 
-rules                 {current_version, versions: [{version,
+rules                 {current_version, file_error, versions: [{version,
                       effective_at, changed}]}; changed = the top-level
                       rule keys that differ from the previous version
-                      ([] for version 1)
+                      ([] for version 1); file_error = the error text of
+                      an invalid rules file (old rules stay in force),
+                      or null; it stays until a valid file loads
 rules_changed_at      effective_at of the newest version when there is
                       more than one, else null (for a short "rules
                       changed" note on the page)

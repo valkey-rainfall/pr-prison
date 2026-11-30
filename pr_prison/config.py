@@ -32,7 +32,7 @@ DEFAULT_POLL = {
     "page_size": 25,           # 50 per page has returned HTTP 502
     "overlap_seconds": 300,    # delta re-reads this much before the last poll (search index lag)
     "secondary_snapshot_seconds": 1800,  # secondary repos: 30 minute repair pass this often
-    "review_backfill_days": 120,  # bounty: one-time backfill of review times this far back
+    "review_backfill_days": 180,  # bounty: one-time backfill of review times this far back
 }
 
 DEFAULT_SERIES = {

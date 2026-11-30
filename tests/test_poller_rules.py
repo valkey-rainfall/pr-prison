@@ -28,7 +28,7 @@ class TestRuleVersions:
         seed(gql)
         state = c.poll(force_full=True)
         assert state["schema_version"] == 4
-        assert state["rules"] == {"current_version": 1, "versions": [
+        assert state["rules"] == {"current_version": 1, "file_error": None, "versions": [
             {"version": 1, "effective_at": iso(m(60)), "changed": []}]}
         assert state["rules_changed_at"] is None
         assert state["windows"]["room"]["levels"]["points"] == 2.0
@@ -162,3 +162,66 @@ def test_template_comment_on_three_prs_earns_nothing(tmp_path):
     assert room["template_comments"] == 1
     assert room["levels"]["points"] == 2.0          # only PRs 1 and 2, as in seed()
     assert room["by_kind"]["comment_given"] == 0
+
+
+def test_template_copies_split_across_polls_all_end_at_zero(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    body = "Friendly reminder from the review rota: please rebase and answer the open questions on this PR."
+
+    def copy(n, minute):
+        node = {"__typename": "IssueComment", "createdAt": iso(m(minute)), "body": body,
+                "author": {"__typename": "User", "login": "rota-helper"}}
+        gql.open[n] = gql.updated[n] = raw_pr(n, timeline=[node])
+
+    copy(6, 26)
+    copy(7, 27)
+    room = c.poll(force_full=True)["windows"]["room"]
+    assert room["levels"]["points"] == 4.0 and room["levels"]["level"] == 4    # 2 seed PRs + 2 copies
+    assert room["template_comments"] == 0
+    copy(8, 61)
+    clock.t = m(62)
+    room = c.poll()["windows"]["room"]
+    assert room["template_comments"] == 1
+    assert room["levels"]["points"] == 2.0           # all three copies earn 0 now
+    assert room["levels"]["level"] == 4              # a reached level is never lost
+    assert room["by_kind"]["comment_given"] == 0 and room["prs_with_outcome"] == 2
+
+
+class TestRulesFileHandling:
+    def test_a_file_changed_less_than_2_s_ago_is_read_next_poll(self, tmp_path):
+        write_rules(tmp_path, "author_stale_days: 14\n", 1000)
+        clock = Clock(m(60))
+        gql, rest, c = make(tmp_path, clock, ASSIGN)
+        seed(gql)
+        c.poll(force_full=True)
+        write_rules(tmp_path, "author_stale_days: 9\n", m(61).timestamp() - 1)
+        clock.t = m(61)
+        assert c.poll()["rules"]["current_version"] == 1     # 1 s old: maybe still being written
+        clock.t = m(62)
+        state = c.poll()
+        assert state["rules"]["current_version"] == 2 and c.cfg.author_stale_days == 9
+
+    def test_invalid_file_stays_visible_until_a_valid_one_loads(self, tmp_path):
+        write_rules(tmp_path, "author_stale_days: 14\n", 1000)
+        clock = Clock(m(60))
+        gql, rest, c = make(tmp_path, clock, ASSIGN)
+        seed(gql)
+        assert c.poll(force_full=True)["rules"]["file_error"] is None
+        write_rules(tmp_path, "points: {per_pr_cap: -3}\n", 2000)
+        for minute in (61, 62, 63):
+            clock.t = m(minute)
+            state = c.poll()
+            assert "kept version 1" in state["rules"]["file_error"]
+        write_rules(tmp_path, "author_stale_days: 10\n", 3000)
+        clock.t = m(64)
+        state = c.poll()
+        assert state["rules"]["file_error"] is None and state["rules"]["current_version"] == 2
+
+    def test_invalid_file_at_start_is_visible(self, tmp_path):
+        write_rules(tmp_path, "nope: 1\n", 1000)
+        gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+        seed(gql)
+        state = c.poll(force_full=True)
+        assert "using config.yaml rules" in state["rules"]["file_error"]

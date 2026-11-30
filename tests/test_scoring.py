@@ -123,3 +123,64 @@ class TestLevelsAfterAChange:
 
 def test_scored_list():
     assert scored_list({"1": [{"at": iso(m(1)), "points": 2.0}]}) == [(m(1), 2.0)]
+
+
+class TestTemplateCopiesAcrossPolls:
+    def commented(self, h):
+        return pr(size=10, events=[event("comment", 10, actor="rev", body_len=200, suggestion=False, text_hash=h)])
+
+    def test_locked_copy_is_zeroed_when_its_text_becomes_a_template(self):
+        b = book((0, V1))
+        first = score_pr(self.commented("h1"), "1", "o/x", START, END, b, None, None)
+        assert [(e["event"], e["points"], e["text_hash"]) for e in first] == [("comment_given", 1.0, "h1")]
+        later = score_pr(self.commented("h1"), "1", "o/x", START, END, b, first, None, frozenset({"h1"}))
+        assert [(e["points"], e["base"], e.get("zeroed")) for e in later] == [(0.0, 0.0, "template")]
+        other = score_pr(self.commented("h2"), "2", "o/x", START, END, b, None, None, frozenset({"h1"}))
+        assert [e["points"] for e in other] == [1.0]
+
+
+class TestBountyRequiresSubstance:
+    IDX = ReviewIndex({"2": [m(-100)]})
+
+    def scored(self, reviews, raw=None, **kw):
+        p = pr(size=1000, created_days=-30, reviews=reviews, **kw)
+        return score_pr(p, "1", "o/x", START, END, book((0, raw or {})), None, self.IDX)
+
+    def test_empty_approval_earns_its_base_point_without_bounty(self):
+        got = self.scored([review("rev", "APPROVED", 10, body=0)])
+        assert [(e["base"], e["bounty"], e["points"], e["substantive"]) for e in got] == [(1.0, 1.0, 1.0, False)]
+
+    def test_short_changes_requested_gets_no_bounty(self):
+        got = self.scored([review("rev", "CHANGES_REQUESTED", 10, body=35)])
+        assert (got[0]["bounty"], got[0]["points"]) == (1.0, 1.0)
+
+    def test_substantive_review_gets_the_bounty(self):
+        inline = self.scored([review("rev", "APPROVED", 10, body=0, inline=2)])
+        body = self.scored([review("rev", "COMMENTED", 10, body=120)])
+        assert inline[0]["bounty"] > 2 and body[0]["bounty"] > 2 and inline[0]["substantive"]
+
+    def test_rule_off_multiplies_every_review(self):
+        got = self.scored([review("rev", "APPROVED", 10, body=0)], raw={"bounty_requires_substance": False})
+        assert got[0]["bounty"] > 2
+
+    def test_merge_follows_the_review_that_made_it_count(self):
+        # The approval is before the window, then the author pushes, so the merge opens round 1.
+        push = [event("push", -30, actor="auth")]
+        empty = self.scored([review("rev", "APPROVED", -60, body=0)], state="MERGED", merged_min=10, events=push)
+        assert [(e["event"], e["bounty"]) for e in empty] == [("merged_after_review", 1.0)]
+        careful = self.scored([review("rev", "APPROVED", -60, body=0, inline=3)], state="MERGED", merged_min=10,
+                              events=push)
+        assert careful[0]["bounty"] == 2.0      # effort 1, neglect 0: no other review since the push
+
+    def test_close_follows_its_explaining_comment(self):
+        def closed(length):
+            p = pr(size=1000, created_days=-30, state="CLOSED", closed_min=10,
+                   events=[event("comment", -60, actor="rev", body_len=length, suggestion=False),
+                           event("push", -30, actor="auth"),
+                           event("closed", 10, actor="rev", reason="NOT_PLANNED")])
+            return score_pr(p, "1", "o/x", START, END, book((0, {})), None, self.IDX)
+        # The comment is 70 minutes before the close (inside the 24 h explain window).
+        short, long = closed(20), closed(200)
+        assert [e["event"] for e in long] == ["closed_with_reason"]
+        assert [e["bounty"] for e in short if e["event"] == "closed_with_reason"] == [1.0]
+        assert [e["bounty"] for e in long if e["event"] == "closed_with_reason"][0] > 2

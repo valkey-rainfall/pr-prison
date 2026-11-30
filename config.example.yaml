@@ -39,7 +39,7 @@ poll:
   page_size: 25          # 50 has returned HTTP 502 with heavy fields
   overlap_seconds: 300
   secondary_snapshot_seconds: 1800   # secondary repos: repair pass this often (their delta runs every poll)
-  review_backfill_days: 120          # bounty: one-time backfill of review times (>= 56 for measure-k)
+  review_backfill_days: 180          # bounty: one-time backfill of review times (>= 56 for measure-k)
 
 series:
   room_seconds: 60          # burn-down: min seconds between unchanged samples

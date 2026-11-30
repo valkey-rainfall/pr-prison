@@ -67,11 +67,12 @@ applies to comments fetched after it).
 of its normalized text (quoted lines and marker lines removed, @mentions
 and numbers removed, lower case, spaces collapsed); the text is never
 kept. A human non-author comment whose hash appears on at least
-`template_min_prs` (3) distinct PRs in a window is a template: it counts
-as `nudged`, 0 points, whatever its length or author. Comments that are
-already bot activity (bots, signed Robo-Rain comments) stay bot
-activity. Copies scored before the third one appeared keep their points
-(scores are locked).
+`template_min_prs` (3) distinct PRs in the data (every window's span
+together) is a template: it counts as `nudged`, 0 points, whatever its
+length or author. Comments that are already bot activity (bots, signed
+Robo-Rain comments) stay bot activity. Copies scored before the third
+one appeared are set back to 0 points when it appears: the one exception
+to "a scored event never changes" (reached levels still stay).
 
 **Author response** = a commit whose git author is the PR author (not a
 "Merge branch ..." merge from the base branch), a force push by the PR
@@ -91,7 +92,8 @@ decision, default off) rounds and the cap are multiplied by a size
 weight from additions + deletions (<50: 1, 50-299: 1.5, 300-999: 2,
 1000 and more: 3; `size_weight_bands`); the decision point is not
 weighted. Each scored round is locked in the cache when it is first
-scored, so points never go down and never change. Levels never end:
+scored, so its points never change, with one exception: copies of a
+template comment (see above). Levels never end:
 step k costs `first_step * ratio^(k-1)` points (room 10, 15, 22.5, ...
 so levels at 10, 25, 47.5, ...; global steps 30, 45, 67.5, ...), and a
 reached level is never lost.
@@ -119,6 +121,12 @@ moment of the review, and that number is locked into the round:
   multipliers stay in 1.0 - 4.0.
 - Only PRs in the reviewer's court get a bounty. needs_nudge PRs and PRs
   in any other court get 1.0. Decision points are never multiplied.
+- `bounty_requires_substance` (default true): the bounty applies only to
+  a review with at least one inline comment or a body of at least
+  `substantial_comment_min_chars`, or to a substantial comment. An empty
+  approval or a short "please hold" earns its base point with
+  multiplier 1.0. A merge or a close gets a bounty only when a review or
+  comment that made it count is substantive.
 - `state.json` `bounties` lists the open reviewer's-court PRs whose live
   multiplier is at least `list_min` (1.5), for the shared-pool card.
 
@@ -127,13 +135,18 @@ reviewer's-court PRs: mean multiplier about 1.5, max 4.0).
 
 **Rules file and versions.** The scoring rules (`points`,
 `substantial_comment_min_chars`, `size_weight`, `size_weight_bands`,
-`levels`, `bounty`, `bots`, `bot_comment_accounts`,
-`bot_comment_markers`, `author_stale_days`) can be set in `config.yaml`
+`levels`, `bounty`, `bounty_requires_substance`, `bots`,
+`bot_comment_accounts`, `bot_comment_markers`, `template_min_prs`,
+`author_stale_days`) can be set in `config.yaml`
 and in `rules.yaml` (`rules_file`; a key there replaces the same
 config.yaml key). The collector re-reads the rules file on every poll
-when its modification time changed. A valid change adds a rule version
-(`state.json` `rules`, `rules_changed_at`); an invalid file keeps the
-old rules and adds an error ("rules file"). Changes are never
+when its modification time changed and is at least 2 seconds old (a
+newer file is read on the next poll). **Edit a copy, then `mv` it over
+`rules.yaml`**, so the collector never reads a half-written file. A
+valid change adds a rule version (`state.json` `rules`,
+`rules_changed_at`); an invalid file keeps the old rules, adds an error
+("rules file"), and shows its error in `rules.file_error` until a valid
+file loads. Changes are never
 retroactive: every event is scored with the version in force at the
 event's time, an event already scored keeps its points, and a new level
 rule applies only to levels not reached yet. So an event that happened
