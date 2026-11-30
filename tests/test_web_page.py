@@ -308,7 +308,7 @@ def pt_midnight_days(start, end):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_page_renders_a_state_built_by_the_collector(tmp_path):
     state, now = collector_state(tmp_path)
-    assert state["schema_version"] == 3
+    assert state["schema_version"] == 4
     room = render(tmp_path, state, "now=" + now)
     assert room["pageError"] is None and room["loadError"] is None and room["fetched"] == ["state.json"]
     courts = state["windows"]["room"]["courts"]["now"]
