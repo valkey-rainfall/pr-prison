@@ -46,7 +46,19 @@ a{color:var(--link)}
    stale mark never pushes the clock and links to a second row. */
 .hdr{display:flex;align-items:center;gap:1.1rem;flex-wrap:nowrap;white-space:nowrap;min-width:0;overflow:hidden}
 .hdr > *{flex-shrink:0}
+.hdr .hmid{flex-shrink:1;min-width:0;display:flex;align-items:center;gap:1.1rem}
+.hdr .hmid > *{flex-shrink:0}
 .hdr .win{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hdr .marks{display:flex;align-items:center;gap:1.1rem;min-width:0}
+/* World view: its week label is long, so the header always has two lines,
+   the label on top and the stale mark and rules note under it. The height
+   is fixed, so nothing below moves when a mark appears or goes away. On the
+   second line only the rules note may be cut; the stale mark never is. */
+html[data-view="world"] .hdr{height:3.1rem}
+html[data-view="world"] .hdr .hmid{flex-direction:column;align-items:flex-start;gap:0.15rem}
+html[data-view="world"] .hdr .hmid > *{max-width:100%}
+html[data-view="world"] .hdr .marks{min-height:1.7rem}
+html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .brand{font-size:1.7rem;font-weight:800;letter-spacing:0.08em}
 .hdr .repo{font-size:1.1rem;font-weight:600}
 .hdr .win{font-size:1rem;color:var(--muted)}
@@ -113,6 +125,8 @@ ul.list li.two{flex-wrap:wrap}
 .prn{font-weight:800;flex-shrink:0}
 .ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .two .ttl{flex-basis:100%}
+/* the points text gives up width (ellipsis) before the time wraps to its own line */
+.two .pts{flex:1 1 0;max-width:max-content;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .meta{color:var(--muted);flex-shrink:0;font-size:0.9rem}
 .kind{font-weight:700}
 .pts{font-weight:700;color:var(--lvl)}
@@ -156,6 +170,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
   .row2,.cards,.bottom{grid-template-columns:1fr}
   .chart{height:16rem}
   .hdr{flex-wrap:wrap;white-space:normal}
+  html[data-view="world"] .hdr{height:auto}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
@@ -168,9 +183,13 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
     <span class="brand">PR PRISON</span>
     <span class="repo" id="repo"></span>
     <span class="tag hidden" id="demo">DEMO DATA</span>
-    <span class="win" id="win"></span>
-    <span class="stale hidden" id="stale" role="status"></span>
-    <span class="rulesnote hidden" id="rulesnote" role="status"></span>
+    <span class="hmid">
+      <span class="win" id="win"></span>
+      <span class="marks">
+        <span class="stale hidden" id="stale" role="status"></span>
+        <span class="rulesnote hidden" id="rulesnote" role="status"></span>
+      </span>
+    </span>
     <span class="clock" id="clock"></span>
     <span class="upd" id="upd"></span>
     <nav class="views" aria-label="View">
@@ -404,6 +423,7 @@ function renderHeader() {
   stale.classList.toggle("hidden", !msg);
   if (!s) { $("clock").textContent = "Waiting for data"; return; }
   var view = currentView(), room = s.windows.room, g = s.windows.global || {};
+  document.documentElement.setAttribute("data-view", view);   // the world header is two lines (CSS)
   $("repo").textContent = s.primary_repo || "";
   $("demo").classList.toggle("hidden", !s.demo);
   ["room", "world"].forEach(function (v) {
@@ -865,23 +885,26 @@ var REASON = {
   major_decision: "TSC decision",
   reviewer_replied: "reviewer replied"
 };
-// What a feed event earned in the shown window, as text: "+1.5 (round 1)",
-// "+1.0 (decision)", "+0 (same round)", with ", size x1.5" when the size
-// weight is not 1. Reads score[window], else breakdown / points. Nudges
-// earn nothing and say so in their kind word, so they get no points text.
+// What a feed event earned in the shown window, as text: "+2.4 (bounty x2.4)",
+// "+0.5 (round 2)", "+1.0 (decision)", "+0 (same round)". The parts go from
+// most to least telling: bounty, size weight (when not 1), then the round,
+// which shows only from round 2 on (most events open round 1). A cut row
+// (ellipsis, .two .pts) so loses the round text first, never the bounty.
+// Reads score[window], else breakdown / points. Nudges earn nothing and say
+// so in their kind word, so they get no points text.
 function eventPoints(e, win) {
   if (e.kind === "nudged") return "";
   var sc = (e.score && e.score[win]) || e.breakdown || (e.points !== undefined ? {points: e.points} : null);
   var p = sc ? num(sc.points) : null;
   if (p === null) return "";
   var txt = p === 0 ? "+0" : "+" + (p === Math.round(p) ? p.toFixed(1) : String(trimNum(p)));
-  var round = sc.round === undefined ? null : num(sc.round), w = num(sc.weight), why;
-  if (e.kind === "decision_recorded" && round === null) why = p > 0 ? "decision" : "decision already counted";
-  else why = round !== null ? "round " + round : (sc.round === undefined ? null : "same round");
-  if (w !== null && w !== 1) why = (why ? why + ", " : "") + "size x" + trimNum(w);
-  var b = num(sc.bounty);   // schema 4: the multiplier locked into the round
-  if (b !== null && Math.abs(b - 1) > 1e-9) why = (why ? why + ", " : "") + "bounty " + bountyTag(b);
-  return txt + (why ? " (" + why + ")" : "");
+  var round = sc.round === undefined ? null : num(sc.round), w = num(sc.weight), b = num(sc.bounty), why = [];
+  if (b !== null && Math.abs(b - 1) > 1e-9) why.push("bounty " + bountyTag(b));   // schema 4: locked into the round
+  if (w !== null && w !== 1) why.push("size x" + trimNum(w));
+  if (e.kind === "decision_recorded" && round === null) why.push(p > 0 ? "decision" : "decision already counted");
+  else if (round !== null) { if (round >= 2) why.push("round " + round); }
+  else if (sc.round !== undefined) why.push("same round");
+  return txt + (why.length ? " (" + why.join(", ") + ")" : "");
 }
 // Short repo name for an event outside the primary repo ("valkey-doc"), else "".
 function otherRepo(s, repo) {
