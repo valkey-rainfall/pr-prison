@@ -209,9 +209,9 @@ def build_demo_state(phase="during", victories=False):
             "decisions": {"pending_at_start": pending, "decided": decided},
         }
 
-    room_kinds = ({"merged_after_review": 6, "feedback_given": 17, "closed_with_reason": 3, "decision_recorded": 5}
+    room_kinds = ({"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "decision_recorded": 5}
                   if phase == "during" else
-                  {"merged_after_review": 11, "feedback_given": 26, "closed_with_reason": 6, "decision_recorded": 9}
+                  {"merged_after_review": 11, "review_given": 20, "comment_given": 6, "closed_with_reason": 6, "decision_recorded": 9}
                   if phase == "after" else None)
     room = window(ROOM_START, ROOM_END, phase, with_outcome, room_kinds,
                   {"before": None, "during": 7, "after": 15}[phase],
@@ -238,7 +238,7 @@ def build_demo_state(phase="during", victories=False):
     glob.update({"assigned_total": 120, "assigned_open_at_start": room["assigned_open_at_start"],
                  "assigned_with_outcome": with_outcome or 0,
                  "open_at_start": sum(gseries[0][k] for k in COURT_KEYS)})
-    glob["by_kind"] = {"merged_after_review": 24, "feedback_given": 45, "closed_with_reason": 11, "decision_recorded": 3}
+    glob["by_kind"] = {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3}
     glob["courts"] = {"scope": "all open PRs in the primary repo",
                       "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
                       "series": gseries}
@@ -248,7 +248,7 @@ def build_demo_state(phase="during", victories=False):
                               datetime(2026, 12, 9, 20, 0, tzinfo=timezone.utc),
                               datetime(2026, 12, 11, 22, 30, tzinfo=timezone.utc)])
     pre = window(PRE_START, ROOM_START, "during" if phase == "before" else "after", 6,
-                 {"merged_after_review": 1, "feedback_given": 4, "closed_with_reason": 1, "decision_recorded": 0},
+                 {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
                  0, 1, 0, 113)
 
     feed = []
@@ -256,9 +256,9 @@ def build_demo_state(phase="during", victories=False):
     if started:
         for i in range(12):
             at = ref - timedelta(minutes=2 + i * 9)
-            kind = ["feedback_given", "merged_after_review", "feedback_given", "decision_recorded",
-                    "closed_with_reason", "nudged", "thread_reply", "merged_after_review"][i % 8]
-            counted = kind not in ("nudged", "thread_reply")
+            kind = ["review_given", "merged_after_review", "comment_given", "decision_recorded",
+                    "closed_with_reason", "nudged", "review_given", "merged_after_review"][i % 8]
+            counted = kind != "nudged"
             event = {"number": 5650 - i * 37, "title": TITLES[i], "kind": kind, "at": iso(at),
                      "windows": ["room", "global"] if counted else [], "assigned": i % 3 != 2}
             if i == 7:
@@ -266,7 +266,7 @@ def build_demo_state(phase="during", victories=False):
             feed.append(event)
     else:
         for i in range(4):
-            feed.append({"number": 5590 - i * 11, "title": TITLES[12 + i], "kind": "feedback_given",
+            feed.append({"number": 5590 - i * 11, "title": TITLES[12 + i], "kind": "review_given",
                          "at": iso(now - timedelta(hours=3 + i)), "windows": ["pre_meeting", "global"],
                          "assigned": True})
 

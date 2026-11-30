@@ -803,10 +803,13 @@ function renderLevel(vm, s, ph) {
 // ---------- cards ----------
 var KIND = {
   merged_after_review: "merged after review",
-  feedback_given: "feedback given",
+  review_given: "review given",
+  comment_given: "comment given",
   closed_with_reason: "closed with reason",
   decision_recorded: "decision recorded",
   nudged: "nudged (not counted)",
+  // older states: schema 2 and the first schema 3
+  feedback_given: "feedback given",
   thread_reply: "thread reply (not counted)"
 };
 var REASON = {

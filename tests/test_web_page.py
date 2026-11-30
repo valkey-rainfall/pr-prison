@@ -109,6 +109,17 @@ def test_court_layers_order_and_colors():
                 assert dist >= 60, (theme, rows[i][0], rows[j][0], round(dist))
 
 
+def test_page_has_words_for_every_feed_kind():
+    # Every outcome kind in the collector's schema doc (by_kind) and "nudged" has a word on the page.
+    schema = (Path(__file__).resolve().parent.parent / "docs" / "state-schema.md").read_text()
+    block = re.search(r"by_kind\s+\{([^}]*)\}", schema).group(1)
+    kinds = set(re.findall(r"[a-z_]+", block)) | {"nudged"}
+    words = dict(re.findall(r"^\s+(\w+): \"([^\"]+)\"", re.search(r"var KIND = \{(.*?)\};", PAGE, re.S).group(1), re.M))
+    assert kinds <= set(words), kinds - set(words)
+    for kind in ("merged_after_review", "review_given", "comment_given", "closed_with_reason", "decision_recorded"):
+        assert set(build_demo_state("during")["windows"]["room"]["by_kind"]) >= {kind}
+
+
 @pytest.mark.parametrize("phase", sorted(NOW))
 def test_demo_state_shape(phase):
     s = build_demo_state(phase, victories=True)

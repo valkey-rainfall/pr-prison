@@ -10,7 +10,7 @@
   "room": {
    "start": "2026-12-11T19:00:00Z", "end": "2026-12-11T23:00:00Z", "status": "during",
    "prs_with_outcome": 31,
-   "by_kind": {"merged_after_review": 6, "feedback_given": 17, "closed_with_reason": 3, "decision_recorded": 5},
+   "by_kind": {"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "decision_recorded": 5},
    "rereviews": 7, "nudges": 4,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
    "open_at_start": 515,
@@ -44,7 +44,7 @@
   "global": {
    "start": "2026-12-06T10:00:00Z", "end": "2026-12-14T12:00:00Z", "status": "during",
    "prs_with_outcome": 114,
-   "by_kind": {"merged_after_review": 24, "feedback_given": 45, "closed_with_reason": 11, "decision_recorded": 3},
+   "by_kind": {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3},
    "rereviews": 30, "nudges": 10,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
    "open_at_start": 493,
@@ -76,7 +76,7 @@
   "pre_meeting": {
    "start": "2026-12-09T17:00:00Z", "end": "2026-12-11T19:00:00Z", "status": "after",
    "prs_with_outcome": 6,
-   "by_kind": {"merged_after_review": 1, "feedback_given": 4, "closed_with_reason": 1, "decision_recorded": 0},
+   "by_kind": {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
    "rereviews": 0, "nudges": 1,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 6,
    "open_at_start": 515,
@@ -115,9 +115,9 @@
   ]
  },
  "feed": [
-  {"number": 5650, "title": "Fix replica buffer limit check during full sync", "kind": "feedback_given", "at": "2026-12-11T21:03:00Z", "windows": ["room", "global"], "assigned": true},
+  {"number": 5650, "title": "Fix replica buffer limit check during full sync", "kind": "review_given", "at": "2026-12-11T21:03:00Z", "windows": ["room", "global"], "assigned": true},
   {"number": 5613, "title": "Add CLUSTER SLOT-STATS memory-bytes column", "kind": "merged_after_review", "at": "2026-12-11T20:54:00Z", "windows": ["room", "global"], "assigned": true},
-  {"number": 5428, "title": "Allow TLS certificate reload without restart", "kind": "thread_reply", "at": "2026-12-11T20:40:00Z", "windows": [], "assigned": true},
+  {"number": 5428, "title": "Allow TLS certificate reload without restart", "kind": "comment_given", "at": "2026-12-11T20:40:00Z", "windows": ["room", "global"], "assigned": true},
   {"number": 5465, "title": "Free client query buffer after large pipeline", "kind": "nudged", "at": "2026-12-11T20:18:00Z", "windows": [], "assigned": false}
  ],
  "pool": [
