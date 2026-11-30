@@ -10,7 +10,8 @@ Window names: `room` (the meeting), `global` (the week around it),
 not configured). Windows are half-open: start <= t < end.
 
 Changes from version 2: `data_as_of`, `victories`, `backlog.truncated_prs`,
-feed kind `thread_reply` and flag `approved_on_older_head`, turn reason
+outcome kinds `review_given` (replaces `feedback_given`) and
+`comment_given`, feed flag `approved_on_older_head`, turn reason
 `reviewer_replied`, and new `levels` fields (geometric levels, points
 series). `levels.max_level`, `levels.thresholds` and
 `levels.previous_threshold` are gone (`prev_threshold` replaces the last).
@@ -30,13 +31,23 @@ windows.<room|global|pre_meeting>:
   start, end            window bounds
   status                "before" | "during" | "after"
   prs_with_outcome      distinct PRs with a counted outcome (monotonic)
-  by_kind               {merged_after_review, feedback_given,
-                         closed_with_reason, decision_recorded}: the
-                         first counted outcome of each PR (sums to
-                         prs_with_outcome). Show closed_with_reason
-                         apart from reviews if wanted.
+  by_kind               {merged_after_review, review_given,
+                         comment_given, closed_with_reason,
+                         decision_recorded}: the first counted outcome
+                         of each PR (sums to prs_with_outcome). Show
+                         closed_with_reason apart from reviews if wanted.
+                         review_given = any submitted review by a human
+                         who is not the author (approve, request changes,
+                         or a comment with a body or a new inline
+                         thread). comment_given = a substantial issue
+                         comment or review-thread reply (at least
+                         substantial_comment_min_chars = 80 characters
+                         without quoted lines, or a suggestion block).
   rereviews             review rounds after the first, summed over PRs
-  nudges                PRs with a "nudged" event (shown, not counted)
+  nudges                PRs with a "nudged" event (shown, not counted):
+                        a short human comment or reply on an inactive PR
+                        (turn needs_nudge, or nothing happened on it for
+                        author_stale_days)
   assigned_total        PRs in assignments.yaml
   assigned_open_at_start  assigned PRs open at window start (room denominator)
   assigned_with_outcome   of those, PRs with a counted outcome
@@ -61,8 +72,16 @@ windows.<room|global|pre_meeting>:
                         30 / 1.5); level n needs the sum of n steps
                         (room: 10, 25, 47.5, 81.25, ...)
     level               highest level reached (int, monotonic)
-    points              review-round points in the window (float;
-                        scored rounds are persisted, so it never drops)
+    points              points in the window (float; persisted, so it
+                        never drops). Per PR: review round k is worth
+                        w / 2^(k-1) (rounds are review_given,
+                        comment_given, merged_after_review and
+                        closed_with_reason events between author
+                        responses); the first decision_recorded earns
+                        1.0 on its own; total capped at 2.0 * w.
+                        w = 1 unless size_weight is on (then by
+                        additions + deletions: <50 -> 1, <300 -> 1.5,
+                        <1000 -> 2, else 3; size_weight_bands).
     points_floor        floor(points), for display
     prev_threshold      points needed for the current level (0 at level 0)
     next_threshold      points needed for the next level
@@ -113,9 +132,8 @@ turns (whose turn, now):
 feed                  last 20 outcome events, newest first:
                       [{number, title, kind, at, windows, assigned,
                       approved_on_older_head}]
-                      kind: a counted kind, or "nudged" or
-                      "thread_reply" (a reply in a human's review
-                      thread), which are shown and never counted
+                      kind: a counted kind, or "nudged" (shown, never
+                      counted)
                       windows: the windows in which this is the PR's
                       first event of that kind
                       approved_on_older_head: present (true) only on a

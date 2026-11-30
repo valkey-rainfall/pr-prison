@@ -7,7 +7,7 @@ from pr_prison.rules import Policy
 
 BOTS = {"coderabbitai", "valkey-review-bot", "github-actions"}
 P = Policy(bots=frozenset(BOTS))
-LONG = 120  # a summary body length that passes the default min_chars rule
+LONG = 120  # a review body length
 
 
 def at(minutes=0, days=0):
@@ -15,14 +15,14 @@ def at(minutes=0, days=0):
 
 
 def review(user, state, minutes=0, days=0, substantive=True, user_type="User", body=None, inline=0,
-           thread=None, commit="", rid=None):
+           thread=None, commit="", rid=None, reply_len=0, reply_suggestion=False):
     """A review record. substantive=True gives a long summary body;
     False gives no body; body= and inline= set them exactly."""
     r = {"id": rid or f"R{user}{state}{minutes}{days}", "author": user, "author_type": user_type,
          "state": state, "at": at(minutes, days),
          "body_len": (LONG if substantive else 0) if body is None else body, "inline": inline, "commit": commit}
     if thread is not None:
-        r["thread"] = thread
+        r.update(thread=thread, reply_len=reply_len, reply_suggestion=reply_suggestion)
     return r
 
 
@@ -33,7 +33,7 @@ def event(kind, minutes=0, days=0, actor="", actor_type="User", **extra):
 def pr(number=1, author="auth", state="OPEN", reviews=(), events=(), labels=(), created_days=-30,
        merged_min=None, closed_min=None, draft=False, last_commit_days=None, ci="SUCCESS",
        mergeable="MERGEABLE", review_decision="REVIEW_REQUIRED", title=None, last_commit_author=None,
-       head_oid="head"):
+       head_oid="head", size=10):
     return {
         "number": number, "title": title or f"pr {number}", "state": state, "draft": draft,
         "created_at": at(days=created_days), "updated_at": at(),
@@ -43,7 +43,7 @@ def pr(number=1, author="auth", state="OPEN", reviews=(), events=(), labels=(), 
         "review_decision": review_decision, "ci": ci,
         "last_commit_at": at(days=last_commit_days) if last_commit_days is not None else at(days=created_days),
         "last_commit_author": author if last_commit_author is None else last_commit_author,
-        "last_commit_merge": False, "head_oid": head_oid,
+        "last_commit_merge": False, "head_oid": head_oid, "size": size,
         "reviews": list(reviews), "events": list(events),
     }
 

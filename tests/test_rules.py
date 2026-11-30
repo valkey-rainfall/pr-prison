@@ -47,21 +47,24 @@ class TestMergedAfterReview:
 
     def test_review_after_merge_does_not_count(self):
         p = pr(state="MERGED", merged_min=30, reviews=[review("rev", "APPROVED", 40, substantive=False)])
-        assert kinds(p) == []
+        assert kinds(p) == ["review_given"]  # the late review counts, the merge does not
 
 
 class TestFeedback:
     def test_commented_with_body_counts(self):
-        assert kinds(pr(reviews=[review("rev", "COMMENTED", 10)])) == ["feedback_given"]
+        assert kinds(pr(reviews=[review("rev", "COMMENTED", 10)])) == ["review_given"]
 
     def test_commented_empty_does_not_count(self):
-        assert kinds(pr(reviews=[review("rev", "COMMENTED", 10, substantive=False)])) == []
+        active = pr(reviews=[review("rev", "COMMENTED", 10, substantive=False)], last_commit_days=-1)
+        assert kinds(active) == []
 
     def test_changes_requested_counts(self):
-        assert kinds(pr(reviews=[review("rev", "CHANGES_REQUESTED", 10)])) == ["feedback_given"]
+        assert kinds(pr(reviews=[review("rev", "CHANGES_REQUESTED", 10)])) == ["review_given"]
 
-    def test_approval_alone_does_not_count(self):
-        assert kinds(pr(reviews=[review("rev", "APPROVED", 10)])) == []
+    def test_approval_counts_but_keeps_the_turn(self):
+        p = pr(reviews=[review("rev", "APPROVED", 10)], last_commit_days=-1)
+        assert kinds(p) == ["review_given"]
+        assert classify_turn(p, T0 + timedelta(minutes=60), P)["turn"] == "reviewer"
 
     def test_author_review_reply_does_not_count(self):
         assert kinds(pr(reviews=[review("auth", "COMMENTED", 10)])) == []
@@ -99,7 +102,7 @@ class TestClosed:
     def test_bot_closer_does_not_count(self):
         p = pr(state="CLOSED", closed_min=20, events=[event("comment", 19, actor="rev"),
                                                        event("closed", 20, actor="github-actions")])
-        assert kinds(p) == []
+        assert "closed_with_reason" not in kinds(p)
 
     def test_author_comment_counts_only_when_author_closes(self):
         by_other = pr(state="CLOSED", closed_min=20, events=[event("comment", 19, actor="auth"),
@@ -144,7 +147,7 @@ class TestDecisionLabels:
 
 class TestWindowBoundaries:
     def test_start_inclusive_end_exclusive(self):
-        assert kinds(pr(reviews=[review("rev", "COMMENTED", 0)])) == ["feedback_given"]
+        assert kinds(pr(reviews=[review("rev", "COMMENTED", 0)])) == ["review_given"]
         assert kinds(pr(reviews=[review("rev", "COMMENTED", 240)])) == []
         assert kinds(pr(reviews=[review("rev", "COMMENTED", -1)])) == []
 
@@ -159,8 +162,8 @@ class TestFirstOutcomeWins:
         p = pr(state="MERGED", merged_min=50,
                reviews=[review("rev", "COMMENTED", 10), review("rev2", "COMMENTED", 20)])
         outs = outcomes_in_window(p, S, E, P)
-        assert [o["kind"] for o in outs] == ["feedback_given", "merged_after_review"]
-        assert counted_outcome(outs)["kind"] == "feedback_given"
+        assert [o["kind"] for o in outs] == ["review_given", "merged_after_review"]
+        assert counted_outcome(outs)["kind"] == "review_given"
 
 
 def test_labels_at_rebuilds_history():
@@ -262,7 +265,7 @@ class TestNudges:
     def test_real_review_on_needs_nudge_pr_is_feedback(self):
         p = self.stale_pr(reviews=[review("rev", "COMMENTED", 30, substantive=True)])
         outs = outcomes_in_window(p, S, E, P)
-        assert counted_outcome(outs)["kind"] == "feedback_given"
+        assert counted_outcome(outs)["kind"] == "review_given"
         assert "nudged" not in [o["kind"] for o in outs]
 
     def test_comment_on_active_pr_is_not_a_nudge(self):

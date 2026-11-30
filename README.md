@@ -30,26 +30,21 @@ during that window:
 
 | Kind | When |
 |------|------|
-| merged_after_review | merged, with a human non-author review before the merge that is APPROVED, CHANGES_REQUESTED, or passes the feedback test below. A merge whose approvals are all on an older head commit is flagged `approved_on_older_head` in the feed (shown, not counted) |
-| feedback_given | a human non-author review in CHANGES_REQUESTED or COMMENTED state that opens a new inline thread, has inline comments and a body, or is a summary-only review that passes `summary_review_rule` (default `min_chars`: a body of at least 80 characters) |
+| merged_after_review | merged, with a review (see review_given) before the merge. A merge whose approvals are all on an older head commit is flagged `approved_on_older_head` in the feed (shown, not counted) |
+| review_given | any submitted review by a human who is not the PR author: APPROVED, CHANGES_REQUESTED, DISMISSED, or COMMENTED with a body or a new inline thread. No length test |
+| comment_given | a substantial issue comment or review-thread reply (a COMMENTED review with no body whose inline comments are all replies) by a human non-author: at least `substantial_comment_min_chars` (80) characters without quoted (`>`) lines, or a ```` ```suggestion ```` block |
 | closed_with_reason | closed unmerged by a human, with a comment or review by the closer or by a non-author human within 24 h before the close, or closed as DUPLICATE |
 | decision_recorded | a human adds major-decision-approved, major-decision-deferred, stalled, needs-doc-pr or client-changes-needed; or adds major-decision-pending with a non-author human comment within 24 h of the label event |
-| nudged | shown only, never counted: a plain human comment on a PR whose turn is needs_nudge |
-| thread_reply | shown only, never counted: a COMMENTED review with no body whose inline comments are all replies in a human's thread |
+| nudged | shown only, never counted: a short (not substantial) human comment or reply on an inactive PR (turn needs_nudge, or nothing happened on it for `author_stale_days`). Short comments on active PRs are ignored |
 
-A COMMENTED review with no body whose inline comments are all replies
-in a bot's thread is no outcome and does not change the turn. Whether a
-comment is a reply is looked up once per review by id (see
-`fetch.fetch_review_threads`), because reading `replyTo` in the main
-query costs 14 times more.
-
-`summary_review_rule` (config) decides when a summary-only review
-(CHANGES_REQUESTED or COMMENTED, a body, no inline comment) counts:
-`count` (always), `min_chars` (body of at least
-`summary_review_min_chars` characters, default 80; shorter ones are
-plain comments) or `on_author_response` (counted when the PR author
-responds after it, at the time of that response; until then it does
-not move the turn).
+Whose turn uses a narrower test than review_given: CHANGES_REQUESTED, or
+COMMENTED with a body or a new inline thread, hands the PR to the
+author; an approval does not. A reply in a human's thread hands it to
+the author only after an author response; a reply in a bot's thread
+never changes the turn. Whether a review is all replies, and how long
+the replies are, is looked up once per review by id (see
+`fetch.fetch_review_threads`; reply bodies are reduced to a length),
+because reading `replyTo` in the main query costs 14 times more.
 
 "Human" means not a bot: not in the `bots` list, not ending in `[bot]`,
 and not a GraphQL actor of type Bot. A PR counts once per window
@@ -60,14 +55,20 @@ and not a GraphQL actor of type Bot. A PR counts once per window
 author, or a comment or review by the PR author. Commits by anyone else
 are not author responses, but they still make older approvals stale.
 
-**Points and levels.** A review round is one or more counted outcomes on
-a PR with no author response in between. A new round starts after the
-author responds. A round that began before the window (a counted event
+**Points and levels.** A review round is one or more review_given,
+comment_given, merged_after_review or closed_with_reason events on a PR
+with no author response in between. A new round starts after the
+author responds. A round that began before the window (such an event
 before the window start and no author response since) earns nothing
-again inside the window. Round k is worth 1/2^(k-1) points, capped at
-2.0 per PR per window. Scored rounds are kept in the cache, so points
+again inside the window. Round k is worth 1/2^(k-1) points; the first
+decision_recorded on a PR earns 1.0 on its own; the total is capped at
+2.0 per PR per window. With `size_weight: on` (PENDING an owner
+decision, default off) rounds and the cap are multiplied by a size
+weight from additions + deletions (<50: 1, 50-299: 1.5, 300-999: 2,
+1000 and more: 3; `size_weight_bands`); the decision point is not
+weighted. Scored rounds are kept in the cache, so points
 never go down. Levels never end: step k costs `first_step *
-ratio^(k-1)` points (room 10, 15, 22.5, ...; global 30, 45, 67.5, ...),
+ratio^(k-1)` points (room 10, 15, 22.5, ... so levels at 10, 25, 47.5, ...; global steps 30, 45, 67.5, ...),
 and a reached level is never lost.
 
 **Victories** are room-wide milestones, reached once and kept:

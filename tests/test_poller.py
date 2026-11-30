@@ -145,7 +145,7 @@ def test_full_poll_builds_room_level_state(tmp_path):
     room = state["windows"]["room"]
     assert room["status"] == "during"
     assert room["prs_with_outcome"] == 2
-    assert room["by_kind"]["feedback_given"] == 1 and room["by_kind"]["closed_with_reason"] == 1
+    assert room["by_kind"]["review_given"] == 1 and room["by_kind"]["closed_with_reason"] == 1
     assert room["assigned_open_at_start"] == 3 and room["assigned_with_outcome"] == 2
     assert room["levels"]["level"] == 2 and room["levels"]["points"] == 2.0
     assert state["backlog"]["open"] == 4
@@ -229,9 +229,9 @@ def reply_review(number, t, who="reviewer-z"):
             "comments": {"totalCount": 1}, "author": {"__typename": "User", "login": who}}
 
 
-def thread_node(rid, owner, owner_type="User"):
+def thread_node(rid, owner, owner_type="User", body="ok"):
     return {"id": rid, "comments": {"totalCount": 1, "nodes": [
-        {"replyTo": {"author": {"__typename": owner_type, "login": owner}}}]}}
+        {"body": body, "replyTo": {"author": {"__typename": owner_type, "login": owner}}}]}}
 
 
 def test_thread_replies_are_looked_up_once_and_cached(tmp_path):
@@ -244,12 +244,13 @@ def test_thread_replies_are_looked_up_once_and_cached(tmp_path):
     gql.threads["T3-20"] = thread_node("T3-20", "coderabbitai", "Bot")
     state = c.poll(force_full=True)
     assert gql.thread_calls == 1
-    assert state["windows"]["room"]["prs_with_outcome"] == 2  # the bot-thread reply is no outcome
-    assert state["turns"]["assigned_open"]["by_reason"]["first_review"] == 1
+    assert state["windows"]["room"]["prs_with_outcome"] == 2  # a short reply on an active PR is nothing
+    assert state["turns"]["assigned_open"]["by_reason"]["first_review"] == 1  # bot thread: no turn change
     clock.t = m(61)
     c.poll()
     assert gql.thread_calls == 1  # cached by review id
-    assert json.loads((tmp_path / "cache.json").read_text())["threads"] == {"T3-20": "bot"}
+    assert json.loads((tmp_path / "cache.json").read_text())["threads"] == {
+        "T3-20": {"kind": "bot", "len": 2, "suggestion": False}}
 
 
 def test_failed_thread_lookup_is_an_error_and_counts_nothing(tmp_path):
@@ -271,11 +272,11 @@ def test_failed_thread_lookup_is_an_error_and_counts_nothing(tmp_path):
     assert any(e["what"] == "review thread lookup" for e in state["errors"])
     assert state["windows"]["room"]["prs_with_outcome"] == 2
     gql.execute = real
-    gql.threads["T3-20"] = thread_node("T3-20", "writer1")
+    gql.threads["T3-20"] = thread_node("T3-20", "writer1", body="> quoted text is not counted\n" + "y" * 80)
     clock.t = m(61)
     state = c.poll()
-    assert [e["kind"] for e in state["feed"] if e["number"] == 3] == ["thread_reply"]
-    assert state["windows"]["room"]["prs_with_outcome"] == 2  # thread_reply is never counted
+    assert [e["kind"] for e in state["feed"] if e["number"] == 3] == ["comment_given"]
+    assert state["windows"]["room"]["prs_with_outcome"] == 3
 
 
 def test_partial_errors_count_mismatch_and_search_cap_are_reported(tmp_path):

@@ -67,7 +67,7 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
     prs_with_outcome is cumulative and monotonic: a PR counts once per
     window, the first time it reaches a clear next step, and stays counted
     even when that is later undone. Levels use review-round points (see
-    rules.review_rounds) and are monotonic too.
+    outcomes.review_rounds) and are monotonic too.
     """
     status = "before" if now < start else ("during" if now < end else "after")
     t0 = min(start, now)
@@ -86,7 +86,7 @@ def window_block(name, start, end, now, cfg, open_prs, details, assigned, turns,
             if first and n not in counted:
                 counted[n] = {"kind": first["kind"], "at": first["at"]}
             rounds = review_rounds(pr, start, end, cfg.policy)
-            rereviews += max(0, len(rounds) - 1)
+            rereviews += max(0, sum(1 for r in rounds if r["kind"] == "round") - 1)
             if rounds:
                 fresh[str(n)] = [{"at": iso(r["at"]), "points": r["points"]} for r in rounds]
     persisted["counted"][name] = {str(n): {"kind": o["kind"], "at": iso(o["at"])} for n, o in counted.items()}

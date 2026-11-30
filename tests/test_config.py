@@ -17,7 +17,8 @@ def test_defaults_are_the_meeting():
     assert cfg.poll["page_size"] == 25 and cfg.poll["delta_seconds"] == 60
     assert cfg.levels["room"] == {"first_step": 10, "ratio": 1.5}
     assert cfg.levels["global"] == {"first_step": 30, "ratio": 1.5}
-    assert cfg.policy.summary_rule == "min_chars" and cfg.policy.summary_min_chars == 80
+    assert cfg.policy.comment_min_chars == 80 and cfg.policy.size_weight is False
+    assert cfg.policy.size_bands == ((50, 1.0), (300, 1.5), (1000, 2.0), (None, 3.0))
     assert "coderabbitai" in cfg.bot_set
     assert cfg.author_stale_days == 14
 
@@ -63,13 +64,28 @@ def test_levels_validated():
         build_config({**BASE, "levels": {"room": {"steps": 3}}})
 
 
-def test_summary_review_rule_validated():
-    cfg = build_config({**BASE, "summary_review_rule": "count", "summary_review_min_chars": 40})
-    assert cfg.policy.summary_rule == "count" and cfg.policy.summary_min_chars == 40
-    with pytest.raises(ValueError, match="summary_review_rule"):
-        build_config({**BASE, "summary_review_rule": "judge"})
-    with pytest.raises(ValueError, match="summary_review_min_chars"):
-        build_config({**BASE, "summary_review_min_chars": 0})
+def test_comment_and_size_weight_settings():
+    cfg = build_config({**BASE, "substantial_comment_min_chars": 40, "size_weight": "on",
+                        "size_weight_bands": [[100, 1], [None, 2.5]]})
+    p = cfg.policy
+    assert p.comment_min_chars == 40 and p.size_weight is True and p.size_bands == ((100, 1.0), (None, 2.5))
+    assert build_config({**BASE, "size_weight": False}).size_weight is False  # YAML off
+    assert build_config({**BASE, "size_weight": True}).size_weight is True    # YAML on
+
+
+@pytest.mark.parametrize("raw,match", [
+    ({"substantial_comment_min_chars": 0}, "substantial_comment_min_chars"),
+    ({"size_weight": "maybe"}, "size_weight must be on or off"),
+    ({"size_weight_bands": [[100, 1]]}, "size_weight_bands"),
+    ({"size_weight_bands": [[300, 1], [100, 2], [None, 3]]}, "size_weight_bands"),
+    ({"size_weight_bands": [[100, 0], [None, 3]]}, "size_weight_bands"),
+    ({"size_weight_bands": [[None, 1], [None, 3]]}, "size_weight_bands"),
+    ({"size_weight_bands": [7]}, "size_weight_bands items"),
+    ({"summary_review_rule": "count"}, "unknown config keys"),
+])
+def test_comment_and_size_weight_validation(raw, match):
+    with pytest.raises(ValueError, match=match):
+        build_config({**BASE, **raw})
 
 
 def test_example_config_loads():

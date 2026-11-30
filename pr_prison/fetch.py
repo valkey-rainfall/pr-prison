@@ -5,23 +5,27 @@ same PR fields (PR_FIELDS), so both produce the same record:
 
     number, title, state, draft, created_at, updated_at, merged_at,
     closed_at, author, labels, mergeable, review_decision, ci,
-    last_commit_at, last_commit_author, last_commit_merge, head_oid,
+    last_commit_at, last_commit_author, last_commit_merge, head_oid, size,
     truncated {reviews, timeline},
     reviews [{id, author, author_type, state, at, body_len, inline, commit}],
-    events  [{type, at, actor, actor_type, label?, reason?, merge?}]
+    events  [{type, at, actor, actor_type, label?, reason?, merge?,
+              body_len?, suggestion?}]
 
 event types: labeled, unlabeled, closed, reopened, comment, push, commit.
 "push" is a force push (rebase) of the head branch. A "commit" event has
 the commit author's GitHub login as actor ("" when the git author has no
 GitHub account) and merge=True for a merge-from-base headline.
 
-Comment and review bodies are reduced to a length at parse time; no body
-text is kept in memory, the cache or state.json.
+Comment and review bodies are reduced to a length (comments: without
+quoted lines) and a has-suggestion flag at parse time; no body text is
+kept in memory, the cache or state.json. size = additions + deletions.
 
 Thread replies: whether a review's inline comments are replies (and in
 whose thread) is not in PR_FIELDS, because `replyTo` there costs 14
 points per page instead of 1. fetch_review_threads looks it up by review
-id for the few reviews that need it (about 1 point per 100 reviews).
+id for the few reviews that need it, with the reply bodies reduced the
+same way (about 1 point per 100 reviews, body included; measured
+2026-11-30).
 """
 
 from __future__ import annotations
@@ -39,7 +43,7 @@ SEARCH_CAP = 1000
 
 PR_FIELDS = """
   number title state isDraft createdAt updatedAt mergedAt closedAt
-  mergeable reviewDecision
+  mergeable reviewDecision additions deletions
   author { __typename login }
   labels(first: 30) { nodes { name } }
   commits(last: 1) { nodes { commit { oid committedDate %s statusCheckRollup { state } } } }
@@ -114,6 +118,18 @@ def is_merge_headline(headline):
     return (headline or "").startswith(MERGE_HEADLINES)
 
 
+SUGGESTION_FENCE = "```suggestion"
+
+
+def measure_comment(body):
+    """(length without quoted lines, has a suggestion block). Quoted lines
+    start with '>' (after leading spaces). Only these two facts are kept;
+    the text itself is dropped."""
+    text = body or ""
+    own = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">"))
+    return len(own.strip()), SUGGESTION_FENCE in text
+
+
 def _commit_login(commit):
     return (((commit.get("author") or {}).get("user")) or {}).get("login") or ""
 
@@ -148,7 +164,10 @@ def parse_event(item):
     if kind == "ReopenedEvent":
         return {"type": "reopened", "at": item["createdAt"], **base}
     if kind == "IssueComment":
-        return {"type": "comment", "at": item["createdAt"], **base} if (item.get("body") or "").strip() else None
+        length, suggestion = measure_comment(item.get("body"))
+        if not (item.get("body") or "").strip():
+            return None
+        return {"type": "comment", "at": item["createdAt"], "body_len": length, "suggestion": suggestion, **base}
     if kind == "HeadRefForcePushedEvent":
         return {"type": "push", "at": item["createdAt"], **base}
     if kind == "PullRequestCommit":
@@ -189,6 +208,7 @@ def parse_pr(node):
         "last_commit_author": _commit_login(head),
         "last_commit_merge": is_merge_headline(head.get("messageHeadline")),
         "head_oid": head.get("oid") or "",
+        "size": int(node.get("additions") or 0) + int(node.get("deletions") or 0),
         # N1: more items exist than the connection returned; old reviews
         # or events may be missing from this record.
         "truncated": {"reviews": _total(review_conn) > len(review_nodes),
@@ -246,7 +266,7 @@ query($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on PullRequestReview {
       id
-      comments(first: %d) { totalCount nodes { replyTo { author { __typename login } } } }
+      comments(first: %d) { totalCount nodes { body replyTo { author { __typename login } } } }
     }
   }
 }
@@ -255,29 +275,29 @@ THREAD_COMMENTS = 20
 
 
 def classify_threads(node, bots):
-    """'new' when the review opens at least one new inline thread (or its
-    comments could not all be read), 'human' when every inline comment is
-    a reply and at least one is in a human's thread, 'bot' when every
-    inline comment is a reply in a bot's thread."""
+    """{kind, len, suggestion} for one looked-up review.
+
+    kind: "new" when the review opens at least one new inline thread (or
+    its comments could not all be read), "human" when every inline
+    comment is a reply and at least one is in a human's thread, "bot"
+    when every inline comment is a reply in a bot's thread. len and
+    suggestion describe the longest reply (rules.is_substantial)."""
     conn = node.get("comments") or {}
     nodes = [c for c in (conn.get("nodes") or []) if c]
+    sizes = [measure_comment(c.get("body")) for c in nodes]
+    out = {"kind": "new", "len": max((n for n, _ in sizes), default=0),
+           "suggestion": any(sug for _, sug in sizes)}
     # shortcut: a review with more than THREAD_COMMENTS inline comments is
     # treated as a normal review; page the comments if that ever matters.
-    if not nodes or _total(conn) > len(nodes):
-        return "new"
-    owners = []
-    for c in nodes:
-        parent = c.get("replyTo")
-        if not parent:
-            return "new"
-        owners.append(parent.get("author"))
-    if all(is_bot(_login(a), _type(a), bots) for a in owners):
-        return "bot"
-    return "human"
+    if not nodes or _total(conn) > len(nodes) or any(not c.get("replyTo") for c in nodes):
+        return out
+    owners = [c["replyTo"].get("author") for c in nodes]
+    out["kind"] = "bot" if all(is_bot(_login(a), _type(a), bots) for a in owners) else "human"
+    return out
 
 
 def fetch_review_threads(gql, review_ids, bots, batch=100):
-    """{review id: 'new' | 'human' | 'bot'} (see classify_threads)."""
+    """{review id: {kind, len, suggestion}} (see classify_threads)."""
     out = {}
     ids = list(dict.fromkeys(i for i in review_ids if i))
     query = REVIEW_THREADS_QUERY % (RATE_FIELDS, THREAD_COMMENTS)

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from .rules import SUMMARY_RULES, Policy
+from .rules import DEFAULT_SIZE_BANDS, Policy
 
 # Accounts that are automation, not human reviewers. Any login ending in
 # "[bot]" and any GraphQL actor of type Bot is also treated as a bot.
@@ -80,8 +80,9 @@ class Config:
     ci: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_CI))
     pool_size: int = 8
     author_stale_days: int = 14    # author's court this long with no author activity -> needs_nudge
-    summary_review_rule: str = "min_chars"   # see rules.Policy
-    summary_review_min_chars: int = 80
+    substantial_comment_min_chars: int = 80   # see rules.Policy
+    size_weight: bool = False                  # PENDING owner decision; default off
+    size_weight_bands: tuple = DEFAULT_SIZE_BANDS
     history_weeks: int = 8
     session_log_dir: str = "sessions"
     cache_file: str = "cache.json"
@@ -97,12 +98,13 @@ class Config:
     @property
     def policy(self):
         return Policy(bots=frozenset(self.bot_set), stale_days=self.author_stale_days,
-                      summary_rule=self.summary_review_rule, summary_min_chars=self.summary_review_min_chars)
+                      comment_min_chars=self.substantial_comment_min_chars,
+                      size_weight=self.size_weight, size_bands=self.size_weight_bands)
 
 
 TOP_KEYS = {"title", "repos", "bots", "windows", "assignments_file", "poll", "levels",
             "series", "ci", "pool_size", "author_stale_days", "history_weeks", "session_log_dir", "cache_file",
-            "summary_review_rule", "summary_review_min_chars"}
+            "substantial_comment_min_chars", "size_weight", "size_weight_bands"}
 
 _REL = re.compile(r"^now(?:([+-])(\d+)([mhd]))?$")
 
@@ -149,6 +151,36 @@ def _levels(given):
     return levels
 
 
+def _on_off(value, name):
+    """YAML reads a bare on/off as a boolean; accept both spellings."""
+    if isinstance(value, bool):
+        return value
+    if str(value).lower() in ("on", "off"):
+        return str(value).lower() == "on"
+    raise ValueError(f"{name} must be on or off")
+
+
+def _size_bands(given):
+    """[[max lines, weight], ..., [null, weight]] -> ((max, weight), ...).
+    Limits strictly increase; only the last band has no limit."""
+    if given is None:
+        return DEFAULT_SIZE_BANDS
+    bands = []
+    for item in given:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise ValueError("size_weight_bands items must be [max lines or null, weight]")
+        limit, weight = item
+        bands.append((None if limit is None else int(limit), float(weight)))
+    limits = [b[0] for b in bands]
+    ok = (bands and limits[-1] is None and None not in limits[:-1]
+          and all(a < b for a, b in zip(limits[:-2], limits[1:-1]))
+          and all(w > 0 for _, w in bands) and all(x > 0 for x in limits[:-1]))
+    if not ok:
+        raise ValueError("size_weight_bands needs increasing positive limits, positive weights "
+                         "and a last band with limit null")
+    return tuple(bands)
+
+
 def build_config(raw, now=None, overrides=None):
     """Build a Config from a parsed YAML dict. overrides: {room_start: str, ...}."""
     raw = raw or {}
@@ -189,12 +221,9 @@ def build_config(raw, now=None, overrides=None):
         raise ValueError("assignments_sent must be before room start")
 
     levels = _levels(raw.get("levels"))
-    rule = raw.get("summary_review_rule", "min_chars")
-    if rule not in SUMMARY_RULES:
-        raise ValueError(f"summary_review_rule must be one of {', '.join(SUMMARY_RULES)}")
-    min_chars = int(raw.get("summary_review_min_chars", 80))
+    min_chars = int(raw.get("substantial_comment_min_chars", 80))
     if min_chars < 1:
-        raise ValueError("summary_review_min_chars must be at least 1")
+        raise ValueError("substantial_comment_min_chars must be at least 1")
 
     return Config(
         primary_repo=repos["primary"],
@@ -208,8 +237,9 @@ def build_config(raw, now=None, overrides=None):
         ci=_merge(DEFAULT_CI, raw.get("ci"), "ci"),
         pool_size=int(raw.get("pool_size", 8)),
         author_stale_days=int(raw.get("author_stale_days", 14)),
-        summary_review_rule=rule,
-        summary_review_min_chars=min_chars,
+        substantial_comment_min_chars=min_chars,
+        size_weight=_on_off(raw.get("size_weight", "off"), "size_weight"),
+        size_weight_bands=_size_bands(raw.get("size_weight_bands")),
         history_weeks=int(raw.get("history_weeks", 8)),
         session_log_dir=raw.get("session_log_dir", "sessions"),
         cache_file=raw.get("cache_file", "cache.json"),

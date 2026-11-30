@@ -13,26 +13,30 @@ import dataclasses
 from datetime import datetime, timedelta, timezone
 
 PENDING_LABEL = "major-decision-pending"
+# Review states that hand the PR to the author (whose turn).
 FEEDBACK_STATES = {"CHANGES_REQUESTED", "COMMENTED"}
-SUMMARY_RULES = ("count", "min_chars", "on_author_response")
+# Submitted review states. A dismissed review was submitted first.
+REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED"}
+# additions + deletions -> weight; the last band has no upper limit.
+DEFAULT_SIZE_BANDS = ((50, 1.0), (300, 1.5), (1000, 2.0), (None, 3.0))
 
 
 @dataclasses.dataclass(frozen=True)
 class Policy:
     """Rule settings from the config.
 
-    summary_rule decides when a summary-only review (CHANGES_REQUESTED
-    or COMMENTED, a body, no inline comment) is feedback:
-      count               always
-      min_chars           when the body has at least summary_min_chars
-                          characters (shorter ones are plain comments)
-      on_author_response  when the PR author responds after it; it is
-                          counted at the time of that response
+    comment_min_chars: an issue comment or a review-thread reply is a
+    substantial comment when its text, without quoted lines, has at least
+    this many characters, or when it has a suggestion block.
+    size_weight: when True, round points and the per-PR cap are weighted
+    by PR size (additions + deletions) with size_bands [(max lines or
+    None, weight)]: a PR with fewer lines than a band's max gets its weight.
     """
     bots: frozenset = frozenset()
     stale_days: int = 14
-    summary_rule: str = "min_chars"
-    summary_min_chars: int = 80
+    comment_min_chars: int = 80
+    size_weight: bool = False
+    size_bands: tuple = DEFAULT_SIZE_BANDS
 
 
 def ts(value):
@@ -79,46 +83,59 @@ def is_human_other(login, actor_type, author, bots):
 
 # -- what a review is ------------------------------------------------------
 
-THREAD_KINDS = {"new": "feedback", "human": "reply_human", "bot": "reply_bot"}
+THREAD_KINDS = {"new": "review", "human": "reply_human", "bot": "reply_bot"}
 
 
 def review_kind(r, author, policy):
-    """Classify one review for outcomes and turns:
+    """Classify one review:
 
-    None            bot, the PR author, or not CHANGES_REQUESTED/COMMENTED
-    "feedback"      a real review: new inline threads, inline comments
-                    with a body, or a summary that passes summary_rule
-    "summary_wait"  summary-only review under on_author_response
-    "plain"         no body and no inline comment, or a summary shorter
-                    than summary_min_chars: a comment, a nudge at most
+    None            bot, the PR author, or not a submitted review
+    "review"        a review: APPROVED, CHANGES_REQUESTED, DISMISSED, or
+                    COMMENTED with a body or a new inline thread
+    "plain"         COMMENTED with no body and no inline comment
     "reply_human"   COMMENTED, no body, every inline comment is a reply,
-                    at least one in a human's thread
-    "reply_bot"     same, all in bot threads: the human answers a bot
+                    at least one in a human's thread (judged as a comment)
+    "reply_bot"     same, all in bot threads (judged as a comment)
     "reply_unknown" a reply candidate whose thread lookup is not done yet
-                    (not counted until it is known)
+                    (nothing until it is known)
     """
     if not is_human_other(r["author"], r.get("author_type"), author, policy.bots):
         return None
-    if r["state"] not in FEEDBACK_STATES:
+    if r["state"] not in REVIEW_STATES:
         return None
-    body, inline = int(r.get("body_len") or 0), int(r.get("inline") or 0)
-    if inline:
-        if body or r["state"] != "COMMENTED":
-            return "feedback"
-        return THREAD_KINDS.get(r.get("thread"), "reply_unknown")
-    if not body:
+    if r["state"] != "COMMENTED" or r.get("body_len"):
+        return "review"
+    if not int(r.get("inline") or 0):
         return "plain"
-    if policy.summary_rule == "count":
-        return "feedback"
-    if policy.summary_rule == "min_chars":
-        return "feedback" if body >= policy.summary_min_chars else "plain"
-    return "summary_wait"
+    return THREAD_KINDS.get(r.get("thread"), "reply_unknown")
+
+
+def moves_court(r, kind):
+    """A review that hands the PR to the author: CHANGES_REQUESTED, or
+    COMMENTED with a body or a new inline thread. An approval does not."""
+    return kind == "review" and r["state"] in FEEDBACK_STATES
+
+
+def is_substantial(length, suggestion, policy):
+    """A comment that counts as review work (owner rule)."""
+    return bool(suggestion) or int(length or 0) >= policy.comment_min_chars
 
 
 def is_reply_candidate(r):
-    """Reviews whose thread status must be looked up (S1): COMMENTED,
-    empty body, at least one inline comment."""
+    """Reviews whose inline comments must be looked up: COMMENTED, empty
+    body, at least one inline comment."""
     return r["state"] == "COMMENTED" and not r.get("body_len") and int(r.get("inline") or 0) > 0
+
+
+def size_weight(pr, policy):
+    """Point weight of a PR (1.0 when size_weight is off)."""
+    if not policy.size_weight:
+        return 1.0
+    size = int(pr.get("size") or 0)
+    for limit, weight in policy.size_bands:
+        if limit is None or size < limit:
+            return float(weight)
+    return float(policy.size_bands[-1][1])
 
 
 # -- author responses ------------------------------------------------------
@@ -202,6 +219,23 @@ def was_open_at(pr, t):
     return closed is None or closed > t
 
 
+def inactive_at(pr, t, policy):
+    """Is the PR inactive at t: its turn is needs_nudge, or nothing
+    happened on it (no commit, push, comment, label or review by anyone
+    but a bot) for more than stale_days before t."""
+    if classify_turn(pr, None, policy, at=t)["reason"] == "needs_nudge":
+        return True
+    times = [ts(e["at"]) for e in pr.get("events") or []
+             if ts(e["at"]) < t and (e["type"] == "commit" or not is_bot(e.get("actor"), e.get("actor_type"), policy.bots))]
+    times += [ts(r["at"]) for r in pr.get("reviews") or []
+              if ts(r["at"]) < t and not is_bot(r["author"], r.get("author_type"), policy.bots)]
+    head = ts(pr.get("last_commit_at"))
+    if head is not None and head < t:
+        times.append(head)
+    last = max(times) if times else ts(pr["created_at"])
+    return t - last > timedelta(days=policy.stale_days)
+
+
 # -- whose turn ------------------------------------------------------------
 #
 # A deterministic, per-PR "whose turn is it" classifier. The ideas (feedback
@@ -221,16 +255,16 @@ NOT_REVIEWER_ACTIVITY = {"reply_bot", "reply_unknown"}
 
 def court_moves(pr, policy, activity, limit=None):
     """[(time, reason)] of reviewer acts that hand the PR to the author:
-    feedback reviews (reason feedback_given), and replies in a human's
-    thread that come after an author response (reason reviewer_replied).
-    A summary_wait review does not move the court."""
+    CHANGES_REQUESTED and COMMENTED reviews (reason feedback_given), and
+    replies in a human's thread that come after an author response
+    (reason reviewer_replied). Approvals do not move the court."""
     author, out = pr.get("author", ""), []
     for r in pr.get("reviews") or []:
         t = ts(r["at"])
         if not _before(t, limit):
             continue
         kind = review_kind(r, author, policy)
-        if kind == "feedback":
+        if moves_court(r, kind):
             out.append((t, "feedback_given"))
         elif kind == "reply_human" and any(a < t for a in activity):
             out.append((t, "reviewer_replied"))

@@ -43,20 +43,31 @@ poll:
   overlap_seconds: 300
 
 # Room-wide levels on review-round points (round k on a PR is worth
-# 1/2^(k-1), at most 2.0 per PR per window). The levels never end: step k
+# 1/2^(k-1), at most 2.0 per PR per window; a decision label earns its
+# own 1.0 inside that cap). The levels never end: step k
 # is first_step * ratio^(k-1) points, and level n needs the sum of the
 # first n steps. Room: 10, 25, 47.5, 81.25, ... points.
 levels:
   room: {first_step: 10, ratio: 1.5}
   global: {first_step: 30, ratio: 1.5}
 
-# Summary-only reviews (CHANGES_REQUESTED or COMMENTED, a body, no
-# inline comment) count as feedback when:
-#   count               always
-#   min_chars           the body has at least summary_review_min_chars characters
-#   on_author_response  the PR author responds after the review (counted then)
-summary_review_rule: min_chars
-summary_review_min_chars: 80
+# Every submitted human review (approve, request changes, or a comment
+# with a body or a new inline thread) is a review outcome. An issue
+# comment, or a review whose inline comments are all thread replies, is
+# a review outcome only when it is substantial: at least this many
+# characters without quoted ("> ") lines, or a ```suggestion block.
+# A short one on an inactive PR is shown as "nudged" (0 points).
+substantial_comment_min_chars: 80
+
+# Weight round points and the 2.0 per-PR cap by PR size (additions +
+# deletions). PENDING an owner decision, so it is off. Quote "on"/"off"
+# or use true/false. Bands: [max lines (exclusive) or null, weight].
+size_weight: "off"
+size_weight_bands:
+  - [50, 1]
+  - [300, 1.5]
+  - [1000, 2]
+  - [null, 3]
 
 series:
   room_seconds: 60          # burn-down: min seconds between unchanged samples

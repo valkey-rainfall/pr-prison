@@ -3,9 +3,11 @@
     PR_PRISON_TOKEN=$(gh auth token) python3 tests/fixtures/record_fixtures.py
 
 Sanitized before writing: human logins become user1, user2, ... (bots
-keep their login), every body becomes "x" repeated to the same length
-(the rules only use the length), titles are removed, and commit
-headlines keep only the merge-from-base prefix.
+keep their login), every body becomes "x" repeated to its measured
+length (fetch.measure_comment: quoted lines dropped), plus a bare
+suggestion fence when it had one, so the parser measures the same
+numbers; titles are removed, and commit headlines keep only the
+merge-from-base prefix.
 """
 
 from __future__ import annotations
@@ -17,7 +19,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from pr_prison.config import DEFAULT_BOTS  # noqa: E402
-from pr_prison.fetch import MERGE_HEADLINES, PR_FIELDS, REVIEW_THREADS_QUERY, THREAD_COMMENTS  # noqa: E402
+from pr_prison.fetch import (  # noqa: E402
+    MERGE_HEADLINES,
+    PR_FIELDS,
+    REVIEW_THREADS_QUERY,
+    SUGGESTION_FENCE,
+    THREAD_COMMENTS,
+    measure_comment,
+)
 from pr_prison.gql import RATE_FIELDS, GraphQL  # noqa: E402
 from pr_prison.rules import is_bot, is_reply_candidate  # noqa: E402
 
@@ -53,7 +62,8 @@ class Sanitizer:
                 if isinstance(user, dict):
                     self.login(user)
         if isinstance(obj.get("body"), str):
-            obj["body"] = "x" * len(obj["body"].strip())
+            length, suggestion = measure_comment(obj["body"])
+            obj["body"] = "x" * length + ("\n" + SUGGESTION_FENCE if suggestion else "")
         if isinstance(obj.get("messageHeadline"), str):
             head = obj["messageHeadline"]
             obj["messageHeadline"] = next((p + "x" for p in MERGE_HEADLINES if head.startswith(p)), "x")

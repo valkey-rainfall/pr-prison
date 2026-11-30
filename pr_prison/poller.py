@@ -20,7 +20,7 @@ Thread replies (S1): after each fetch, new COMMENTED reviews with an
 empty body and inline comments are looked up by id (fetch_review_threads,
 about 1 point per 100 reviews). The answer is cached by review id,
 because a submitted review does not change, and copied onto the review
-records as `thread`.
+records as `thread`, `reply_len` and `reply_suggestion`.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from .history import history_anchor, rebuild_weekly
 from .metrics import build_state, data_floor, windows_of
 from .rules import is_reply_candidate, iso, ts
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 
 def utcnow():
@@ -173,8 +173,9 @@ class Collector:
                 self._error("review thread lookup", e)
         for pr in records:
             for r in pr.get("reviews") or []:
-                if r.get("id") in known:
-                    r["thread"] = known[r["id"]]
+                info = known.get(r.get("id"))
+                if info:
+                    r["thread"], r["reply_len"], r["reply_suggestion"] = info["kind"], info["len"], info["suggestion"]
 
     def refresh_ci(self, now):
         c = self.cfg.ci
