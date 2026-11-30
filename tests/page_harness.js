@@ -1,0 +1,129 @@
+// Runs the room screen's own script in node against one state.json, with a
+// small stub DOM, and prints what the page put on screen as JSON.
+//
+//   node page_harness.js <page.js> <state.json> <query string>
+//
+// Used by tests/test_web_page.py. The stub covers only the DOM calls the page
+// makes; it has no layout, so sizes are fixed numbers.
+"use strict";
+var fs = require("fs");
+var pageJs = fs.readFileSync(process.argv[2], "utf8");
+var stateText = fs.readFileSync(process.argv[3], "utf8");
+var query = process.argv[4] || "";
+
+function ClassList() { this._s = new Set(); }
+ClassList.prototype.add = function (c) { this._s.add(c); };
+ClassList.prototype.remove = function (c) { this._s.delete(c); };
+ClassList.prototype.contains = function (c) { return this._s.has(c); };
+ClassList.prototype.toggle = function (c, force) {
+  var on = force === undefined ? !this._s.has(c) : !!force;
+  if (on) this._s.add(c); else this._s.delete(c);
+  return on;
+};
+
+function El(tag) {
+  this.tagName = tag;
+  this.children = [];
+  this.parentNode = null;
+  this.attrs = {};
+  this.style = {};
+  this.classList = new ClassList();
+  this._text = "";
+  this.clientWidth = 1200;
+  this.clientHeight = 300;
+  this.scrollHeight = 0;
+  this.offsetWidth = 100;
+}
+Object.defineProperty(El.prototype, "className", {
+  get: function () { return Array.from(this.classList._s).join(" "); },
+  set: function (v) { var cl = this.classList; cl._s.clear(); String(v).split(/\s+/).filter(Boolean).forEach(function (c) { cl.add(c); }); }
+});
+Object.defineProperty(El.prototype, "textContent", {
+  get: function () { return this.children.length ? this.children.map(function (c) { return c.textContent; }).join("") : this._text; },
+  set: function (v) { this.children.forEach(function (c) { c.parentNode = null; }); this.children = []; this._text = v === null || v === undefined ? "" : String(v); }
+});
+Object.defineProperty(El.prototype, "firstChild", { get: function () { return this.children[0] || null; } });
+Object.defineProperty(El.prototype, "lastElementChild", { get: function () { return this.children[this.children.length - 1] || null; } });
+Object.defineProperty(El.prototype, "previousElementSibling", {
+  get: function () { if (!this.parentNode) return null; var s = this.parentNode.children, i = s.indexOf(this); return i > 0 ? s[i - 1] : null; }
+});
+El.prototype.appendChild = function (c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; };
+El.prototype.removeChild = function (c) { var i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c; };
+El.prototype.insertBefore = function (c, ref) {
+  if (c.parentNode) c.parentNode.removeChild(c);
+  var i = this.children.indexOf(ref);
+  c.parentNode = this;
+  if (i < 0) this.children.push(c); else this.children.splice(i, 0, c);
+  return c;
+};
+El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); if (k === "id") this.id = String(v); };
+El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
+El.prototype.getBBox = function () { return {x: 0, y: 0, width: 10 * this._text.length, height: 20}; };
+El.prototype.addEventListener = function () {};
+function matches(el, sel) {   // "tag", ".cls", "#id", "tag.cls"
+  var m = /^([a-z0-9]*)(?:#([\w-]+))?(?:\.([\w-]+))?$/i.exec(sel.trim());
+  if (!m) return false;
+  return (!m[1] || el.tagName === m[1]) && (!m[2] || el.id === m[2]) && (!m[3] || el.classList.contains(m[3]));
+}
+El.prototype.querySelectorAll = function (sel) {
+  var out = [], parts = sel.split(",");
+  (function walk(n) { n.children.forEach(function (c) { if (parts.some(function (p) { return matches(c, p); })) out.push(c); walk(c); }); })(this);
+  return out;
+};
+El.prototype.querySelector = function (sel) { return this.querySelectorAll(sel)[0] || null; };
+
+var byId = {}, root = new El("body");
+function getById(id) {
+  if (!byId[id]) { var e = new El("div"); e.setAttribute("id", id); root.appendChild(e); byId[id] = e; }
+  return byId[id];
+}
+global.window = global;
+global.addEventListener = function () {};
+global.document = {
+  hidden: false,
+  documentElement: new El("html"),
+  body: root,
+  getElementById: getById,
+  createElement: function (tag) { return new El(tag); },
+  createElementNS: function (ns, tag) { return new El(tag); },
+  createTextNode: function (t) { var e = new El("#text"); e._text = String(t); return e; },
+  querySelectorAll: function (sel) { return root.querySelectorAll(sel); },
+  addEventListener: function () {}
+};
+global.location = {search: query ? "?" + query : ""};
+global.getComputedStyle = function () { return {fontSize: "22px", getPropertyValue: function () { return "#808080"; }}; };
+global.matchMedia = function () { return {matches: true}; };   // reduced motion: no animation frames
+var store = {};
+global.sessionStorage = {getItem: function (k) { return k in store ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); }};
+global.requestAnimationFrame = function () { return 0; };
+global.setInterval = function () { return 0; };
+global.setTimeout = function () { return 0; };
+global.clearTimeout = function () {};
+var fetched = [];
+global.fetch = function (url) {
+  fetched.push(url);
+  return Promise.resolve({ok: true, status: 200, json: function () { return Promise.resolve(JSON.parse(stateText)); }});
+};
+
+// Indirect eval in sloppy mode makes the page's top-level vars globals, so they
+// can be read back below; strict eval code would keep them local.
+(0, eval)(pageJs.replace(/^\s*"use strict";/, ""));
+
+setImmediate(function () { setImmediate(function () {
+  function text(id) { return getById(id).textContent; }
+  function hidden(id) { return getById(id).classList.contains("hidden"); }
+  var g = global;
+  process.stdout.write(JSON.stringify({
+    pageError: g.pageError, loadError: g.loadError, fetched: fetched,
+    big: text("big"), bigNote: getById("big").classList.contains("bignote"), biglabel: text("biglabel"),
+    biglabelHidden: hidden("biglabel"), bigsub: text("bigsub"),
+    stale: hidden("stale") ? null : text("stale"), clock: text("clock"), win: text("win"),
+    lvl: text("lvl"), lvlnext: text("lvlnext"), facts: text("facts"), legend: text("clegend"),
+    feed: getById("feed").children.map(function (li) { return li.textContent; }),
+    cistrip: getById("cistrip").children.map(function (d) { return d.textContent; }),
+    repos: text("repos"), other: text("other"),
+    courtsSvg: getById("courts").children.length, burnSvg: getById("burn").children.length,
+    xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
+  }));
+}); });

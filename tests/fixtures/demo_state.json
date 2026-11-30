@@ -1,0 +1,208 @@
+{
+ "schema_version": 3,
+ "demo": true,
+ "generated_at": "2026-12-11T21:05:00Z",
+ "data_as_of": "2026-12-11T21:05:00Z",
+ "last_full_snapshot": "2026-12-11T20:59:00Z",
+ "title": "PR PRISON",
+ "primary_repo": "valkey-io/valkey",
+ "windows": {
+  "room": {
+   "start": "2026-12-11T19:00:00Z", "end": "2026-12-11T23:00:00Z", "status": "during",
+   "prs_with_outcome": 31,
+   "by_kind": {"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "decision_recorded": 5},
+   "rereviews": 7, "nudges": 4,
+   "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
+   "open_at_start": 515,
+   "decisions": {"pending_at_start": 112, "decided": 9},
+   "by_repo": [
+    {"repo": "valkey-io/valkey", "prs_with_outcome": 31, "points": 32.0},
+    {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 2, "points": 1.5},
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 1, "points": 1.0}
+   ],
+   "courts": {
+    "scope": "assigned open PRs",
+    "now": {"reviewer": 49, "author": 43, "tsc": 14, "merge_ready": 2, "draft": 2},
+    "series": [
+     {"t": "2026-12-11T19:00:00Z", "reviewer": 92, "author": 10, "tsc": 14, "merge_ready": 0, "draft": 2, "to_author": 0, "to_reviewer": 0},
+     {"t": "2026-12-11T20:00:00Z", "reviewer": 70, "author": 30, "tsc": 14, "merge_ready": 2, "draft": 2, "to_author": 3, "to_reviewer": 1},
+     {"t": "2026-12-11T20:40:00Z", "reviewer": 58, "author": 38, "tsc": 14, "merge_ready": 2, "draft": 2, "to_author": 2, "to_reviewer": 0},
+     {"t": "2026-12-11T21:04:00Z", "reviewer": 49, "author": 43, "tsc": 14, "merge_ready": 2, "draft": 2, "to_author": 2, "to_reviewer": 1}
+    ]
+   },
+   "levels": {
+    "level": 2, "points": 34.5, "points_floor": 34, "prev_threshold": 25.0, "next_threshold": 47.5,
+    "points_in_level": 9.5, "level_size": 22.5,
+    "reached": [
+     {"level": 1, "at": "2026-12-11T19:35:00Z", "threshold": 10.0},
+     {"level": 2, "at": "2026-12-11T20:28:00Z", "threshold": 25.0}
+    ],
+    "series": [
+     {"t": "2026-12-11T19:00:00Z", "points": 0.0},
+     {"t": "2026-12-11T19:35:00Z", "points": 10.0},
+     {"t": "2026-12-11T20:00:00Z", "points": 17.5},
+     {"t": "2026-12-11T20:28:00Z", "points": 25.0},
+     {"t": "2026-12-11T21:05:00Z", "points": 34.5}
+    ]
+   }
+  },
+  "global": {
+   "start": "2026-12-06T10:00:00Z", "end": "2026-12-14T12:00:00Z", "status": "during",
+   "prs_with_outcome": 114,
+   "by_kind": {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3},
+   "rereviews": 30, "nudges": 10,
+   "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
+   "open_at_start": 493,
+   "decisions": {"pending_at_start": 114, "decided": 3},
+   "by_repo": [
+    {"repo": "valkey-io/valkey", "prs_with_outcome": 114, "points": 121.125},
+    {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 6, "points": 6.0},
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 4, "points": 4.5}
+   ],
+   "courts": {
+    "scope": "all open PRs in the primary repo",
+    "now": {"reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
+    "series": [
+     {"t": "2026-12-06T10:00:00Z", "reviewer": 322, "author": 34, "tsc": 101, "merge_ready": 3, "draft": 33, "to_author": 0, "to_reviewer": 0},
+     {"t": "2026-12-09T10:00:00Z", "reviewer": 310, "author": 52, "tsc": 101, "merge_ready": 3, "draft": 33, "to_author": 0, "to_reviewer": 0},
+     {"t": "2026-12-11T21:00:00Z", "reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33, "to_author": 0, "to_reviewer": 0}
+    ]
+   },
+   "levels": {
+    "level": 2, "points": 131.625, "points_floor": 131, "prev_threshold": 75.0, "next_threshold": 142.5,
+    "points_in_level": 56.625, "level_size": 67.5,
+    "reached": [
+     {"level": 1, "at": "2026-12-07T03:00:00Z", "threshold": 30.0},
+     {"level": 2, "at": "2026-12-09T20:00:00Z", "threshold": 75.0}
+    ],
+    "series": [
+     {"t": "2026-12-06T10:00:00Z", "points": 0.0},
+     {"t": "2026-12-07T03:00:00Z", "points": 30.0},
+     {"t": "2026-12-09T20:00:00Z", "points": 75.0},
+     {"t": "2026-12-11T21:05:00Z", "points": 131.625}
+    ]
+   }
+  },
+  "pre_meeting": {
+   "start": "2026-12-09T17:00:00Z", "end": "2026-12-11T19:00:00Z", "status": "after",
+   "prs_with_outcome": 6,
+   "by_kind": {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
+   "rereviews": 0, "nudges": 1,
+   "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 6,
+   "open_at_start": 515,
+   "decisions": {"pending_at_start": 113, "decided": 0},
+   "by_repo": [
+    {"repo": "valkey-io/valkey", "prs_with_outcome": 6, "points": 5.0},
+    {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 1, "points": 1.0},
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 0, "points": 0.0}
+   ]
+  }
+ },
+ "assignments": {"loaded": true, "assigned_total": 120, "assigned_open_now": 110, "attendees": 12, "pool_total": 30, "warnings": []},
+ "backlog": {
+  "repo": "valkey-io/valkey", "open": 503, "draft": 33, "ready": 470, "ready_no_human_review": 208,
+  "open_by_repo": {"valkey-io/valkey": 503, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36},
+  "major_decision_pending": 103,
+  "age_buckets": {
+   "all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},
+   "ready": {"lt_30d": 167, "d30_90": 140, "d90_365": 129, "gt_365d": 49}
+  },
+  "open_at_room_start": 515, "open_at_global_start": 493,
+  "delta_since_room_start": -12, "delta_since_global_start": 10,
+  "series": [
+   {"t": "2026-12-06T10:00:00Z", "open": 493},
+   {"t": "2026-12-09T10:00:00Z", "open": 499},
+   {"t": "2026-12-11T21:00:00Z", "open": 503}
+  ]
+ },
+ "turns": {
+  "all_open": {
+   "total": 503, "by_turn": {"author": 70, "reviewer": 295, "tsc": 102, "merge_ready": 3, "none": 33},
+   "by_reason": {"needs_nudge": 100, "first_review": 110, "rereview_after_author_response": 65},
+   "needs_nudge": 100, "back_to_reviewer_in_room": 9, "back_to_reviewer_in_global": 40
+  },
+  "assigned_open": {
+   "total": 110, "by_turn": {"author": 43, "reviewer": 49, "tsc": 14, "merge_ready": 2, "none": 2},
+   "by_reason": {}, "needs_nudge": 6, "back_to_reviewer_in_room": 9, "back_to_reviewer_in_global": 12
+  },
+  "ready_for_rereview": [
+   {"number": 5421, "title": "Report io-threads queue depth in INFO", "waiting_since": "2026-12-11T20:29:00Z", "assigned": true},
+   {"number": 5434, "title": "Handle MOVED during MULTI in valkey-cli", "waiting_since": "2026-12-11T20:36:00Z", "assigned": true}
+  ]
+ },
+ "feed": [
+  {"repo": "valkey-io/valkey", "number": 5650, "title": "Fix replica buffer limit check during full sync", "kind": "review_given",
+   "at": "2026-12-11T21:03:00Z", "windows": ["room", "global"], "assigned": true,
+   "score": {"room": {"points": 1.0, "round": 1, "weight": 1.0}, "global": {"points": 1.0, "round": 1, "weight": 1.0}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey-doc", "number": 412, "title": "Document CLUSTER SLOT-STATS memory-bytes", "kind": "review_given",
+   "at": "2026-12-11T20:59:00Z", "windows": ["room", "global"], "assigned": false,
+   "score": {"room": {"points": 1.0, "round": 1, "weight": 1.0}, "global": {"points": 1.0, "round": 1, "weight": 1.0}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5613, "title": "Add CLUSTER SLOT-STATS memory-bytes column", "kind": "merged_after_review",
+   "at": "2026-12-11T20:54:00Z", "windows": ["room", "global"], "assigned": true, "approved_on_older_head": true,
+   "score": {"room": {"points": 1.5, "round": 1, "weight": 1.5}, "global": {"points": 1.5, "round": 1, "weight": 1.5}},
+   "points": 1.5, "breakdown": {"points": 1.5, "round": 1, "weight": 1.5, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5428, "title": "Allow TLS certificate reload without restart", "kind": "comment_given",
+   "at": "2026-12-11T20:40:00Z", "windows": ["room", "global"], "assigned": true,
+   "score": {"room": {"points": 0.5, "round": 2, "weight": 1.0}, "global": {"points": 0.5, "round": 2, "weight": 1.0}},
+   "points": 0.5, "breakdown": {"points": 0.5, "round": 2, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5539, "title": "Defrag: skip keys with active iterators", "kind": "decision_recorded",
+   "at": "2026-12-11T20:30:00Z", "windows": ["room", "global"], "assigned": true,
+   "score": {"room": {"points": 1.0, "round": null, "weight": 1.0}, "global": {"points": 1.0, "round": null, "weight": 1.0}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": null, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5465, "title": "Free client query buffer after large pipeline", "kind": "nudged",
+   "at": "2026-12-11T20:18:00Z", "windows": ["room", "global"], "assigned": false,
+   "score": {"room": {"points": 0.0, "round": null, "weight": 1.0}, "global": {"points": 0.0, "round": null, "weight": 1.0}},
+   "points": 0.0, "breakdown": {"points": 0.0, "round": null, "weight": 1.0, "window": "room"}}
+ ],
+ "pool": [
+  {"number": 4810, "title": "Add RDB checksum verify on replica load", "age_days": 40, "turn": "reviewer", "reason": "first_review", "labels": []},
+  {"number": 4871, "title": "Expose primary link down time in ROLE output", "age_days": 63, "turn": "reviewer", "reason": "needs_nudge", "labels": []}
+ ],
+ "secondary": [
+  {"repo": "valkey-io/valkey-doc", "open_now": 16, "history": [
+   {"t": "2026-11-15T10:00:00Z", "open": 20, "source": "weekly"},
+   {"t": "2026-11-29T10:00:00Z", "open": 17, "source": "weekly"},
+   {"t": "2026-12-06T10:00:00Z", "open": 16, "source": "weekly"}
+  ]},
+  {"repo": "valkey-io/valkey-io.github.io", "open_now": 36, "history": [
+   {"t": "2026-11-15T10:00:00Z", "open": 33, "source": "weekly"},
+   {"t": "2026-11-29T10:00:00Z", "open": 35, "source": "weekly"},
+   {"t": "2026-12-06T10:00:00Z", "open": 36, "source": "weekly"}
+  ]}
+ ],
+ "ci": {
+  "workflow": "ci.yml", "branch": "unstable",
+  "status": {"state": "passing", "latest_at": "2026-12-11T20:54:00Z", "failure_began_at": null, "failure_began_exact": true,
+             "failure_after_room_start": true, "failure_after_global_start": true},
+  "runs": [
+   {"status": "in_progress", "conclusion": null, "started_at": "2026-12-11T20:58:00Z", "finished_at": null,
+    "id": 46299999999, "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "base_sha": "f0e1d2c3b4a59687786950a4b3c2d1e0f9a8b7c6",
+    "html_url": "", "commits": [{"sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "title": "Fix replica buffer limit check during full sync (#5650)", "pr": 5650}],
+    "total_commits": 1, "truncated": false, "range_known": true, "absorbed_runs": [],
+    "covers_multiple_commits": false, "superseded_by_later_run": false},
+   {"status": "completed", "conclusion": "success", "started_at": "2026-12-11T20:27:00Z", "finished_at": "2026-12-11T20:54:00Z",
+    "id": 46299999998, "head_sha": "f0e1d2c3b4a59687786950a4b3c2d1e0f9a8b7c6", "base_sha": "0123456789abcdef0123456789abcdef01234567",
+    "html_url": "", "commits": [{"sha": "f0e1d2c3b4a59687786950a4b3c2d1e0f9a8b7c6", "title": "Add CLUSTER SLOT-STATS memory-bytes column (#5613)", "pr": 5613}],
+    "total_commits": 1, "truncated": false, "range_known": true, "absorbed_runs": [],
+    "covers_multiple_commits": false, "superseded_by_later_run": false},
+   {"status": "completed", "conclusion": "failure", "started_at": "2026-12-11T19:20:00Z", "finished_at": "2026-12-11T19:47:00Z",
+    "id": 46299999997, "head_sha": "0123456789abcdef0123456789abcdef01234567", "base_sha": "89abcdef0123456789abcdef0123456789abcdef",
+    "html_url": "", "commits": [
+     {"sha": "0123456789abcdef0123456789abcdef01234567", "title": "Make lazyfree threshold configurable per database (#5588)", "pr": 5588},
+     {"sha": "fedcba9876543210fedcba9876543210fedcba98", "title": "Defrag: skip keys with active iterators (#5581)", "pr": 5581}],
+    "total_commits": 2, "truncated": false, "range_known": true, "absorbed_runs": [],
+    "covers_multiple_commits": true, "superseded_by_later_run": false}
+  ]
+ },
+ "rate_limit": {"remaining": 4490, "limit": 5000, "reset_at": "2026-12-11T21:45:00Z", "points_last_hour": 160,
+                "points_since_start": 900, "calls_since_start": 400, "rest_calls_since_start": 60},
+ "errors": [],
+ "victories": [
+  {"id": "room_clear", "title": "Room clear: every assigned PR has a next step", "window": "room", "reached_at": null},
+  {"id": "inbox_zero", "title": "Inbox zero: no PR waiting on a reviewer", "window": "global", "reached_at": null},
+  {"id": "year_old_cleared", "title": "No year-old PR waiting on a reviewer", "window": "global", "reached_at": "2026-12-11T20:15:00Z"}
+ ],
+ "history": {"sessions": 0, "total_prs_with_outcome": 0, "burndown": []}
+}
