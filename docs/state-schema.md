@@ -14,7 +14,8 @@ outcome kinds `review_given` (replaces `feedback_given`) and
 `comment_given`, feed flag `approved_on_older_head`, turn reason
 `reviewer_replied`, and new `levels` fields (geometric levels, points
 series). `levels.max_level`, `levels.thresholds` and
-`levels.previous_threshold` are gone (`prev_threshold` replaces the last).
+`levels.previous_threshold` are gone (`prev_threshold` replaces the last);
+`levels.reached[]` items are `{level, at, threshold}`.
 Points include the secondary repos (`by_repo`), and feed events carry
 `repo`, `score`, `points` and `breakdown`.
 
@@ -109,8 +110,11 @@ windows.<room|global|pre_meeting>:
     next_threshold      points needed for the next level
     points_in_level     points - prev_threshold (>= 0)
     level_size          next_threshold - prev_threshold
-    reached             [{level, at}] every level reached, lowest first;
-                        at = when the running total crossed it
+    reached             [{level, at, threshold}] every level reached,
+                        lowest first; at = when the running total
+                        crossed it; threshold = points that level needed
+                        (computed from the config at this poll, so the
+                        page need not rebuild it from the level rule)
     series              [{t, points}] points over time: a seed {start, 0},
                         then at most one sample per bucket of
                         series.room_points_seconds (60) or

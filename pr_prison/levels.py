@@ -59,7 +59,8 @@ def update_levels(spec, scored, reached, now):
         "next_threshold": round(nxt, 4),
         "points_in_level": round(max(0.0, total - prev), 4),
         "level_size": round(nxt - prev, 4),
-        "reached": [{"level": int(k), "at": reached[k]} for k in sorted(reached, key=int)],
+        "reached": [{"level": int(k), "at": reached[k], "threshold": round(threshold(int(k), first, ratio), 4)}
+                    for k in sorted(reached, key=int)],
     }
     return reached, summary
 

@@ -51,7 +51,8 @@ class TestUpdateLevels:
         assert s == {
             "level": 2, "points": 30.0, "points_floor": 30, "prev_threshold": 25.0, "next_threshold": 47.5,
             "points_in_level": 5.0, "level_size": 22.5,
-            "reached": [{"level": 1, "at": iso(m(9))}, {"level": 2, "at": iso(m(24))}],
+            "reached": [{"level": 1, "at": iso(m(9)), "threshold": 10.0},
+                        {"level": 2, "at": iso(m(24)), "threshold": 25.0}],
         }
 
     def test_zero(self):
@@ -73,6 +74,12 @@ class TestUpdateLevels:
         reached2, s2 = update_levels(ROOM, scored(5), reached, m(101))
         assert s2["level"] == 2 and s2["points"] == 5.0 and s2["points_in_level"] == 0
         assert reached2 == reached
+
+    def test_reached_threshold_matches_the_level_rule(self):
+        spec = {"first_step": 30, "ratio": 1.5}
+        _, s = update_levels(spec, scored(150), {}, m(200))
+        assert [(r["level"], r["threshold"]) for r in s["reached"]] == [(1, 30.0), (2, 75.0), (3, 142.5)]
+        assert s["reached"][-1]["threshold"] == s["prev_threshold"]
 
     def test_level_time_is_capped_at_now(self):
         reached, _ = update_levels(ROOM, [(m(50), 10.0)], {}, m(40))
