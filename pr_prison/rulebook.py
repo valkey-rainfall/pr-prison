@@ -92,7 +92,7 @@ class Bounty:
     core_bonus: float = 0.2
     list_min: float = 1.5
     repos: tuple = ()     # ((repo, {ignore, half, core}), ...)
-    requires_substance: bool = True   # rule key bounty_requires_substance
+    requires_substance: bool = False  # rule key bounty_requires_substance
 
     def effort_paths(self, repo):
         """{ignore, half, core} pattern lists for one repo (empty when
@@ -236,7 +236,7 @@ def build_rules(raw):
         template_min_prs=template,
     )
     return Rules(policy=policy, levels=_levels(raw.get("levels")),
-                 bounty=_bounty(raw.get("bounty"), raw.get("bounty_requires_substance", True)))
+                 bounty=_bounty(raw.get("bounty"), raw.get("bounty_requires_substance", False)))
 
 
 def rules_hash(raw):

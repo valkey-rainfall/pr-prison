@@ -144,7 +144,13 @@ class TestBountyRequiresSubstance:
 
     def scored(self, reviews, raw=None, **kw):
         p = pr(size=1000, created_days=-30, reviews=reviews, **kw)
-        return score_pr(p, "1", "o/x", START, END, book((0, raw or {})), None, self.IDX)
+        rules = {"bounty_requires_substance": True, **(raw or {})}
+        return score_pr(p, "1", "o/x", START, END, book((0, rules)), None, self.IDX)
+
+    def test_default_multiplies_every_review(self):
+        p = pr(size=1000, created_days=-30, reviews=[review("rev", "APPROVED", 10, body=0)])
+        got = score_pr(p, "1", "o/x", START, END, book((0, {})), None, self.IDX)
+        assert got[0]["bounty"] > 2
 
     def test_empty_approval_earns_its_base_point_without_bounty(self):
         got = self.scored([review("rev", "APPROVED", 10, body=0)])
@@ -178,7 +184,7 @@ class TestBountyRequiresSubstance:
                    events=[event("comment", -60, actor="rev", body_len=length, suggestion=False),
                            event("push", -30, actor="auth"),
                            event("closed", 10, actor="rev", reason="NOT_PLANNED")])
-            return score_pr(p, "1", "o/x", START, END, book((0, {})), None, self.IDX)
+            return score_pr(p, "1", "o/x", START, END, book((0, {"bounty_requires_substance": True})), None, self.IDX)
         # The comment is 70 minutes before the close (inside the 24 h explain window).
         short, long = closed(20), closed(200)
         assert [e["event"] for e in long] == ["closed_with_reason"]

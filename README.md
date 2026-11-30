@@ -121,7 +121,7 @@ moment of the review, and that number is locked into the round:
   multipliers stay in 1.0 - 4.0.
 - Only PRs in the reviewer's court get a bounty. needs_nudge PRs and PRs
   in any other court get 1.0. Decision points are never multiplied.
-- `bounty_requires_substance` (default true): the bounty applies only to
+- `bounty_requires_substance` (default false). When true, the bounty applies only to
   a review with at least one inline comment or a body of at least
   `substantial_comment_min_chars`, or to a substantial comment. An empty
   approval or a short "please hold" earns its base point with
