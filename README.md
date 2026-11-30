@@ -76,6 +76,11 @@ same rules, so window points and levels are the sum over every repo
 (`by_repo` splits them). Counts, assignments, courts, turns and the
 backlog stay primary-repo numbers.
 
+**Scope.** Points, levels and outcome counts include every qualifying
+outcome on every PR in the window, by anyone, assigned or not. Only the
+assigned-PR numbers (`assigned_*`, the room courts, `turns.assigned_open`
+and the `room_clear` victory) are limited to `assignments.yaml`.
+
 **Victories** are room-wide milestones, reached once and kept:
 `room_clear` (during the room window, no assigned PR waits on a
 reviewer), `inbox_zero` (during the global window, no open PR waits on a

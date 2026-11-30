@@ -18,6 +18,17 @@ series). `levels.max_level`, `levels.thresholds` and
 Points include the secondary repos (`by_repo`), and feed events carry
 `repo`, `score`, `points` and `breakdown`.
 
+Scope (owner decision): every window counts EVERY qualifying outcome on
+every configured repo (primary and secondary) inside the window, by any
+human reviewer, on any PR. Points, levels, `levels.series`, `by_repo`,
+`prs_with_outcome`, `by_kind`, `rereviews`, `nudges`, the feed and the
+victories `inbox_zero` and `year_old_cleared` are NOT limited to
+assigned or pool PRs. Only the assigned-PR numbers are:
+`assigned_total`, `assigned_open_at_start`, `assigned_with_outcome`,
+`courts` of the room window (assigned open PRs),
+`turns.assigned_open`, `assignments.*`, the feed flag `assigned`, and
+the `room_clear` victory.
+
 ```
 schema_version        3
 generated_at          time this file was written. After a failed poll
@@ -32,9 +43,10 @@ primary_repo          "owner/name"
 windows.<room|global|pre_meeting>:
   start, end            window bounds
   status                "before" | "during" | "after"
-  prs_with_outcome      distinct primary-repo PRs with a counted outcome
-                        (monotonic). by_kind, assigned_*, open_at_start,
-                        decisions and courts are primary-repo numbers too
+  prs_with_outcome      distinct primary-repo PRs with a counted outcome,
+                        any PR, assigned or not (monotonic). by_kind,
+                        assigned_*, open_at_start, decisions and courts
+                        are primary-repo numbers too
   by_kind               {merged_after_review, review_given,
                          comment_given, closed_with_reason,
                          decision_recorded}: the first counted outcome
@@ -80,7 +92,8 @@ windows.<room|global|pre_meeting>:
                         30 / 1.5); level n needs the sum of n steps
                         (room: 10, 25, 47.5, 81.25, ...)
     level               highest level reached (int, monotonic)
-    points              points in the window, summed over every
+    points              points in the window from every PR (assigned or
+                        not), summed over every
                         configured repo (float; persisted, so it
                         never drops). Per PR: review round k is worth
                         w / 2^(k-1) (rounds are review_given,

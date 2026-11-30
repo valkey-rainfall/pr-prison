@@ -435,3 +435,19 @@ def test_feed_scores_later_rounds_and_continuations(tmp_path):
     assert feed[(1, iso(m(31)))]["breakdown"] == {"points": 0.0, "round": None, "weight": 1.0, "window": "room"}
     assert feed[(1, iso(m(40)))]["breakdown"] == {"points": 0.5, "round": 2, "weight": 1.0, "window": "room"}
     assert set(feed[(1, iso(m(40)))]["score"]) == {"room", "global"}
+
+
+def test_points_count_every_pr_but_assigned_numbers_only_assigned(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    # PR 4 is in the pool and PR 6 is in nobody's chunk; both get a review in the room
+    gql.open[4] = gql.updated[4] = raw_pr(4, reviews=[("reviewer-x", "APPROVED", 20)])
+    gql.open[6] = gql.updated[6] = raw_pr(6, reviews=[("reviewer-z", "CHANGES_REQUESTED", 25)])
+    seed_docs(gql)  # a secondary-repo review
+    room = c.poll(force_full=True)["windows"]["room"]
+    assert room["prs_with_outcome"] == 4                     # PRs 1, 2, 4, 6
+    assert room["levels"]["points"] == 5.0                   # 4 primary + 1 secondary
+    assert room["assigned_open_at_start"] == 3 and room["assigned_with_outcome"] == 2  # only PRs 1 and 2
+    assert room["courts"]["scope"] == "assigned open PRs"
+    assert sum(v for k, v in room["courts"]["now"].items()) == 2  # assigned PRs 1 and 3 still open
