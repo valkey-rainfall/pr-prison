@@ -264,15 +264,111 @@ def _script():
     return re.search(r"<script>(.*)</script>", PAGE, re.S).group(1)
 
 
+HARNESS = Path(__file__).resolve().parent / "page_harness.js"
+
+
+def render(tmp_path, state, query):
+    """Run the page's own script in node (stub DOM) on one state; return what it showed."""
+    page_js, state_json = tmp_path / "page.js", tmp_path / "state.json"
+    page_js.write_text(_script())
+    state_json.write_text(json.dumps(state))
+    out = subprocess.run(["node", str(HARNESS), str(page_js), str(state_json), query],
+                         capture_output=True, text=True, timeout=60, cwd=tmp_path)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def collector_state(tmp_path, assignments=True):
+    """A state.json built by the collector's own code path: the poller test harness
+    (fake GitHub, real Collector.poll and metrics), so page and collector cannot drift apart."""
+    import test_poller as tp
+    clock = tp.Clock(tp.m(60))
+    gql, _, collector = tp.make(tmp_path, clock, tp.ASSIGN if assignments else None)
+    tp.seed(gql)
+    return collector.poll(force_full=True), tp.iso(tp.m(60))
+
+
+def pt_midnight_days(start, end):
+    """Expected world-axis labels: every midnight Pacific time in [start, end], as '7 Mon'."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("America/Los_Angeles")
+    a = datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(tz)
+    b = datetime.fromisoformat(end.replace("Z", "+00:00")).astimezone(tz)
+    d = a.replace(hour=0, minute=0, second=0, microsecond=0)
+    if d < a:
+        d += timedelta(days=1)
+    out = []
+    while d <= b:
+        out.append(str(d.day) + d.strftime(" %a"))
+        d = (d + timedelta(days=1, hours=2)).replace(hour=0)   # next midnight, DST-proof
+    return out
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_page_renders_a_state_built_by_the_collector(tmp_path):
+    state, now = collector_state(tmp_path)
+    assert state["schema_version"] == 3
+    room = render(tmp_path, state, "now=" + now)
+    assert room["pageError"] is None and room["loadError"] is None and room["fetched"] == ["state.json"]
+    courts = state["windows"]["room"]["courts"]["now"]
+    assert room["big"] == str(courts["reviewer"]) and not room["bigNote"]
+    assert room["biglabel"] == "Assigned PRs waiting on a reviewer"
+    assert room["lvl"] == "Level %d" % state["windows"]["room"]["levels"]["level"]
+    for label in ("ready to merge", "reviewer's court", "author's court", "TSC's court", "draft"):
+        assert label in room["legend"]
+    room_events = [e for e in state["feed"] if "room" in e["windows"]]
+    assert room_events and len(room["feed"]) == len(room_events)
+    for row, e in zip(room["feed"], room_events):
+        assert row.startswith("#%d" % e["number"])
+        assert ("not counted" in row) if e["kind"] == "nudged" else ("+" in row)
+    assert len(room["cistrip"]) == min(10, len(state["ci"]["runs"]))
+    assert room["stale"] is None and room["clock"].endswith("left")
+    assert room["courtsSvg"] > 0 and room["burnSvg"] > 0
+
+    world = render(tmp_path, state, "now=" + now + "&view=world")
+    assert world["pageError"] is None
+    assert world["big"] == str(state["windows"]["global"]["courts"]["now"]["reviewer"])
+    days = [x for x in world["xLabels"] if re.match(r"^\d+ [A-Z][a-z]{2}$", x)]
+    g = state["windows"]["global"]
+    assert days and days == pt_midnight_days(g["start"], g["end"])
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_room_without_assignments_shows_no_big_zero(tmp_path):
+    state, now = collector_state(tmp_path, assignments=False)
+    assert state["assignments"]["loaded"] is False
+    room = render(tmp_path, state, "now=" + now)
+    assert room["pageError"] is None
+    assert room["big"] == "No assignments loaded yet" and room["bigNote"] and room["biglabelHidden"]
+    assert "no assignments loaded yet" in room["facts"]
+    assert "of 0 assigned" not in room["facts"] + room["bigsub"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_world_axis_days_match_the_header(tmp_path):
+    # The worldwide week is "Mon Dec 7 to Sun Dec 13"; the axis ticks are Pacific midnights,
+    # so its first labeled day is Mon 7 too (the window itself starts Sun Dec 6, 02:00 PT).
+    s = _fixture()
+    world = render(tmp_path, s, "now=2026-12-11T21:05:00Z&view=world")
+    assert world["pageError"] is None
+    assert world["win"] == "Worldwide, Mon Dec 7 to Sun Dec 13"
+    days = [x for x in world["xLabels"] if re.match(r"^\d+ [A-Z][a-z]{2}$", x)]
+    assert days[0] == "7 Mon" and days == pt_midnight_days(s["windows"]["global"]["start"], s["windows"]["global"]["end"])
+
+
 def test_assigned_total_has_one_source():
     # "N assigned" in the main panel, the level panel and the world view summary
     # all come from assignedTotal(); no other code reads the two fields it uses.
     js = re.sub(r"^\s*//.*$", "", _script(), flags=re.M)   # whole-line comments may name the fields
     helper = re.search(r"function assignedTotal\(s\) \{.*?\n\}", js, re.S).group(0)
-    rest = js.replace(helper, "")
+    # hasAssignments() only asks whether assignments.yaml names any PR; it shows no number
+    loaded = re.search(r"function hasAssignments\(s\) \{.*?\n\}", js, re.S).group(0)
+    rest = js.replace(helper, "").replace(loaded, "")
     for field in ("assigned_open_at_start", "assigned_open_now", "assigned_total"):
         assert field not in rest, field
     assert "assigned_open_at_start" in helper and "assigned_open_now" in helper
+    assert "assigned_total" in loaded and "assigned_open" not in loaded
     assert rest.count("assignedTotal(") >= 3   # main panel, level panel, world summary
 
 

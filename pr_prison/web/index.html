@@ -79,6 +79,7 @@ a{color:var(--link)}
 .bigline{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
 .bignum{font-size:3.8rem;font-weight:800;color:var(--c-rev);line-height:0.95}
 .biglabel{font-size:1.25rem;font-weight:700}
+.bignum.bignote{font-size:2.2rem;color:var(--text)}
 .bigsub{font-size:1rem;color:var(--muted);margin-top:0.2rem}
 .chead{display:flex;gap:1.6rem;flex-wrap:wrap;align-items:baseline;font-size:1rem;margin-top:0.2rem}
 .chead b{font-size:1.3rem}
@@ -459,6 +460,11 @@ var COURTS = [
 // 35% target. Before the room starts that number does not exist yet, so the
 // page falls back to the assigned PRs open now (assignments.assigned_open_now)
 // and says "now". tests/test_web_page.py pins that no other code reads either field.
+// Are there assignments? False when assignments.yaml was not loaded or names no PR.
+function hasAssignments(s) {
+  var a = s.assignments || {};
+  return a.loaded !== false && (num(a.assigned_total) || 0) > 0;
+}
 function assignedTotal(s) {
   var atStart = num(s.windows.room.assigned_open_at_start);
   if (atStart !== null) return {n: atStart, atStart: true};
@@ -469,8 +475,21 @@ function renderMain(vm, ph) {
   var total = 0;
   COURTS.forEach(function (c) { total += num(cn[c[0]]) || 0; });
   if (vm.key === "room") total = show(assignedTotal(state).n);
+  var big = $("big"), none = vm.key === "room" && !hasAssignments(state);
+  big.classList.toggle("bignote", none);
+  $("biglabel").classList.toggle("hidden", none);
+  if (none) {
+    // no big 0: the room numbers mean nothing until assignments.yaml is loaded
+    big._v = null;
+    big.textContent = "No assignments loaded yet";
+    $("bigsub").textContent = "The room counts the assigned PRs. Points and levels count every PR.";
+    renderCourtLegend(vm);
+    drawCourtsChart(vm, ph);
+    drawLevelChart(vm, ph);
+    return;
+  }
   $("biglabel").textContent = vm.bigLabel;
-  setNum($("big"), num(cn.reviewer));
+  setNum(big, num(cn.reviewer));
   var atStart = null;
   if (series.length && t(series[0].t) - t(w.start) < 30 * 60000) atStart = num(series[0].reviewer);
   $("bigsub").textContent = ph === "before"
@@ -480,6 +499,30 @@ function renderMain(vm, ph) {
   renderCourtLegend(vm);
   drawCourtsChart(vm, ph);
   drawLevelChart(vm, ph);
+}
+
+// Midnights Pacific time from start to end (both included), as epoch ms.
+var fmtParts = new Intl.DateTimeFormat("en-US", {timeZone: TZ, year: "numeric", month: "numeric", day: "numeric",
+  hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23"});
+function ptWall(ms) {   // Pacific wall-clock fields of an instant
+  var p = {};
+  fmtParts.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = Number(x.value); });
+  return p;
+}
+function ptOffset(ms) {   // wall time minus UTC, in ms (negative in Pacific time)
+  var p = ptWall(ms);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
+}
+function ptMidnights(start, end) {
+  var out = [], cur = start - 1;   // a window that starts at midnight gets a tick at its start
+  for (var guard = 0; guard < 400; guard++) {
+    var p = ptWall(cur), wall = Date.UTC(p.year, p.month - 1, p.day + 1, 0, 0, 0);
+    var mid = wall - ptOffset(wall - ptOffset(cur));   // correct for a DST change that day
+    if (mid > end) break;
+    out.push(mid);
+    cur = mid + 3600000;
+  }
+  return out;
 }
 
 // Chart text on a small panel-colored box, so no grid or data line runs
@@ -529,13 +572,18 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
     s.appendChild(svg("line", {x1: c.padL, x2: W - c.padR, y1: c.Y(v), y2: c.Y(v), stroke: line, "stroke-width": v === 0 ? 3 : 2}));
     if (!c.before) s.appendChild(svg("text", {x: c.padL - fs * 0.4, y: c.Y(v) + fs * 0.35, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85}, Math.round(v)));
   });
-  // x axis across the whole window: hours for the room, days for the week
-  var step = end - start <= 12 * 3600000 ? 3600000 : 86400000;
-  for (var h = start; h <= end + 1; h += step) {
-    s.appendChild(svg("line", {x1: c.X(h), x2: c.X(h), y1: H - c.padB, y2: H - c.padB + fs * 0.3, stroke: line, "stroke-width": 2}));
-    s.appendChild(svg("text", {x: c.X(h), y: H - fs * 0.2, "text-anchor": h === start ? "start" : "middle", fill: c.muted, "font-size": fs * 0.85},
-      step === 3600000 ? hm(h) : fmtWd.format(new Date(h)).replace(",", "")));
-  }
+  // x axis across the whole window: every hour for the room; for the week a
+  // tick at each midnight Pacific time, labeled with that day ("Mon 7"), so
+  // the first labeled day matches the header's first day of the week
+  var hourly = end - start <= 12 * 3600000, ticks = [];
+  if (hourly) for (var h = start; h <= end + 1; h += 3600000) ticks.push(h);
+  else ticks = ptMidnights(start, end);
+  ticks.forEach(function (h) {
+    var x = c.X(h), anchor = x - c.padL < fs * 1.5 ? "start" : (W - c.padR - x < fs * 1.5 ? "end" : "middle");
+    s.appendChild(svg("line", {x1: x, x2: x, y1: H - c.padB, y2: H - c.padB + fs * 0.3, stroke: line, "stroke-width": 2}));
+    s.appendChild(svg("text", {x: x, y: H - fs * 0.2, "text-anchor": anchor, fill: c.muted, "font-size": fs * 0.85},
+      hourly ? hm(h) : fmtWd.format(new Date(h)).replace(",", "")));
+  });
   s.appendChild(svg("text", {x: c.padL, y: fs * 0.95, fill: c.muted, "font-size": fs * 0.85}, title));
   if (band !== null && bandLabel) {   // labeled once, on the top chart; the band lines up below
     padText(s, {x: band + fs * 0.4, y: fs * 0.95, fill: c.text, "font-size": fs * 0.85, "font-weight": 700},
@@ -734,7 +782,8 @@ function renderLevel(vm, s, ph) {
   if (vm.key === "room") {
     var at = assignedTotal(s), aw = num(w.assigned_with_outcome), ao = at.atStart ? at.n : null;
     var pct = (aw !== null && ao) ? Math.round(100 * aw / ao) + "%" : "-";
-    fact(show(aw), ao === null ? "PRs with a clear next step, counted from " + hm(t(w.start)) + " (target 35%)"
+    if (!hasAssignments(s)) fact("-", "PRs with a clear next step: no assignments loaded yet (target 35%)");
+    else fact(show(aw), ao === null ? "PRs with a clear next step, counted from " + hm(t(w.start)) + " (target 35%)"
       : "PRs with a clear next step, of " + ao + " assigned (" + pct + ", target 35%)");
     fact(show(num(dec.decided)), "TSC decisions recorded (target 25)");
     fact(show(num(w.rereviews)), "re-reviews after author replies");
@@ -985,7 +1034,8 @@ function renderBottom(s, vm) {
     else {
       item(ph === "during" ? "Live now" : "Finished", "");
       item("Level " + show(num(lv.level)), show(num(lv.points) === null ? null : Math.floor(lv.points)) + " points");
-      item(show(num(w.assigned_with_outcome)), "of " + show(assignedTotal(s).n) + " assigned PRs with a clear next step");
+      if (hasAssignments(s)) item(show(num(w.assigned_with_outcome)), "of " + show(assignedTotal(s).n) + " assigned PRs with a clear next step");
+      else item("No assignments", "loaded yet");
     }
   }
   var c = $("commentary");
