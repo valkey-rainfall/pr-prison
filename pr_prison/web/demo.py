@@ -129,7 +129,8 @@ def _levels(points, spec, reached_at):
         "next_threshold": round(nxt, 4),
         "points_in_level": round(points - prev, 4),
         "level_size": round(nxt - prev, 4),
-        "reached": [{"level": i + 1, "at": iso(reached_at[i])} for i in range(level)],
+        "reached": [{"level": i + 1, "at": iso(reached_at[i]), "threshold": round(threshold(i + 1, spec), 4)}
+                    for i in range(level)],
     }
 
 
@@ -182,6 +183,7 @@ def _points_series(levels, spec, start, now, rng):
 
 
 COURT_KEYS = ("reviewer", "author", "tsc", "merge_ready", "draft")
+PRIMARY = "valkey-io/valkey"
 
 
 def build_demo_state(phase="during", victories=False):
@@ -251,24 +253,55 @@ def build_demo_state(phase="during", victories=False):
                  {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
                  0, 1, 0, 113)
 
+    def event(repo, number, title, kind, at, windows, assigned, points, rnd, weight=1.0):
+        """A feed event with what it earned in each of its windows (schema 3)."""
+        score = {w: {"points": points, "round": rnd, "weight": weight} for w in windows}
+        main = "room" if "room" in windows else windows[0]
+        return {"repo": repo, "number": number, "title": title, "kind": kind, "at": iso(at), "windows": windows,
+                "assigned": assigned, "score": score, "points": points,
+                "breakdown": dict(score[main], window=main)}
+
     feed = []
     ref = min(now, ROOM_END - timedelta(minutes=1))   # recorded events stop at the room end
     if started:
+        # (kind, points, round, weight): first review round 1.0, later rounds halve,
+        # a decision 1.0 on its own, a nudge 0, a second event in an open round 0,
+        # one large PR with size weight 1.5
+        plan = [("review_given", 1.0, 1, 1.0), ("merged_after_review", 1.0, 1, 1.0),
+                ("comment_given", 0.5, 2, 1.0), ("decision_recorded", 1.0, None, 1.0),
+                ("closed_with_reason", 0.25, 3, 1.0), ("nudged", 0.0, None, 1.0),
+                ("review_given", 0.0, None, 1.0), ("merged_after_review", 1.5, 1, 1.5)]
         for i in range(12):
-            at = ref - timedelta(minutes=2 + i * 9)
-            kind = ["review_given", "merged_after_review", "comment_given", "decision_recorded",
-                    "closed_with_reason", "nudged", "review_given", "merged_after_review"][i % 8]
-            counted = kind != "nudged"
-            event = {"number": 5650 - i * 37, "title": TITLES[i], "kind": kind, "at": iso(at),
-                     "windows": ["room", "global"] if counted else [], "assigned": i % 3 != 2}
+            kind, pts, rnd, wt = plan[i % 8]
+            e = event(PRIMARY, 5650 - i * 37, TITLES[i], kind, ref - timedelta(minutes=2 + i * 9),
+                      ["room", "global"], i % 3 != 2, pts, rnd, wt)
             if i == 7:
-                event["approved_on_older_head"] = True
-            feed.append(event)
+                e["approved_on_older_head"] = True
+            feed.append(e)
+        # secondary repos earn points by the same rules
+        feed.append(event("valkey-io/valkey-doc", 412, "Document CLUSTER SLOT-STATS memory-bytes", "review_given",
+                          ref - timedelta(minutes=6), ["room", "global"], False, 1.0, 1))
+        feed.append(event("valkey-io/valkey-io.github.io", 298, "Blog: Valkey 9.1 release notes", "merged_after_review",
+                          ref - timedelta(minutes=33), ["room", "global"], False, 0.5, 2))
+        feed.sort(key=lambda e: e["at"], reverse=True)
+        feed = feed[:20]
     else:
         for i in range(4):
-            feed.append({"number": 5590 - i * 11, "title": TITLES[12 + i], "kind": "review_given",
-                         "at": iso(now - timedelta(hours=3 + i)), "windows": ["pre_meeting", "global"],
-                         "assigned": True})
+            feed.append(event(PRIMARY, 5590 - i * 11, TITLES[12 + i], "review_given", now - timedelta(hours=3 + i),
+                              ["pre_meeting", "global"], True, 1.0, 1))
+
+    # points per repo: the secondary repos' share, the rest is the primary repo's
+    sec_points = {"room": {"before": (0.0, 0.0), "during": (1.5, 1.0), "after": (2.5, 1.5)}[phase],
+                  "global": (6.0, 4.5), "pre_meeting": (1.0, 0.0)}
+    sec_prs = {"room": {"before": (0, 0), "during": (2, 1), "after": (3, 2)}[phase],
+               "global": (6, 4), "pre_meeting": (1, 0)}
+    for name, win, total in (("room", room, points), ("global", glob, gpoints), ("pre_meeting", pre, 6.0)):
+        d, io = sec_points[name]
+        win["by_repo"] = [
+            {"repo": PRIMARY, "prs_with_outcome": win["prs_with_outcome"] or 0, "points": round(total - d - io, 4)},
+            {"repo": "valkey-io/valkey-doc", "prs_with_outcome": sec_prs[name][0], "points": d},
+            {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": sec_prs[name][1], "points": io},
+        ]
 
     rerev = [] if not started else [
         {"number": 5421 + i * 13, "title": TITLES[(i + 5) % len(TITLES)],
@@ -297,7 +330,8 @@ def build_demo_state(phase="during", victories=False):
         "windows": {"room": room, "global": glob, "pre_meeting": pre},
         "assignments": {"loaded": True, "assigned_total": 120, "assigned_open_now": sum(room_now.values()),
                         "attendees": 12, "pool_total": 30, "warnings": []},
-        "backlog": {"repo": "valkey-io/valkey", "open": g_open, "draft": 33,
+        "backlog": {"repo": PRIMARY, "open": g_open, "draft": 33,
+                    "open_by_repo": {PRIMARY: g_open, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36},
                     "ready": g_open - 33, "ready_no_human_review": 208,
                     "major_decision_pending": 112 - ({"before": 0, "during": 9, "after": 21}[phase]),
                     "age_buckets": {"all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},

@@ -15,6 +15,11 @@
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
    "open_at_start": 515,
    "decisions": {"pending_at_start": 112, "decided": 9},
+   "by_repo": [
+    {"repo": "valkey-io/valkey", "prs_with_outcome": 31, "points": 32.0},
+    {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 2, "points": 1.5},
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 1, "points": 1.0}
+   ],
    "courts": {
     "scope": "assigned open PRs",
     "now": {"reviewer": 49, "author": 43, "tsc": 14, "merge_ready": 2, "draft": 2},
@@ -29,8 +34,8 @@
     "level": 2, "points": 34.5, "points_floor": 34, "prev_threshold": 25.0, "next_threshold": 47.5,
     "points_in_level": 9.5, "level_size": 22.5,
     "reached": [
-     {"level": 1, "at": "2026-12-11T19:35:00Z"},
-     {"level": 2, "at": "2026-12-11T20:28:00Z"}
+     {"level": 1, "at": "2026-12-11T19:35:00Z", "threshold": 10.0},
+     {"level": 2, "at": "2026-12-11T20:28:00Z", "threshold": 25.0}
     ],
     "series": [
      {"t": "2026-12-11T19:00:00Z", "points": 0.0},
@@ -49,6 +54,11 @@
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
    "open_at_start": 493,
    "decisions": {"pending_at_start": 114, "decided": 3},
+   "by_repo": [
+    {"repo": "valkey-io/valkey", "prs_with_outcome": 114, "points": 121.125},
+    {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 6, "points": 6.0},
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 4, "points": 4.5}
+   ],
    "courts": {
     "scope": "all open PRs in the primary repo",
     "now": {"reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "draft": 33},
@@ -62,8 +72,8 @@
     "level": 2, "points": 131.625, "points_floor": 131, "prev_threshold": 75.0, "next_threshold": 142.5,
     "points_in_level": 56.625, "level_size": 67.5,
     "reached": [
-     {"level": 1, "at": "2026-12-07T03:00:00Z"},
-     {"level": 2, "at": "2026-12-09T20:00:00Z"}
+     {"level": 1, "at": "2026-12-07T03:00:00Z", "threshold": 30.0},
+     {"level": 2, "at": "2026-12-09T20:00:00Z", "threshold": 75.0}
     ],
     "series": [
      {"t": "2026-12-06T10:00:00Z", "points": 0.0},
@@ -80,12 +90,18 @@
    "rereviews": 0, "nudges": 1,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 6,
    "open_at_start": 515,
-   "decisions": {"pending_at_start": 113, "decided": 0}
+   "decisions": {"pending_at_start": 113, "decided": 0},
+   "by_repo": [
+    {"repo": "valkey-io/valkey", "prs_with_outcome": 6, "points": 5.0},
+    {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 1, "points": 1.0},
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 0, "points": 0.0}
+   ]
   }
  },
  "assignments": {"loaded": true, "assigned_total": 120, "assigned_open_now": 110, "attendees": 12, "pool_total": 30, "warnings": []},
  "backlog": {
   "repo": "valkey-io/valkey", "open": 503, "draft": 33, "ready": 470, "ready_no_human_review": 208,
+  "open_by_repo": {"valkey-io/valkey": 503, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36},
   "major_decision_pending": 103,
   "age_buckets": {
    "all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},
@@ -115,10 +131,30 @@
   ]
  },
  "feed": [
-  {"number": 5650, "title": "Fix replica buffer limit check during full sync", "kind": "review_given", "at": "2026-12-11T21:03:00Z", "windows": ["room", "global"], "assigned": true},
-  {"number": 5613, "title": "Add CLUSTER SLOT-STATS memory-bytes column", "kind": "merged_after_review", "at": "2026-12-11T20:54:00Z", "windows": ["room", "global"], "assigned": true},
-  {"number": 5428, "title": "Allow TLS certificate reload without restart", "kind": "comment_given", "at": "2026-12-11T20:40:00Z", "windows": ["room", "global"], "assigned": true},
-  {"number": 5465, "title": "Free client query buffer after large pipeline", "kind": "nudged", "at": "2026-12-11T20:18:00Z", "windows": [], "assigned": false}
+  {"repo": "valkey-io/valkey", "number": 5650, "title": "Fix replica buffer limit check during full sync", "kind": "review_given",
+   "at": "2026-12-11T21:03:00Z", "windows": ["room", "global"], "assigned": true,
+   "score": {"room": {"points": 1.0, "round": 1, "weight": 1.0}, "global": {"points": 1.0, "round": 1, "weight": 1.0}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey-doc", "number": 412, "title": "Document CLUSTER SLOT-STATS memory-bytes", "kind": "review_given",
+   "at": "2026-12-11T20:59:00Z", "windows": ["room", "global"], "assigned": false,
+   "score": {"room": {"points": 1.0, "round": 1, "weight": 1.0}, "global": {"points": 1.0, "round": 1, "weight": 1.0}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": 1, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5613, "title": "Add CLUSTER SLOT-STATS memory-bytes column", "kind": "merged_after_review",
+   "at": "2026-12-11T20:54:00Z", "windows": ["room", "global"], "assigned": true, "approved_on_older_head": true,
+   "score": {"room": {"points": 1.5, "round": 1, "weight": 1.5}, "global": {"points": 1.5, "round": 1, "weight": 1.5}},
+   "points": 1.5, "breakdown": {"points": 1.5, "round": 1, "weight": 1.5, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5428, "title": "Allow TLS certificate reload without restart", "kind": "comment_given",
+   "at": "2026-12-11T20:40:00Z", "windows": ["room", "global"], "assigned": true,
+   "score": {"room": {"points": 0.5, "round": 2, "weight": 1.0}, "global": {"points": 0.5, "round": 2, "weight": 1.0}},
+   "points": 0.5, "breakdown": {"points": 0.5, "round": 2, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5539, "title": "Defrag: skip keys with active iterators", "kind": "decision_recorded",
+   "at": "2026-12-11T20:30:00Z", "windows": ["room", "global"], "assigned": true,
+   "score": {"room": {"points": 1.0, "round": null, "weight": 1.0}, "global": {"points": 1.0, "round": null, "weight": 1.0}},
+   "points": 1.0, "breakdown": {"points": 1.0, "round": null, "weight": 1.0, "window": "room"}},
+  {"repo": "valkey-io/valkey", "number": 5465, "title": "Free client query buffer after large pipeline", "kind": "nudged",
+   "at": "2026-12-11T20:18:00Z", "windows": ["room", "global"], "assigned": false,
+   "score": {"room": {"points": 0.0, "round": null, "weight": 1.0}, "global": {"points": 0.0, "round": null, "weight": 1.0}},
+   "points": 0.0, "breakdown": {"points": 0.0, "round": null, "weight": 1.0, "window": "room"}}
  ],
  "pool": [
   {"number": 4810, "title": "Add RDB checksum verify on replica load", "age_days": 40, "turn": "reviewer", "reason": "first_review", "labels": []},

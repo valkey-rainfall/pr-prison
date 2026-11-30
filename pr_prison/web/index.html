@@ -110,6 +110,7 @@ ul.list li.two{flex-wrap:wrap}
 .two .ttl{flex-basis:100%}
 .meta{color:var(--muted);flex-shrink:0;font-size:0.9rem}
 .kind{font-weight:700}
+.pts{font-weight:700;color:var(--lvl)}
 .empty{color:var(--muted);font-size:0.95rem;margin:0 0 0.4rem}
 h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .ci-strip{display:flex;gap:4px;margin-bottom:0.3rem}
@@ -125,9 +126,10 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .ci-state a{font-size:0.9rem;font-weight:600;margin-left:auto}
 
 /* bottom */
-.bottom{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0.55rem}
-.repos{display:flex;gap:1.4rem;flex-wrap:wrap;align-items:center}
-.repo1{display:flex;align-items:center;gap:0.6rem;font-size:0.95rem}
+.bottom{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0.55rem}
+.repos{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:0.4rem 1.4rem}
+.repo1{display:flex;flex-wrap:wrap;align-items:center;gap:0.15rem 0.6rem;font-size:0.95rem}
+.repo1 .rname{flex-basis:100%;font-weight:700}
 .repo1 b{font-size:1.5rem}
 .repo1 svg{width:6rem;height:2.2rem;display:block}
 .world{display:flex;gap:0.3rem 1.4rem;flex-wrap:wrap;align-items:baseline;font-size:1rem}
@@ -219,7 +221,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 
   <div class="bottom">
     <section class="panel">
-      <h2>Other repos, open PRs</h2>
+      <h2 id="reposh">Other repos, open PRs</h2>
       <div class="repos" id="repos"></div>
     </section>
     <section class="panel">
@@ -807,7 +809,7 @@ var KIND = {
   comment_given: "comment given",
   closed_with_reason: "closed with reason",
   decision_recorded: "decision recorded",
-  nudged: "nudged (not counted)",
+  nudged: "nudged, not counted",
   // older states: schema 2 and the first schema 3
   feedback_given: "feedback given",
   thread_reply: "thread reply (not counted)"
@@ -823,10 +825,35 @@ var REASON = {
   major_decision: "TSC decision",
   reviewer_replied: "reviewer replied"
 };
-function prRow(number, title, meta, two) {
+// What a feed event earned in the shown window, as text: "+1.5 (round 1)",
+// "+1.0 (decision)", "+0 (same round)", with ", size x1.5" when the size
+// weight is not 1. Reads score[window], else breakdown / points. Nudges
+// earn nothing and say so in their kind word, so they get no points text.
+function eventPoints(e, win) {
+  if (e.kind === "nudged") return "";
+  var sc = (e.score && e.score[win]) || e.breakdown || (e.points !== undefined ? {points: e.points} : null);
+  var p = sc ? num(sc.points) : null;
+  if (p === null) return "";
+  var txt = p === 0 ? "+0" : "+" + (p === Math.round(p) ? p.toFixed(1) : String(trimNum(p)));
+  var round = sc.round === undefined ? null : num(sc.round), w = num(sc.weight), why;
+  if (e.kind === "decision_recorded" && round === null) why = p > 0 ? "decision" : "decision already counted";
+  else why = round !== null ? "round " + round : (sc.round === undefined ? null : "same round");
+  if (w !== null && w !== 1) why = (why ? why + ", " : "") + "size x" + trimNum(w);
+  return txt + (why ? " (" + why + ")" : "");
+}
+// Short repo name for an event outside the primary repo ("valkey-doc"), else "".
+function otherRepo(s, repo) {
+  if (!repo || repo === s.primary_repo) return "";
+  return String(repo).split("/").pop();
+}
+function prRow(number, title, meta, two, repo, pts) {
   var li = el("li", two ? "two" : null);
-  li.appendChild(el("span", "prn", "#" + number));
-  if (two) { li.appendChild(el("span", "kind", meta[0])); li.appendChild(el("span", "meta", meta[1])); }
+  li.appendChild(el("span", "prn", (repo ? repo + " " : "") + "#" + number));
+  if (two) {
+    li.appendChild(el("span", "kind", meta[0]));
+    if (pts) li.appendChild(el("span", "pts", pts));
+    li.appendChild(el("span", "meta", meta[1]));
+  }
   li.appendChild(el("span", "ttl", title || ""));
   if (!two && meta) li.appendChild(el("span", "meta", meta));
   return li;
@@ -849,7 +876,8 @@ function renderCards(s, vm) {
   });
   fillList($("feed"), feed, function (e) {
     var kind = (KIND[e.kind] || e.kind) + (e.approved_on_older_head ? " (approval on an older commit)" : "");
-    return prRow(e.number, e.title, [kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true);
+    return prRow(e.number, e.title, [kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true,
+      otherRepo(s, e.repo), eventPoints(e, wname));
   }, vph === "before" ? "Outcomes appear here from " + (vm.key === "room" ? hm(ws) : startLabel(vm)) + "." : "No outcomes yet.", 8);
 
   renderCI(s.ci || {});
@@ -956,21 +984,30 @@ function trendWord(first, last) {
 // ---------- bottom row ----------
 function renderBottom(s, vm) {
   var rp = $("repos");
-  var key = JSON.stringify(s.secondary || []);
+  // Open count: backlog.open_by_repo (refreshed with each full snapshot), else
+  // secondary[].open_now. Points: windows.<shown window>.by_repo.
+  var openBy = (s.backlog || {}).open_by_repo || {}, byRepo = {};
+  (vm.w.by_repo || []).forEach(function (r) { byRepo[r.repo] = r; });
+  var key = JSON.stringify([s.secondary || [], openBy, vm.key, vm.w.by_repo || null]);
   if (rp._key !== key) {
     rp._key = key; clear(rp);
     (s.secondary || []).forEach(function (r) {
       var d = el("div", "repo1");
       var hist = (r.history || []).map(function (p) { return [t(p.t), num(p.open)]; });
-      var cur = num(r.open_now), first = hist.length ? hist[0][1] : null;
+      var cur = num(openBy[r.repo]) !== null ? num(openBy[r.repo]) : num(r.open_now);
+      var first = hist.length ? hist[0][1] : null;
       if (cur !== null && hist.length && hist[hist.length - 1][1] !== cur) hist.push([dataAt(s), cur]);
-      d.appendChild(el("span", null, String(r.repo || "").replace(/^valkey-io\//, "")));
+      d.appendChild(el("span", "rname", String(r.repo || "").replace(/^valkey-io\//, "")));
       d.appendChild(spark(hist));
       d.appendChild(el("b", null, show(cur)));
       d.appendChild(el("span", "muted", trendWord(first, cur)));
+      var pts = byRepo[r.repo] ? num(byRepo[r.repo].points) : null;
+      if (pts !== null) d.appendChild(el("span", "pts", trimNum(pts) + (trimNum(pts) === 1 ? " point" : " points")));
       rp.appendChild(d);
     });
     if (!(s.secondary || []).length) rp.appendChild(el("span", "muted", "No other repos configured."));
+    $("reposh").textContent = "Other repos, open PRs" +
+      ((vm.w.by_repo || []).length ? " and points " + (vm.key === "room" ? "in the room" : "this week") : "");
   }
   var o = $("other"); clear(o);
   function item(big, label) { var sp = el("span"); sp.appendChild(el("b", null, big)); sp.appendChild(document.createTextNode(" " + label)); o.appendChild(sp); }

@@ -17,6 +17,16 @@ PAGE = (WEB / "index.html").read_text()
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "demo_state.json"
 
 
+def _fixture():
+    return json.loads(FIXTURE.read_text())
+
+
+# The small hand-written fixture, and the generated demo state in every phase.
+STATES = [pytest.param(_fixture, "during", id="fixture")] + [
+    pytest.param(lambda p=p: build_demo_state(p, victories=True), p, id="generated-" + p)
+    for p in sorted(NOW)]
+
+
 def test_sources_are_ascii():
     for name in ("index.html", "demo.py"):
         data = (WEB / name).read_bytes()
@@ -129,7 +139,7 @@ def test_demo_state_shape(phase):
         assert {"level", "points", "prev_threshold", "next_threshold", "points_in_level", "level_size",
                 "reached", "series"} <= set(lv)
         assert "thresholds" not in lv and "previous_threshold" not in lv
-        assert all(set(r) == {"level", "at"} for r in lv["reached"])   # schema 3: no threshold
+        assert all(set(r) == {"level", "at", "threshold"} for r in lv["reached"])
         assert set(s["windows"][w]["courts"]["now"]) == {"reviewer", "author", "tsc", "merge_ready", "draft"}
     assert [v["id"] for v in s["victories"]] == ["room_clear", "inbox_zero", "year_old_cleared"]
     assert [v["window"] for v in s["victories"]] == ["room", "global", "global"]
@@ -177,6 +187,55 @@ def test_page_threshold_fit_matches_the_collector(tmp_path):
         assert got == pytest.approx(case[3], rel=1e-6), case
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_feed_points_text(tmp_path):
+    # The outcomes feed shows what each event earned in the shown window. Run the page's own functions.
+    js = _script()
+    one_line = [re.search(r"^function %s\(.*$" % name, js, re.M).group(0) for name in ("num", "trimNum")]
+    fns = "\n".join(one_line + [re.search(r"^function eventPoints\(.*?\n\}", js, re.S | re.M).group(0)])
+    sc = lambda p, r, w=1.0: {"points": p, "round": r, "weight": w}
+    cases = [
+        ({"kind": "review_given", "score": {"room": sc(1.5, 1, 1.5)}}, "room", "+1.5 (round 1, size x1.5)"),
+        ({"kind": "review_given", "score": {"room": sc(1.0, 1)}}, "room", "+1.0 (round 1)"),
+        ({"kind": "comment_given", "score": {"room": sc(0.5, 2)}}, "room", "+0.5 (round 2)"),
+        ({"kind": "closed_with_reason", "score": {"global": sc(0.25, 3)}}, "global", "+0.25 (round 3)"),
+        ({"kind": "decision_recorded", "score": {"room": sc(1.0, None)}}, "room", "+1.0 (decision)"),
+        ({"kind": "decision_recorded", "score": {"room": sc(0.0, None)}}, "room", "+0 (decision already counted)"),
+        ({"kind": "review_given", "score": {"room": sc(0.0, None)}}, "room", "+0 (same round)"),
+        ({"kind": "nudged", "score": {"room": sc(0.0, None)}}, "room", ""),
+        # falls back to breakdown when the shown window has no score, and to nothing without data
+        ({"kind": "review_given", "score": {}, "breakdown": dict(sc(1.0, 1), window="global")}, "room", "+1.0 (round 1)"),
+        ({"kind": "review_given"}, "room", ""),
+    ]
+    script = tmp_path / "pts.js"
+    script.write_text(fns + "\nvar cases = " + json.dumps([[c[0], c[1]] for c in cases]) + ";\n"
+                      "console.log(JSON.stringify(cases.map(function (c) { return eventPoints(c[0], c[1]); })));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    assert json.loads(out.stdout) == [c[2] for c in cases]
+    assert 'nudged: "nudged, not counted"' in PAGE
+
+
+@pytest.mark.parametrize("make, phase", STATES)
+def test_demo_points_per_repo_and_feed(make, phase):
+    s = make()
+    for name in ("room", "global"):
+        w = s["windows"][name]
+        repos = [r["repo"] for r in w["by_repo"]]
+        assert repos[0] == s["primary_repo"] and set(repos) == set(s["backlog"]["open_by_repo"])
+        assert sum(r["points"] for r in w["by_repo"]) == pytest.approx(w["levels"]["points"])
+        for r in w["levels"]["reached"]:   # schema 3 again carries the threshold of each level
+            assert r["threshold"] <= w["levels"]["points"]
+    for sec in s["secondary"]:
+        assert s["backlog"]["open_by_repo"][sec["repo"]] == sec["open_now"]
+    for e in s["feed"]:
+        assert e["repo"] in s["backlog"]["open_by_repo"]
+        assert set(e["score"]) == set(e["windows"])
+        assert e["breakdown"]["window"] in e["windows"] and e["points"] == e["breakdown"]["points"]
+        assert e["assigned"] is False or e["repo"] == s["primary_repo"]
+        if e["kind"] == "nudged":
+            assert all(v["points"] == 0 for v in e["score"].values())
+
+
 def test_demo_level_rule_matches_the_collector():
     # The demo, and the page's threshold fit, use the collector's own level rule.
     from pr_prison import levels
@@ -199,16 +258,6 @@ def test_assigned_total_has_one_source():
         assert field not in rest, field
     assert "assigned_open_at_start" in helper and "assigned_open_now" in helper
     assert rest.count("assignedTotal(") >= 3   # main panel, level panel, world summary
-
-
-def _fixture():
-    return json.loads(FIXTURE.read_text())
-
-
-# The small hand-written fixture, and the generated demo state in every phase.
-STATES = [pytest.param(_fixture, "during", id="fixture")] + [
-    pytest.param(lambda p=p: build_demo_state(p, victories=True), p, id="generated-" + p)
-    for p in sorted(NOW)]
 
 
 @pytest.mark.parametrize("make, phase", STATES)
