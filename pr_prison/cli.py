@@ -17,7 +17,8 @@ from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .gql import GraphQL, GraphQLError
 from .poller import Collector, write_state_atomic
 from .server import start_server
-from .site import PAGES_BRANCH, STALE_AFTER_S, SiteError, build_site, check_stale_after, publish_pages
+from .site import (PAGES_BRANCH, STALE_AFTER_S, SiteError, build_site, check_stale_after, dispatch_deploy,
+                   github_repo, publish_pages)
 from .sessions import combine_history, load_history, make_session_log, next_session_number, write_session_log
 
 
@@ -141,14 +142,27 @@ def site_command(args, take_snapshot):
             return 0
         when = (json.loads(state_text) or {}).get("generated_at") or "unknown time"
         remote = resolve_remote(args.remote)
+        repo = github_repo(remote) if args.dispatch else None
+        if args.dispatch and repo is None:
+            raise SiteError("--dispatch needs an https://github.com/<owner>/<repo> remote")
         with tempfile.TemporaryDirectory(prefix="pr-prison-site-") as site:
             build_site(site, state_text, stale_after_s=args.stale_after)
             sha = publish_pages(site, remote, f"pr-prison snapshot {when}")
         print(f"pr-prison: published {when} to {PAGES_BRANCH} ({sha[:12]})", file=sys.stderr)
-        return 0
     except (OSError, SiteError) as e:
         print(f"pr-prison: {args.command} failed: {e}", file=sys.stderr)
         return 1
+    if not args.dispatch:
+        return 0
+    try:
+        dispatch_deploy(repo, sha)
+    except SiteError as e:
+        # The push itself worked: say so, so nobody pushes the same data again.
+        print(f"pr-prison: push to {PAGES_BRANCH} succeeded ({sha[:12]}), but the deploy dispatch "
+              f"failed: {e}", file=sys.stderr)
+        return 1
+    print(f"pr-prison: deploy requested for {sha[:12]} (repository_dispatch)", file=sys.stderr)
+    return 0
 
 
 def resolve_remote(remote):
@@ -185,6 +199,9 @@ def main(argv=None):
     ap.add_argument("--pages-branch", default=PAGES_BRANCH, choices=[PAGES_BRANCH],
                     help="publish: the branch to commit the site to; only gh-pages is allowed")
     ap.add_argument("--remote", default="origin", help="publish: git remote name, URL or path")
+    ap.add_argument("--dispatch", action="store_true",
+                    help="publish: after the push, ask the deploy-dispatched workflow to deploy it "
+                         "(Pages source GitHub Actions; uses $PR_PRISON_PUSH_TOKEN)")
     ap.add_argument("--stale-after", type=_stale_after, default=STALE_AFTER_S, metavar="SECONDS",
                     help=f"build-site/publish: the page marks data stale after this many seconds "
                          f"(60 to 86400, default {STALE_AFTER_S}; 900 for push publishing every 6 minutes)")
@@ -195,6 +212,8 @@ def main(argv=None):
                         help=f"override windows {name} (ISO time with offset, or now-4h style)")
     args = ap.parse_args(argv)
     site_mode = args.command in ("build-site", "publish")
+    if args.dispatch and args.command != "publish":
+        ap.error("--dispatch works only with publish")
     if args.out and not site_mode:
         args.state_file = args.out
     if site_mode and args.from_state:

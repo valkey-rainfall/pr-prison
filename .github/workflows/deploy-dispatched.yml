@@ -1,0 +1,108 @@
+# Fast push publishing over Actions (runbook 2c, choice d).
+#
+# A machine runs `pr-prison publish --dispatch`: it pushes index.html and
+# state.json to gh-pages (fast-forward), then sends a repository_dispatch
+# event `pr-prison-deploy` whose payload holds only the new commit sha. This
+# workflow deploys that commit to GitHub Pages with actions/deploy-pages, so
+# the Pages source stays "GitHub Actions" and the 10 builds/hour limit of
+# branch-built sites does not apply.
+#
+# repository_dispatch runs the workflow file from the default branch, with
+# GITHUB_REF set to the default branch, so the github-pages environment's
+# usual rule for the default branch already allows the deploy. Sending the
+# event needs Contents write on this repo, the same right as the push.
+# The workflow never runs code from the gh-pages checkout: it validates the
+# sha, checks that it is on gh-pages, and copies exactly the two site files.
+#
+# While a machine dispatches, set the repository variable PR_PRISON_PUBLISH
+# to false, so the 10-minute publish.yml does not deploy older data in
+# between. Both workflows share one concurrency group, so two deploys never
+# run at the same time.
+name: deploy-dispatched
+
+on:
+  repository_dispatch:
+    types: [pr-prison-deploy]
+
+permissions: {}
+
+concurrency:
+  group: pr-prison-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Validate the sha
+        shell: bash
+        env:
+          SHA: ${{ github.event.client_payload.sha }}
+        run: |
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::client_payload.sha is not a 40-hex commit sha"
+            exit 1
+          fi
+
+      - name: Check out gh-pages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: src
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The sha must be the gh-pages tip or an ancestor of it, so only a
+      # commit that was really published can be deployed.
+      - name: Select the commit
+        env:
+          SHA: ${{ github.event.client_payload.sha }}
+        run: |
+          set -eu
+          if ! git -C src merge-base --is-ancestor "$SHA" HEAD; then
+            echo "::error::the sha is not on gh-pages"
+            exit 1
+          fi
+          git -C src checkout -q --detach "$SHA"
+
+      # Allowlist: the commit must hold exactly index.html and state.json,
+      # both regular files (git mode 100644, never a symlink), and
+      # state.json must be a JSON object. File names are not printed, so a
+      # crafted name cannot inject a workflow command.
+      - name: Copy the site files (allowlist)
+        run: |
+          set -eu
+          files=$(git -C src ls-files -s)
+          want=$(printf '100644 index.html\n100644 state.json')
+          got=$(printf '%s\n' "$files" | awk '{print $1, $4}' | sort)
+          if [ "$got" != "$want" ]; then
+            echo "::error::gh-pages must hold exactly index.html and state.json as regular files ($(printf '%s\n' "$files" | wc -l) entries found)"
+            exit 1
+          fi
+          python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); assert isinstance(s, dict), "not an object"' src/state.json
+          mkdir _site
+          cp src/index.html src/state.json _site/
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

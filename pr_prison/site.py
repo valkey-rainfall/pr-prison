@@ -19,6 +19,10 @@ publish_pages() commits the built site to the gh-pages branch of a git
 remote, one fast-forward commit per call, never a force push. It writes
 to no other branch, and refuses a gh-pages branch that holds any file
 not in SITE_FILES, so it can never empty a branch with real content.
+
+With publish --dispatch, dispatch_deploy() then asks the deploy-dispatched
+workflow (on the default branch) to deploy that commit, so the Pages source
+can stay "GitHub Actions".
 """
 
 from __future__ import annotations
@@ -238,3 +242,44 @@ def publish_pages(site_dir, remote_url, message="pr-prison snapshot", environ=No
             if attempt == retries or not re.search(r"rejected|fetch first|non-fast-forward", err):
                 raise SiteError(f"git push failed: {err[:400]}")
     raise SiteError("git push failed")   # not reached
+
+
+# --- deploy dispatch (fast push over Actions) -------------------------------
+
+DISPATCH_EVENT = "pr-prison-deploy"
+API_URL = "https://api.github.com"
+_GITHUB_REMOTE = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def github_repo(remote_url):
+    """'owner/name' of an https://github.com/owner/name(.git) remote, else None."""
+    m = _GITHUB_REMOTE.match(remote_url or "")
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def dispatch_deploy(repo, sha, environ=None, session=None):
+    """Send a repository_dispatch event (DISPATCH_EVENT) whose payload holds
+    only the gh-pages commit `sha`, so the deploy-dispatched workflow on the
+    default branch deploys it. Uses the push token (fine-grained Contents
+    write is enough for POST /repos/{owner}/{repo}/dispatches). Raises
+    SiteError, with secrets redacted, unless GitHub answers 204."""
+    environ = dict(os.environ if environ is None else environ)
+    token = environ.get(PUSH_TOKEN_ENV)
+    if not token:
+        raise SiteError(f"set ${PUSH_TOKEN_ENV} to send the deploy dispatch")
+    if not _SHA.match(sha or ""):
+        raise SiteError(f"not a commit sha: {sha!r}")
+    if session is None:
+        import requests   # installed dependency; imported here so build-site needs no network stack
+        session = requests.Session()
+    url = f"{API_URL}/repos/{repo}/dispatches"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    body = {"event_type": DISPATCH_EVENT, "client_payload": {"sha": sha}}
+    try:
+        resp = session.post(url, headers=headers, json=body, timeout=30)
+    except Exception as e:  # noqa: BLE001 - any transport error is a failed dispatch
+        raise SiteError(_redact(f"{type(e).__name__}: {e}", environ)[:300]) from None
+    if resp.status_code != 204:
+        raise SiteError(_redact(f"HTTP {resp.status_code}: {(resp.text or '')[:200]}", environ))

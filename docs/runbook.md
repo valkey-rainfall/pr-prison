@@ -211,7 +211,7 @@ server on 127.0.0.1; none binds to 0.0.0.0 or opens a port to the network.
 | (a) Pi shows the public page | Pi kiosk at the Pages URL (section 4) | up to about 8 minutes in Mode B | Pages, the venue network, the laptop's publish loop |
 | (b) Laptop | The Mode B laptop runs `pr-prison serve`; its browser shows http://127.0.0.1:8321/?view=room, to the room screen by HDMI or by Zoom share (section 3) | about 2 minutes | the laptop and its network, not Pages |
 | (c) Pi runs the collector | The Pi runs `pr-prison serve` with a read-only token; its kiosk shows http://127.0.0.1:8321/?view=room | about 2 minutes | the Pi and its network, not Pages |
-| (d) Pi shows the public page, fast push over Actions (2d) | Pi kiosk at the Pages URL (section 4); the laptop pushes every 60 s and the `deploy-pushed` workflow deploys each push | about 1.5-3 minutes | Pages, Actions, the venue network, the laptop's publish loop |
+| (d) Pi shows the public page, fast push over Actions (2d) | Pi kiosk at the Pages URL (section 4); the laptop pushes every 60 s with `--dispatch` and the `deploy-dispatched` workflow deploys each push | about 1.5-3 minutes | Pages, Actions, the venue network, the laptop's publish loop |
 
 For (c), set the Pi up like the laptop (clone, `pip install .`,
 `config.yaml`, section 2 "You need, once"), with the fine-grained
@@ -223,22 +223,27 @@ tokens is fine; do not run two on the same token.
 ### 2d. Fast push over Actions (choice d)
 
 Instead of the 2a/2b switch, the Pages source stays **GitHub Actions** all
-day. The laptop pushes to `gh-pages` every 60 seconds, and the
-`deploy-pushed` workflow (`.github/workflows/deploy-pushed.yml`) deploys
-each push with `actions/deploy-pages`. The 10 builds per hour limit is
-only for sites built from a branch, so it does not apply. The public page
-is about 1.5-3 minutes old (poll, publish loop, workflow queue and deploy).
-Mode B from a branch (2a, 2b) still works as before; do not use both.
+day. The laptop pushes to `gh-pages` every 60 seconds with
+`pr-prison publish --dispatch`. After each push, publish sends a
+`repository_dispatch` event (`pr-prison-deploy`) with the new commit sha,
+and the **deploy-dispatched** workflow
+(`.github/workflows/deploy-dispatched.yml`, on `main`) deploys that commit
+with `actions/deploy-pages`. The 10 builds per hour limit is only for sites
+built from a branch, so it does not apply. The public page is about 1.5-3
+minutes old (poll, publish loop, workflow queue and deploy). Mode B from a
+branch (2a, 2b) still works as before; do not use both on the same day.
 
 Once, before the rehearsal (owner):
 
-1. Settings > Environments > **github-pages** > "Deployment branches and
-   tags" > **Add deployment branch or tag rule** > branch `gh-pages` >
-   **Add rule**. Keep the existing `main` rule. Without this rule the
-   `deploy` job of `deploy-pushed` fails with an environment protection
-   error.
-2. Tokens as in section 2 "You need, once" (read-only token, push token
-   with Contents read and write on this repo only).
+1. Settings > Pages: Source is **GitHub Actions** (as after section 1).
+   Do not switch it to a branch for this choice.
+2. Settings > Environments > **github-pages** > "Deployment branches and
+   tags": check that `main` is allowed (GitHub adds this rule when the
+   Pages source is GitHub Actions). Nothing to add: a `repository_dispatch`
+   run uses the default branch as its ref, so the `main` rule covers it.
+3. Tokens as in section 2 "You need, once". The push token (this repo
+   only, Contents read and write) is also enough to send the dispatch
+   event; no other permission is needed.
 
 Switch on (by 10:30 on Dec 11):
 
@@ -250,28 +255,36 @@ Switch on (by 10:30 on Dec 11):
    ```bash
    . .venv/bin/activate
    read -rs PR_PRISON_PUSH_TOKEN && export PR_PRISON_PUSH_TOKEN   # paste the push token, press Enter
-   while sleep 60; do pr-prison publish --from-state state.json --stale-after 300 \
+   while sleep 60; do pr-prison publish --from-state state.json --stale-after 300 --dispatch \
        --remote https://github.com/valkey-rainfall/pr-prison.git; done
    ```
 
    `--stale-after 300` makes the page show STALE after 5 minutes, like the
    local room screen.
-   Good: every minute "published"; in the Actions tab a green
-   **deploy-pushed** run for each push; the `curl` check from section 1
-   step 3 shows `data_as_of` at most about 3 minutes old.
-   If a **deploy-pushed** run fails in "Copy the site files (allowlist)":
-   the branch holds a file other than `index.html` and `state.json`; ask
-   the owner. If it fails in `deploy`: check the environment rule (step 1
-   above). A run can show "cancelled" when a newer push or a scheduled
-   **publish** run replaced it while it waited; the next push deploys.
+   Good: every minute "published ..." and "deploy requested for ...";
+   in the Actions tab a green **deploy-dispatched** run for each push; the
+   `curl` check from section 1 step 3 shows `data_as_of` at most about 3
+   minutes old.
+   If it fails:
+   - "push to gh-pages succeeded (...), but the deploy dispatch failed":
+     the data is on the branch but not deployed. HTTP 401 or 403 means the
+     push token is wrong or expired (make a new one, section 2); the next
+     loop run sends a new dispatch.
+   - A **deploy-dispatched** run fails in "Copy the site files
+     (allowlist)": the branch holds a file other than `index.html` and
+     `state.json`; ask the owner.
+   - It fails in `deploy` with an environment protection error: check
+     step 2 above.
+   - A run shows "cancelled": a newer dispatch or a scheduled **publish**
+     run replaced it while it waited; the next one deploys.
 
 Switch off (after 15:00):
 
 1. Stop terminal 1 with Ctrl-C (session log, section 6). Stop the loop in
    terminal 2 with Ctrl-C, then publish once with the default 30-minute
-   limit (`pr-prison publish --from-state state.json --remote
-   https://github.com/valkey-rainfall/pr-prison.git`). It deploys through
-   **deploy-pushed** like the others.
+   limit, still with `--dispatch`, so it is deployed:
+   `pr-prison publish --from-state state.json --dispatch --remote
+   https://github.com/valkey-rainfall/pr-prison.git`.
 2. Set `PR_PRISON_PUBLISH` to `true`. Mode A takes over from its next run;
    to update at once, use **Run workflow** on **publish**.
 3. Revoke the meeting tokens (2b step 5).
@@ -399,7 +412,7 @@ Pass/fail targets:
 |---|---|
 | Review on the room screen, choice (b) or (c) | within 2 minutes of the GitHub review time |
 | Review on the room screen, choice (a) | within about 8 minutes (Mode B publishes every 6 minutes) |
-| Review on the room screen, choice (d) | within about 3 minutes; one green **deploy-pushed** run per push |
+| Review on the room screen, choice (d) | within about 3 minutes; one green **deploy-dispatched** run per push |
 | Review on the public page | within about 8 minutes |
 | Pages delay (publish to public `data_as_of`) | under 60 seconds |
 | Pages builds | one per publish, at most 10 in any hour, none queued or cancelled |

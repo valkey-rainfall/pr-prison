@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 from pr_prison import cli
-from pr_prison.site import (PUSH_TOKEN_ENV, SITE_FILES, STALE_AFTER_S, SiteError, _basic, _git_env, _redact,
-                            build_site, check_stale_after, find_secrets, page_html, publish_pages,
-                            root_relative_urls)
+from pr_prison.site import (DISPATCH_EVENT, PUSH_TOKEN_ENV, SITE_FILES, STALE_AFTER_S, SiteError, _basic,
+                            _git_env, _redact, build_site, check_stale_after, dispatch_deploy, find_secrets,
+                            github_repo, page_html, publish_pages, root_relative_urls)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "demo_state.json"
 FAKE_PAT = "ghp_" + "A1b2C3d4" * 5          # shaped like a token, built in pieces
@@ -428,3 +428,114 @@ def test_env_is_not_mutated(site, bare):
     before = dict(os.environ)
     publish_pages(site, str(bare), environ={PUSH_TOKEN_ENV: "x" * 20})
     assert dict(os.environ) == before
+
+
+# --- publish --dispatch -----------------------------------------------------
+
+SHA40 = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize("url, repo", [
+    ("https://github.com/valkey-rainfall/pr-prison.git", "valkey-rainfall/pr-prison"),
+    ("https://github.com/valkey-rainfall/pr-prison", "valkey-rainfall/pr-prison"),
+    ("https://github.com/o/r.x/", "o/r.x"),
+    ("git@github.com:o/r.git", None), ("/tmp/remote.git", None), ("https://gitlab.com/o/r", None),
+    ("https://github.com/o/r/extra", None), ("https://user@github.com/o/r", None), ("", None),
+])
+def test_github_repo_from_remote(url, repo):
+    assert github_repo(url) == repo
+
+
+class FakeResp:
+    def __init__(self, status, text=""):
+        self.status_code, self.text = status, text
+
+
+class FakeSession:
+    def __init__(self, resp=None, exc=None):
+        self.resp, self.exc, self.calls = resp or FakeResp(204), exc, []
+
+    def post(self, url, headers=None, json=None, timeout=None):
+        self.calls.append({"url": url, "headers": headers, "json": json, "timeout": timeout})
+        if self.exc:
+            raise self.exc
+        return self.resp
+
+
+def test_dispatch_sends_only_the_sha():
+    s = FakeSession()
+    dispatch_deploy("o/r", SHA40, environ={PUSH_TOKEN_ENV: "tok-123456789"}, session=s)
+    [call] = s.calls
+    assert call["url"] == "https://api.github.com/repos/o/r/dispatches"
+    assert call["json"] == {"event_type": DISPATCH_EVENT, "client_payload": {"sha": SHA40}}
+    assert call["headers"]["Authorization"] == "Bearer tok-123456789"
+    assert call["headers"]["Accept"] == "application/vnd.github+json" and call["timeout"] == 30
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 422, 500, 200])
+def test_dispatch_fails_unless_204_and_redacts(status):
+    token = "tok-secret-987654"
+    s = FakeSession(FakeResp(status, f"bad credentials {token}"))
+    with pytest.raises(SiteError) as e:
+        dispatch_deploy("o/r", SHA40, environ={PUSH_TOKEN_ENV: token}, session=s)
+    assert f"HTTP {status}" in str(e.value) and token not in str(e.value) and "***" in str(e.value)
+
+
+def test_dispatch_transport_error_is_redacted():
+    token = "tok-secret-987654"
+    s = FakeSession(exc=ConnectionError(f"proxy said {token}"))
+    with pytest.raises(SiteError) as e:
+        dispatch_deploy("o/r", SHA40, environ={PUSH_TOKEN_ENV: token}, session=s)
+    assert "ConnectionError" in str(e.value) and token not in str(e.value)
+
+
+def test_dispatch_needs_a_token_and_a_sha():
+    with pytest.raises(SiteError, match=PUSH_TOKEN_ENV):
+        dispatch_deploy("o/r", SHA40, environ={}, session=FakeSession())
+    for bad in ("abc", SHA40.upper(), SHA40 + "0", None):
+        with pytest.raises(SiteError, match="not a commit sha"):
+            dispatch_deploy("o/r", bad, environ={PUSH_TOKEN_ENV: "t" * 20}, session=FakeSession())
+
+
+@pytest.fixture
+def fake_dispatch(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "github_repo", lambda remote: "o/r")
+    monkeypatch.setattr(cli, "dispatch_deploy", lambda repo, sha: calls.append((repo, sha)))
+    return calls
+
+
+def test_cli_publish_dispatch_sends_the_new_tip(bare, fake_dispatch, capsys):
+    assert cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare), "--dispatch"]) == 0
+    assert fake_dispatch == [("o/r", git("rev-parse", "gh-pages", cwd=bare))]
+    err = capsys.readouterr().err
+    assert "published" in err and "deploy requested" in err
+
+
+def test_cli_publish_dispatch_failure_says_the_push_worked(bare, monkeypatch, capsys):
+    def failing(repo, sha):
+        raise SiteError("HTTP 403: Resource not accessible")
+
+    monkeypatch.setattr(cli, "github_repo", lambda remote: "o/r")
+    monkeypatch.setattr(cli, "dispatch_deploy", failing)
+    assert cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare), "--dispatch"]) == 1
+    tip = git("rev-parse", "gh-pages", cwd=bare)
+    err = capsys.readouterr().err
+    assert f"push to gh-pages succeeded ({tip[:12]})" in err and "dispatch failed: HTTP 403" in err
+
+
+def test_cli_publish_without_dispatch_sends_nothing(bare, fake_dispatch):
+    assert cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare)]) == 0
+    assert fake_dispatch == []
+
+
+def test_cli_dispatch_needs_a_github_remote_and_pushes_nothing(bare, capsys):
+    assert cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare), "--dispatch"]) == 1
+    assert "needs an https://github.com" in capsys.readouterr().err
+    assert git("for-each-ref", cwd=bare) == ""
+
+
+def test_cli_dispatch_only_with_publish(tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["build-site", "--from-state", str(FIXTURE), "--out", str(tmp_path / "s"), "--dispatch"])
+    assert e.value.code == 2 and "only with publish" in capsys.readouterr().err
