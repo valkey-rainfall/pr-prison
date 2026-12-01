@@ -353,17 +353,20 @@ shows `pr-prison serve` on 127.0.0.1 instead (about 2 minutes old); see
 **Fast push over Actions (Source: "GitHub Actions").** The same push loop
 every 60 s (`--stale-after 300`) with `pr-prison publish --dispatch`, and
 the Pages source left on GitHub Actions. After each push, publish sends a
-`repository_dispatch` event `pr-prison-deploy` whose payload holds only
-the new gh-pages commit sha (the push token is enough: the endpoint needs
-Contents write). `.github/workflows/deploy-dispatched.yml` runs from the
-default branch, checks that the sha is on `gh-pages`, copies exactly
-`index.html` and `state.json` (regular files only; anything else fails the
-run) and deploys them with `actions/deploy-pages`. The 10 builds per hour
+`repository_dispatch` event `pr-prison-deploy` (the push token is enough:
+the endpoint needs Contents write; the payload names the pushed commit for
+the log only). `.github/workflows/deploy-dispatched.yml` runs from the
+default branch and deploys the current `gh-pages` tip, so a late run never
+puts older data back. It copies exactly `index.html` and `state.json`
+(regular files only; anything else fails the run), requires `index.html`
+to be byte-identical to a version of `pr_prison/web/index.html` in the
+default branch's history, and deploys them with `actions/deploy-pages`. The 10 builds per hour
 limit does not apply, so the page is about 1.5-3 minutes old. If the push
 works but the dispatch fails, publish says so and exits non-zero. Set
 `PR_PRISON_PUBLISH=false` while the loop runs, so the 10-minute workflow
-does not deploy older data in between; both workflows share one
-concurrency group, so two deploys never run at once. Steps:
+does not deploy older data in between. The deploy jobs of both workflows
+share the job-level group `pr-prison-pages-deploy`, so two deploys never
+run at once. Steps:
 `docs/runbook.md` section 2d.
 
 ## state.json

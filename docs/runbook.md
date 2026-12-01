@@ -225,10 +225,14 @@ tokens is fine; do not run two on the same token.
 Instead of the 2a/2b switch, the Pages source stays **GitHub Actions** all
 day. The laptop pushes to `gh-pages` every 60 seconds with
 `pr-prison publish --dispatch`. After each push, publish sends a
-`repository_dispatch` event (`pr-prison-deploy`) with the new commit sha,
-and the **deploy-dispatched** workflow
-(`.github/workflows/deploy-dispatched.yml`, on `main`) deploys that commit
-with `actions/deploy-pages`. The 10 builds per hour limit is only for sites
+`repository_dispatch` event (`pr-prison-deploy`), and the
+**deploy-dispatched** workflow (`.github/workflows/deploy-dispatched.yml`,
+on `main`) deploys the current `gh-pages` tip with `actions/deploy-pages`.
+A late or repeated run therefore deploys the newest data, never older data.
+The workflow deploys only when `index.html` on `gh-pages` is exactly a
+version of `pr_prison/web/index.html` from `main`, so install the laptop's
+`pr-prison` from an up-to-date `main` (2a step 1: `git pull` and
+`pip install .`). The 10 builds per hour limit is only for sites
 built from a branch, so it does not apply. The public page is about 1.5-3
 minutes old (poll, publish loop, workflow queue and deploy). Mode B from a
 branch (2a, 2b) still works as before; do not use both on the same day.
@@ -273,10 +277,14 @@ Switch on (by 10:30 on Dec 11):
    - A **deploy-dispatched** run fails in "Copy the site files
      (allowlist)": the branch holds a file other than `index.html` and
      `state.json`; ask the owner.
+   - It fails in "Check index.html came from the default branch": the
+     laptop's page is not a version from `main` (an old or changed
+     install). In the clone: `git switch main`, `git pull`, `pip install .`;
+     the next loop run publishes the right page.
    - It fails in `deploy` with an environment protection error: check
      step 2 above.
-   - A run shows "cancelled": a newer dispatch or a scheduled **publish**
-     run replaced it while it waited; the next one deploys.
+   - A run shows "cancelled": a newer dispatch replaced it while it
+     waited. Nothing is lost: the newer run deploys the newest tip.
 
 Switch off (after 15:00):
 

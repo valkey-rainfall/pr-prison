@@ -21,8 +21,8 @@ to no other branch, and refuses a gh-pages branch that holds any file
 not in SITE_FILES, so it can never empty a branch with real content.
 
 With publish --dispatch, dispatch_deploy() then asks the deploy-dispatched
-workflow (on the default branch) to deploy that commit, so the Pages source
-can stay "GitHub Actions".
+workflow (on the default branch) to deploy the gh-pages tip, so the Pages
+source can stay "GitHub Actions".
 """
 
 from __future__ import annotations
@@ -260,8 +260,8 @@ def github_repo(remote_url):
 
 def dispatch_deploy(repo, sha, environ=None, session=None):
     """Send a repository_dispatch event (DISPATCH_EVENT) whose payload holds
-    only the gh-pages commit `sha`, so the deploy-dispatched workflow on the
-    default branch deploys it. Uses the push token (fine-grained Contents
+    only the pushed gh-pages commit `sha` (logged by the workflow; it
+    deploys the gh-pages tip, whatever the payload says). Uses the push token (fine-grained Contents
     write is enough for POST /repos/{owner}/{repo}/dispatches). Raises
     SiteError, with secrets redacted, unless GitHub answers 204."""
     environ = dict(os.environ if environ is None else environ)

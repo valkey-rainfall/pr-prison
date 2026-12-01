@@ -1,6 +1,6 @@
 """The two Pages workflows: triggers, least-privilege permissions, pinned
-actions, the shared concurrency group, and deploy-dispatched's sha checks
-and allowlist step (run for real in bash against small git repos)."""
+actions, the deploy concurrency layout, and deploy-dispatched's scripts
+(run for real in bash against small git repos)."""
 
 import os
 import re
@@ -14,6 +14,7 @@ import yaml
 from pr_prison.site import DISPATCH_EVENT
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+DEPLOY_GROUP = {"group": "pr-prison-pages-deploy", "cancel-in-progress": False}
 
 
 def load(name):
@@ -24,6 +25,7 @@ def load(name):
 
 DISPATCHED = load("deploy-dispatched.yml")
 PUBLISH = load("publish.yml")
+JOB = DISPATCHED["jobs"]["deploy"]
 
 
 def uses(workflow):
@@ -45,10 +47,9 @@ def test_trigger_is_the_deploy_dispatch_only():
 
 def test_permissions_are_least_privilege():
     assert DISPATCHED["permissions"] == {}
-    assert DISPATCHED["jobs"]["build"]["permissions"] == {"contents": "read"}
-    assert DISPATCHED["jobs"]["deploy"]["permissions"] == {"pages": "write", "id-token": "write"}
-    assert DISPATCHED["jobs"]["deploy"]["environment"]["name"] == "github-pages"
-    assert DISPATCHED["jobs"]["deploy"]["needs"] == "build"
+    assert list(DISPATCHED["jobs"]) == ["deploy"]
+    assert JOB["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
+    assert JOB["environment"]["name"] == "github-pages"
 
 
 def test_actions_are_pinned_to_the_same_shas_as_publish():
@@ -59,33 +60,45 @@ def test_actions_are_pinned_to_the_same_shas_as_publish():
         assert publish[u.split("@")[0]] == u
 
 
-def test_checkout_takes_gh_pages_without_credentials():
-    checkout = step(DISPATCHED, "build", "Check out gh-pages")
-    assert checkout["with"] == {"ref": "gh-pages", "path": "src", "fetch-depth": 0, "persist-credentials": False}
+def test_it_deploys_the_gh_pages_tip_not_the_payload_sha():
+    # Fix 1: run order is not guaranteed, so the payload must not choose the commit.
+    checkout = step(DISPATCHED, "deploy", "Check out the gh-pages tip")
+    assert checkout["with"] == {"ref": "gh-pages", "path": "src", "persist-credentials": False}
+    main = step(DISPATCHED, "deploy", "Check out the default branch")
+    assert main["with"] == {"path": "main", "fetch-depth": 0, "persist-credentials": False}
+    payload_users = [s["name"] for s in JOB["steps"] if "client_payload" in str(s)]
+    assert payload_users == ["Log the trigger"]
+    for s in JOB["steps"]:
+        assert "${{" not in s.get("run", "")   # nothing is pasted into bash
 
 
-def test_the_payload_reaches_scripts_only_through_env():
-    # ${{ }} inside a run script would be pasted into bash before it runs.
-    for s in DISPATCHED["jobs"]["build"]["steps"]:
-        assert "${{" not in s.get("run", "")
-    for name in ("Validate the sha", "Select the commit"):
-        assert step(DISPATCHED, "build", name)["env"] == {"SHA": "${{ github.event.client_payload.sha }}"}
+def test_deploys_share_one_job_level_group():
+    # Fix 2: job level, so a publish.yml run whose jobs are skipped never
+    # takes the waiting slot; both deploy jobs share it, so they never overlap.
+    assert "concurrency" not in DISPATCHED
+    assert JOB["concurrency"] == DEPLOY_GROUP
+    assert PUBLISH["jobs"]["deploy"]["concurrency"] == DEPLOY_GROUP
+    assert "concurrency" not in PUBLISH["jobs"]["build"]
+    assert PUBLISH["concurrency"]["group"] != DEPLOY_GROUP["group"]   # publish.yml's own snapshot group
 
 
-def test_both_workflows_share_one_concurrency_group():
-    assert DISPATCHED["concurrency"] == PUBLISH["concurrency"] == {"group": "pr-prison-publish",
-                                                                  "cancel-in-progress": False}
+def test_the_tip_is_read_inside_the_group():
+    # The tip is checked out in the same job that holds the group and
+    # deploys, so a later run never deploys older data.
+    names = [s["name"] for s in JOB["steps"]]
+    assert names.index("Check out the gh-pages tip") < names.index("Deploy to GitHub Pages")
+    assert names[-1] == "Deploy to GitHub Pages"
 
 
 def test_upload_takes_only_the_allowlisted_site():
-    assert step(DISPATCHED, "build", "Upload site")["with"]["path"] == "_site"
+    assert step(DISPATCHED, "deploy", "Upload site")["with"]["path"] == "_site"
 
 
 # -- the scripts, run in bash -------------------------------------------------
 
-VALIDATE = step(DISPATCHED, "build", "Validate the sha")["run"]
-SELECT = step(DISPATCHED, "build", "Select the commit")["run"]
-ALLOWLIST = step(DISPATCHED, "build", "Copy the site files (allowlist)")["run"]
+LOG = step(DISPATCHED, "deploy", "Log the trigger")["run"]
+ALLOWLIST = step(DISPATCHED, "deploy", "Copy the site files (allowlist)")["run"]
+FROM_MAIN = step(DISPATCHED, "deploy", "Check index.html came from the default branch")["run"]
 
 needs_bash = pytest.mark.skipif(shutil.which("bash") is None or os.name != "posix", reason="bash on POSIX")
 
@@ -108,8 +121,8 @@ def commit(src, files, symlink=None):
     return git("rev-parse", "HEAD", cwd=src)
 
 
-def new_repo(tmp_path):
-    src = tmp_path / "src"
+def new_repo(tmp_path, name="src"):
+    src = tmp_path / name
     src.mkdir()
     git("init", "-q", cwd=src)
     return src
@@ -124,38 +137,54 @@ SITE = {"index.html": "<html></html>", "state.json": '{"data_as_of": "2026-12-11
 
 
 @needs_bash
-@pytest.mark.parametrize("sha, ok", [
-    ("a" * 40, True), ("0123456789abcdef0123456789abcdef01234567", True),
-    ("A" * 40, False), ("a" * 39, False), ("a" * 41, False), ("", False),
-    ("a" * 40 + "\n", False), ("--upload-pack=x", False), ("$(id)" + "a" * 35, False),
+@pytest.mark.parametrize("sha, shown", [
+    ("0123456789abcdef0123456789abcdef01234567", True),
+    ("A" * 40, False), ("a" * 40 + "\n", False), ("::warning::x" + "a" * 28, False),
 ])
-def test_validate_accepts_only_a_40_hex_sha(tmp_path, sha, ok):
-    p = bash(VALIDATE, tmp_path, sha)
+def test_log_prints_the_payload_only_when_it_is_a_commit_id(tmp_path, sha, shown):
+    p = bash(LOG, tmp_path, sha)
+    assert p.returncode == 0 and "deploying the gh-pages tip" in p.stdout
+    assert (sha in p.stdout) is shown
+    assert "::warning::" not in p.stdout
+
+
+@needs_bash
+def test_log_without_a_payload(tmp_path):
+    p = bash(LOG, tmp_path, "")
+    assert p.returncode == 0 and "not a commit id" in p.stdout
+
+
+V1, V2 = "<html>v1</html>\n", "<html>v2</html>\n"
+
+
+def main_repo(tmp_path):
+    """A default-branch repo whose pr_prison/web/index.html was V1, then V2."""
+    main = new_repo(tmp_path, "main")
+    (main / "README.md").write_text("<html>other</html>\n")
+    for text in (V1, V2):
+        (main / "pr_prison" / "web").mkdir(parents=True, exist_ok=True)
+        (main / "pr_prison" / "web" / "index.html").write_text(text)
+        git("add", "-A", cwd=main)
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "page", cwd=main)
+    return main
+
+
+@needs_bash
+@pytest.mark.parametrize("page, ok", [
+    (V2, True),                          # the current page on main
+    (V1, True),                          # an older page main has had
+    ("<html>other</html>\n", False),     # bytes main has, but not at that path
+    ("<html>v2</html>", False),          # one byte different
+    ("<script>x()</script>", False),
+])
+def test_index_html_must_be_a_version_from_main(tmp_path, page, ok):
+    # Fix 3: a leaked push token cannot deploy other HTML through this path.
+    main_repo(tmp_path)
+    commit(new_repo(tmp_path), dict(SITE, **{"index.html": page}))
+    p = bash(FROM_MAIN, tmp_path)
     assert (p.returncode == 0) is ok, p.stdout + p.stderr
-
-
-@needs_bash
-def test_select_takes_the_tip_or_an_ancestor(tmp_path):
-    src = new_repo(tmp_path)
-    old = commit(src, dict(SITE, **{"state.json": '{"n": 1}'}))
-    tip = commit(src, SITE)
-    for sha in (tip, old):
-        git("checkout", "-q", "--detach", tip, cwd=src)   # HEAD is the gh-pages tip, as after checkout
-        p = bash(SELECT, tmp_path, sha)
-        assert p.returncode == 0, p.stdout + p.stderr
-        assert git("rev-parse", "HEAD", cwd=src) == sha
-
-
-@needs_bash
-def test_select_refuses_a_sha_that_is_not_on_gh_pages(tmp_path):
-    src = new_repo(tmp_path)
-    commit(src, SITE)
-    git("checkout", "-q", "-b", "other", cwd=src)
-    side = commit(src, {"index.html": "x", "state.json": "{}"})
-    git("checkout", "-q", "-", cwd=src)
-    for sha in (side, "b" * 40):
-        p = bash(SELECT, tmp_path, sha)
-        assert p.returncode != 0 and "not on gh-pages" in p.stdout
+    if not ok:
+        assert "is not a version of pr_prison/web/index.html" in p.stdout
 
 
 @needs_bash
