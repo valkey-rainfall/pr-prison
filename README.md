@@ -282,9 +282,11 @@ directory that holds any other file, refuses a page with a URL that
 starts at the host root (the site must work from a sub-path such as
 `https://<owner>.github.io/pr-prison/`), and refuses a file that
 contains a token value from the environment or a string shaped like a
-GitHub token. The state it writes carries `"stale_after_s": 1800`, so
-the public page marks data stale after 30 minutes instead of the room
-screen's 5 minutes.
+GitHub token. The state it writes carries `"stale_after_s"`, the age after
+which the page marks the data stale: 1800 (30 minutes) by default, for the
+10-minute Action; `--stale-after SECONDS` (60 to 86400) sets another value.
+Push publishing during the room window uses `--stale-after 300`, the same
+5 minutes as the local room screen.
 
 ```bash
 # One snapshot, then write the site:
@@ -325,7 +327,7 @@ runs the collector and publishes the site to `gh-pages`:
 export PR_PRISON_TOKEN=...        # read-only, for GitHub reads
 export PR_PRISON_PUSH_TOKEN=...   # contents: write on this repo only
 pr-prison poll &                  # keeps state.json current (60 s)
-while sleep 60; do pr-prison publish --from-state state.json --pages-branch gh-pages; done
+while sleep 60; do pr-prison publish --from-state state.json --stale-after 300; done
 ```
 
 `publish` (without `--from-state` it takes one snapshot first) commits

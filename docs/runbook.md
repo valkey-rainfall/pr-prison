@@ -134,10 +134,13 @@ Keep this order: the old page stays online until the new source serves.
    ```bash
    . .venv/bin/activate
    read -rs PR_PRISON_PUSH_TOKEN && export PR_PRISON_PUSH_TOKEN   # paste the push token, press Enter
-   while sleep 60; do pr-prison publish --from-state state.json \
+   while sleep 60; do pr-prison publish --from-state state.json --stale-after 300 \
        --remote https://github.com/valkey-rainfall/pr-prison.git; done
    ```
 
+   `--stale-after 300` makes the public page show STALE when its data is
+   over 5 minutes old, like the local room screen (the Action's default is
+   30 minutes, because it runs only every 10 minutes).
    Good: every minute `pr-prison: published <time> to gh-pages (<sha>)`.
    The first run creates the `gh-pages` branch. The public page does not
    change yet.
@@ -154,9 +157,17 @@ Keep this order: the old page stays online until the new source serves.
 
 ### 2b. Mode B back to Mode A (after the meeting)
 
-1. Stop terminal 1 first, after 15:00 (section 6). Leave terminal 2
-   running one more minute, so the final state is published, then stop it
-   with Ctrl-C.
+1. Stop terminal 1 first, after 15:00 (section 6). Then stop the loop in
+   terminal 2 with Ctrl-C and publish the final state once more with the
+   default 30-minute limit, so the page does not show STALE while you
+   switch back:
+
+   ```bash
+   pr-prison publish --from-state state.json \
+     --remote https://github.com/valkey-rainfall/pr-prison.git
+   ```
+
+   Good: one more "published" line.
 2. Settings > Pages > Source: **GitHub Actions**.
 3. Actions > **publish** > **Run workflow**. Good: green in 3-5 minutes,
    and the `curl` check shows fresh `data_as_of`. Until then the last
@@ -212,8 +223,8 @@ differ on other images.
    - "updated HH:MM" in the header: at most 3 minutes old in Mode B, at
      most about 25 minutes old in Mode A;
    - no yellow STALE mark and no "PAGE ERROR".
-   The public page marks STALE only after 30 minutes, so in Mode B read the
-   "updated" time yourself; do not wait for the mark.
+   In Mode B the page shows STALE after 5 minutes (`--stale-after 300`); in
+   Mode A only after 30 minutes. The "updated" time is a second check.
 
 ## 5. Rehearsal checklist (Dec 9, 30 minutes, live data, over Zoom)
 
@@ -289,7 +300,7 @@ for remote attendees.
 | 10:45 | Final check of the room view: assigned PR counts show (not "No assignments loaded yet"), no STALE. | |
 | 11:00-15:00 | Meeting. Every 30 minutes: "updated" time on the screen, terminal 1 has no "poll failed" lines, terminal 2 still prints "published". | |
 | 15:05 | Ctrl-C in terminal 1. | `session #N logged to sessions/session-N.json` |
-| 15:06 | After one more "published" line, Ctrl-C in terminal 2. Switch back to Mode A (section 2b). | Mode A run green |
+| 15:06 | Ctrl-C in terminal 2, publish the final state once, switch back to Mode A (section 2b). | Mode A run green |
 | 15:30 | Commit the session log in a pull request (below). | |
 
 The session log is written only when the poller stops after the room
@@ -338,7 +349,7 @@ fix within 14 days.
 
 | What you see | Likely cause | What to do |
 |---|---|---|
-| Yellow "STALE: HH:MM, N min ago" | The collector has not finished a poll for over 5 minutes (laptop page) or 30 minutes (public page). | Look at terminal 1: "poll failed" lines name the error. Check the laptop's network. If the process is gone, see "Poller stopped". In Mode A, check the latest **publish** run in Actions. |
+| Yellow "STALE: HH:MM, N min ago" | The data is older than the page's limit: 5 minutes on the laptop page and in Mode B, 30 minutes in Mode A. | Look at terminal 1: "poll failed" lines name the error. Check the laptop's network. If the process is gone, see "Poller stopped". In Mode A, check the latest **publish** run in Actions. |
 | "STALE: no new data" | The browser cannot load `state.json` (network or Pages down). | Open the public URL on a phone. If it fails, use the laptop fallback (section 3). On the Pi, check Wi-Fi. |
 | `errors` mentions "rate limit", or terminal 1 prints "GraphQL rate limit exhausted" / "secondary rate limit" | The token used up its GraphQL points, or two pollers share one token. | Run only one poller per token. Mode A: add the `PR_PRISON_TOKEN` secret (section 1 step 5). Laptop: use another token with `export PR_PRISON_TOKEN=...` and restart `serve` in the same directory. `rate_limit.reset_at` in state.json says when the points come back. |
 | Public page not updating, Mode A | Variable not `true`, a failed run, or GitHub delays scheduled runs. | Actions > **publish**: skipped runs mean `PR_PRISON_PUBLISH` is not `true`; a red run has the error in its log; no run for 20+ minutes: start one with **Run workflow**. |

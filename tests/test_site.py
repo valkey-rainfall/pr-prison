@@ -10,7 +10,8 @@ import pytest
 
 from pr_prison import cli
 from pr_prison.site import (PUSH_TOKEN_ENV, SITE_FILES, STALE_AFTER_S, SiteError, _basic, _git_env, _redact,
-                            build_site, find_secrets, page_html, publish_pages, root_relative_urls)
+                            build_site, check_stale_after, find_secrets, page_html, publish_pages,
+                            root_relative_urls)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "demo_state.json"
 FAKE_PAT = "ghp_" + "A1b2C3d4" * 5          # shaped like a token, built in pieces
@@ -43,6 +44,40 @@ def test_build_site_sets_the_stale_threshold(tmp_path):
     assert json.loads((tmp_path / "a" / "state.json").read_text())["stale_after_s"] == 1800
     build_site(tmp_path / "b", state_text(), environ={}, stale_after_s=900)
     assert json.loads((tmp_path / "b" / "state.json").read_text())["stale_after_s"] == 900
+
+
+@pytest.mark.parametrize("value, expected", [(60, 60), (300, 300), (86400, 86400), ("300", 300), (" 900 ", 900)])
+def test_check_stale_after_accepts_whole_seconds_in_range(value, expected):
+    assert check_stale_after(value) == expected
+
+
+@pytest.mark.parametrize("value", [59, 86401, 0, -300, "-300", "abc", "3.5", "", "\u00b2", True, 300.0, None])
+def test_check_stale_after_rejects_other_values(value):
+    with pytest.raises(ValueError, match="stale threshold"):
+        check_stale_after(value)
+
+
+@pytest.mark.parametrize("value", [59, 86401, "x", True])
+def test_build_site_refuses_a_bad_stale_threshold(tmp_path, value):
+    with pytest.raises(SiteError, match="stale threshold"):
+        build_site(tmp_path / "site", state_text(), environ={}, stale_after_s=value)
+    assert not (tmp_path / "site").exists()
+
+
+def test_cli_build_site_stale_after(tmp_path):
+    assert cli.main(["build-site", "--from-state", str(FIXTURE), "--out", str(tmp_path / "a")]) == 0
+    assert json.loads((tmp_path / "a" / "state.json").read_text())["stale_after_s"] == 1800
+    assert cli.main(["build-site", "--from-state", str(FIXTURE), "--out", str(tmp_path / "b"),
+                     "--stale-after", "300"]) == 0
+    assert json.loads((tmp_path / "b" / "state.json").read_text())["stale_after_s"] == 300
+
+
+@pytest.mark.parametrize("value", ["30", "100000", "5m", "-1"])
+def test_cli_refuses_a_bad_stale_after(tmp_path, value, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["build-site", "--from-state", str(FIXTURE), "--out", str(tmp_path / "s"), "--stale-after", value])
+    assert e.value.code == 2 and "stale threshold" in capsys.readouterr().err
+    assert not (tmp_path / "s").exists()
 
 
 def test_page_reads_the_stale_threshold():
@@ -332,6 +367,11 @@ def test_cli_publish_from_state(bare, tmp_path, capsys):
     assert git("log", "-1", "--format=%s", "gh-pages", cwd=bare) == f"pr-prison snapshot {generated}"
     assert json.loads(git("show", "gh-pages:state.json", cwd=bare))["stale_after_s"] == 1800
     assert "published" in capsys.readouterr().err
+
+
+def test_cli_publish_stale_after_for_the_room_window(bare):
+    assert cli.main(["publish", "--from-state", str(FIXTURE), "--remote", str(bare), "--stale-after", "300"]) == 0
+    assert json.loads(git("show", "gh-pages:state.json", cwd=bare))["stale_after_s"] == 300
 
 
 def test_cli_publish_unknown_remote_name(tmp_path, monkeypatch, capsys):

@@ -17,7 +17,7 @@ from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .gql import GraphQL, GraphQLError
 from .poller import Collector, write_state_atomic
 from .server import start_server
-from .site import PAGES_BRANCH, SiteError, build_site, publish_pages
+from .site import PAGES_BRANCH, STALE_AFTER_S, SiteError, build_site, check_stale_after, publish_pages
 from .sessions import combine_history, load_history, make_session_log, next_session_number, write_session_log
 
 
@@ -136,13 +136,13 @@ def site_command(args, take_snapshot):
             if not args.out:
                 print("pr-prison: build-site needs --out DIR", file=sys.stderr)
                 return 2
-            build_site(args.out, state_text)
+            build_site(args.out, state_text, stale_after_s=args.stale_after)
             print(f"pr-prison: site written to {args.out}", file=sys.stderr)
             return 0
         when = (json.loads(state_text) or {}).get("generated_at") or "unknown time"
         remote = resolve_remote(args.remote)
         with tempfile.TemporaryDirectory(prefix="pr-prison-site-") as site:
-            build_site(site, state_text)
+            build_site(site, state_text, stale_after_s=args.stale_after)
             sha = publish_pages(site, remote, f"pr-prison snapshot {when}")
         print(f"pr-prison: published {when} to {PAGES_BRANCH} ({sha[:12]})", file=sys.stderr)
         return 0
@@ -159,6 +159,13 @@ def resolve_remote(remote):
     if p.returncode != 0:
         raise SiteError(f"no git remote named {remote!r} here; pass --remote URL")
     return p.stdout.strip()
+
+
+def _stale_after(text):
+    try:
+        return check_stale_after(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 def main(argv=None):
@@ -178,6 +185,9 @@ def main(argv=None):
     ap.add_argument("--pages-branch", default=PAGES_BRANCH, choices=[PAGES_BRANCH],
                     help="publish: the branch to commit the site to; only gh-pages is allowed")
     ap.add_argument("--remote", default="origin", help="publish: git remote name, URL or path")
+    ap.add_argument("--stale-after", type=_stale_after, default=STALE_AFTER_S, metavar="SECONDS",
+                    help=f"build-site/publish: the page marks data stale after this many seconds "
+                         f"(60 to 86400, default {STALE_AFTER_S}; 300 for push publishing in the room window)")
     ap.add_argument("--cache", default=None, help="cache file (default: config cache_file)")
     ap.add_argument("--port", type=int, default=8321, help="dashboard port (serve mode, loopback only)")
     for name in ("room-start", "room-end", "global-start", "global-end", "assignments-sent"):
