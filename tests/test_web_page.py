@@ -348,11 +348,13 @@ def test_header_stays_on_one_line():
     # nothing below moves when a mark appears or goes away (review of PR #8).
     assert re.search(r"\.hdr \.hmid\{[^}]*flex-shrink:1", wide)
     mid = re.search(r'<span class="hmid">(.*?)\n    </span>', PAGE, re.S).group(1)
-    marks = re.search(r'<span class="marks">(.*?)\n      </span>', mid, re.S).group(1)
+    marks = re.search(r'<span class="marks" id="marks">(.*?)\n      </span>', mid, re.S).group(1)
     assert 'id="win"' in mid and all('id="%s"' % i in marks for i in ("stale", "rulesnote"))
     assert re.search(r'html\[data-view="world"\] \.hdr\{height:[0-9.]+rem\}', wide)
     assert re.search(r'html\[data-view="world"\] \.hdr \.hmid\{[^}]*flex-direction:column', wide)
-    assert re.search(r'html\[data-view="world"\] \.hdr \.marks\{min-height:', wide)   # label never moves
+    assert re.search(r'html\[data-view="world"\] \.hdr \.marks\{min-height:', wide)
+    # With no mark the label is centred with the title; the header height stays fixed.
+    assert re.search(r'html\[data-view="world"\] \.hdr \.marks\.empty\{display:none\}', wide)
     assert re.search(r'html\[data-view="world"\] \.hdr \.marks \.rulesnote\{[^}]*flex-shrink:1', wide)
     assert not re.search(r"\.stale\{[^}]*flex-shrink:1", css)   # STALE is never cut
     narrow = css.split("@media (max-width:1000px)")[1]
@@ -643,8 +645,8 @@ def test_demo_served_on_loopback(tmp_path):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 @pytest.mark.parametrize("threshold, now, stale", [
-    (None, "2026-12-11T21:07:00Z", False),    # room default: 3 minutes
-    (None, "2026-12-11T21:15:00Z", True),
+    (None, "2026-12-11T21:09:30Z", False),    # room default: 5 minutes (a cold start takes over 3)
+    (None, "2026-12-11T21:10:30Z", True),
     (1800, "2026-12-11T21:15:00Z", False),    # public build: 30 minutes
     (1800, "2026-12-11T21:36:00Z", True),
     ("x", "2026-12-11T21:15:00Z", True),      # not a number: the default
@@ -656,3 +658,19 @@ def test_stale_threshold_comes_from_the_state(tmp_path, threshold, now, stale):
     page = render(tmp_path, s, "now=" + now)
     assert page["pageError"] is None
     assert (page["stale"] is not None and page["stale"].startswith("STALE: ")) == stale, page["stale"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize("now, rules_error, empty", [
+    ("2026-12-11T21:06:00Z", None, True),             # fresh data, no note: label centred
+    ("2026-12-11T21:20:00Z", None, False),            # STALE shows
+    ("2026-12-11T21:06:00Z", "bad yaml", False),      # rules note shows
+])
+def test_world_marks_row_is_empty_only_without_marks(tmp_path, now, rules_error, empty):
+    s = _fixture()   # data_as_of 21:05
+    s["rules_changed_at"] = None   # no "Rules updated" note
+    s["rules"]["file_error"] = rules_error
+    page = render(tmp_path, s, "now=" + now + "&view=world")
+    assert page["pageError"] is None
+    assert page["marksEmpty"] is empty
+    assert (page["stale"] is None and page["rulesNote"] is None) is empty

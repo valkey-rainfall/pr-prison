@@ -251,7 +251,14 @@ A PR listed twice is rejected. A missing file is fine.
 | secondary repos: one `updated:>=` search over all of them (`repo:` qualifiers ORed) | every poll (60 s); 30 minute repair pass every 30 min | about 1 |
 
 That is about 60 + 60 + 4 x 25 = 220 points per hour plus a few for
-thread lookups, under the 400 limit.
+thread lookups, under the 400 limit (a live run on 2026-12-01 measured
+180).
+
+Polls start 60 s apart (`delta_seconds`), counted from the start of the
+previous poll, so a slow poll is followed by the next one after 5 s, not
+after a whole interval. When a full snapshot is due, a delta poll runs
+and writes state first, then the full poll runs. So a review normally
+shows within about 2 minutes, even during the 1-2 minute full snapshot.
 Mainline CI uses REST: 1 call per 3 minutes plus 1 compare call per new run.
 Every response's `rateLimit` is recorded in `state.json` (`rate_limit`).
 
@@ -277,7 +284,7 @@ starts at the host root (the site must work from a sub-path such as
 contains a token value from the environment or a string shaped like a
 GitHub token. The state it writes carries `"stale_after_s": 1800`, so
 the public page marks data stale after 30 minutes instead of the room
-screen's 3 minutes.
+screen's 5 minutes.
 
 ```bash
 # One snapshot, then write the site:
@@ -340,8 +347,11 @@ See `docs/state-schema.md`.
 
 ## Session logs
 
-At the end of the meeting, Ctrl-C writes `sessions/session-N.json` with
-room-level totals. Commit them to keep cross-session history.
+At the end of the meeting, stop `pr-prison poll` or `serve` with Ctrl-C,
+or with `kill <pid>` (SIGINT or SIGTERM) when it runs in the background or
+under a service manager. Either way it writes `sessions/session-N.json`
+with room-level totals (only when the room window has started). Commit
+them to keep cross-session history.
 
 ## Status
 

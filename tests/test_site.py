@@ -48,7 +48,7 @@ def test_build_site_sets_the_stale_threshold(tmp_path):
 def test_page_reads_the_stale_threshold():
     html = page_html()
     assert "s.stale_after_s" in html and "> staleMs(s)" in html
-    assert "STALE_MS = 3 * 60 * 1000" in html
+    assert "STALE_MS = 5 * 60 * 1000" in html
 
 
 def test_build_site_overwrites_an_earlier_build(tmp_path):

@@ -12,7 +12,7 @@ Both files are checked before they are written:
 
 build_site() adds "stale_after_s" to the state: the public site updates
 every 10 minutes, so the page must not mark it stale after the room
-screen's 3 minutes.
+screen's 5 minutes.
 
 publish_pages() commits the built site to the gh-pages branch of a git
 remote, one fast-forward commit per call, never a force push. It writes
