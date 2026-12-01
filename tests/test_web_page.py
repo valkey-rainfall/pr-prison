@@ -649,6 +649,8 @@ def test_demo_served_on_loopback(tmp_path):
     (None, "2026-12-11T21:10:30Z", True),
     (1800, "2026-12-11T21:15:00Z", False),    # public build: 30 minutes
     (1800, "2026-12-11T21:36:00Z", True),
+    (300, "2026-12-11T21:09:30Z", False),     # push publishing in the room window: 5 minutes
+    (300, "2026-12-11T21:10:30Z", True),
     ("x", "2026-12-11T21:15:00Z", True),      # not a number: the default
 ])
 def test_stale_threshold_comes_from_the_state(tmp_path, threshold, now, stale):

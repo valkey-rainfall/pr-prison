@@ -10,9 +10,10 @@ Both files are checked before they are written:
 - index.html must use relative URLs only, so the site works from a
   sub-path such as https://<owner>.github.io/<repo>/.
 
-build_site() adds "stale_after_s" to the state: the public site updates
-every 10 minutes, so the page must not mark it stale after the room
-screen's 5 minutes.
+build_site() adds "stale_after_s" to the state (default 1800): the Action
+publishes every 10 minutes, so the page must not mark it stale after the
+room screen's 5 minutes. Push publishing (every 6 minutes, inside the
+Pages limit of 10 builds per hour) uses --stale-after 900.
 
 publish_pages() commits the built site to the gh-pages branch of a git
 remote, one fast-forward commit per call, never a force push. It writes
@@ -38,6 +39,7 @@ from .gh import TOKEN_ENV_VARS
 SITE_FILES = ("index.html", "state.json")
 PAGES_BRANCH = "gh-pages"
 STALE_AFTER_S = 1800   # page marks the public data stale after 30 minutes
+STALE_AFTER_RANGE = (60, 86400)   # allowed stale_after_s: 1 minute to 1 day
 
 PUSH_TOKEN_ENV = "PR_PRISON_PUSH_TOKEN"
 SECRET_ENV_VARS = tuple(TOKEN_ENV_VARS) + ("GH_TOKEN", PUSH_TOKEN_ENV)
@@ -84,6 +86,21 @@ def _check(name, text, environ):
         raise SiteError(f"{name} contains {', '.join(secrets)}; nothing was written")
 
 
+def check_stale_after(value):
+    """The stale threshold in seconds as an int in STALE_AFTER_RANGE.
+    Accepts an int or a decimal string; raises ValueError otherwise."""
+    low, high = STALE_AFTER_RANGE
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError(f"stale threshold must be whole seconds, got {value!r}")
+    if isinstance(value, str):
+        if not (value.strip().isascii() and value.strip().isdigit()):
+            raise ValueError(f"stale threshold must be whole seconds, got {value!r}")
+        value = int(value)
+    if not low <= value <= high:
+        raise ValueError(f"stale threshold must be {low} to {high} seconds, got {value}")
+    return value
+
+
 def build_site(out_dir, state_text, html=None, environ=None, stale_after_s=STALE_AFTER_S):
     """Write SITE_FILES into out_dir. out_dir must be missing, empty, or
     hold only SITE_FILES (an earlier build); anything else is refused so
@@ -96,7 +113,10 @@ def build_site(out_dir, state_text, html=None, environ=None, stale_after_s=STALE
         raise SiteError(f"state.json is not valid JSON: {e}") from None
     if not isinstance(state, dict):
         raise SiteError("state.json must hold a JSON object")
-    state["stale_after_s"] = stale_after_s
+    try:
+        state["stale_after_s"] = check_stale_after(stale_after_s)
+    except ValueError as e:
+        raise SiteError(str(e)) from None
     state_text = json.dumps(state, indent=1)
     bad = root_relative_urls(html)
     if bad:

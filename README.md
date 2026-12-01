@@ -282,9 +282,11 @@ directory that holds any other file, refuses a page with a URL that
 starts at the host root (the site must work from a sub-path such as
 `https://<owner>.github.io/pr-prison/`), and refuses a file that
 contains a token value from the environment or a string shaped like a
-GitHub token. The state it writes carries `"stale_after_s": 1800`, so
-the public page marks data stale after 30 minutes instead of the room
-screen's 5 minutes.
+GitHub token. The state it writes carries `"stale_after_s"`, the age after
+which the page marks the data stale: 1800 (30 minutes) by default, for the
+10-minute Action; `--stale-after SECONDS` (60 to 86400) sets another value.
+Push publishing (Mode B) uses `--stale-after 900`: it publishes every 6
+minutes, so 15 minutes means at least one publish was missed.
 
 ```bash
 # One snapshot, then write the site:
@@ -319,13 +321,17 @@ expect the page to be 10 to 25 minutes old.
 
 **Mode B: push to a branch (Source: "Deploy from a branch", `gh-pages`,
 `/ (root)`).** For a faster update during the room window, a machine
-runs the collector and publishes the site to `gh-pages`:
+runs the collector and publishes the site to `gh-pages`. A site served
+from a branch has a soft limit of 10 builds per hour
+([GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)); each publish is one build, so publish
+every 6 minutes, never faster. The limit does not apply to Mode A (a
+custom Actions workflow).
 
 ```bash
 export PR_PRISON_TOKEN=...        # read-only, for GitHub reads
 export PR_PRISON_PUSH_TOKEN=...   # contents: write on this repo only
 pr-prison poll &                  # keeps state.json current (60 s)
-while sleep 60; do pr-prison publish --from-state state.json --pages-branch gh-pages; done
+while sleep 360; do pr-prison publish --from-state state.json --stale-after 900; done
 ```
 
 `publish` (without `--from-state` it takes one snapshot first) commits
@@ -339,7 +345,10 @@ and pushes it as a fast-forward; it never force-pushes. A push that
 loses a race is retried on top of the new tip. The push token is passed
 to git through `GIT_CONFIG_*` environment variables: it is never on the
 command line, in a URL or in a file, and git errors are redacted. Expect
-the page to be 1 to 3 minutes old (poll + publish + the Pages build).
+the page to be up to about 8 minutes old (6 minutes between publishes,
+plus the poll and the Pages build). A room screen that needs fresher data
+shows `pr-prison serve` on 127.0.0.1 instead (about 2 minutes old); see
+`docs/runbook.md`.
 
 ## state.json
 
