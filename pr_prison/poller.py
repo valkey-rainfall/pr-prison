@@ -5,7 +5,10 @@ Schedule (see config.poll):
     and merge the changed PRs into the cache (about 1 point)
   - full snapshot every snapshot_seconds: all open PRs of the primary
     repo, 25 per page (about 21 points for 518 PRs), open counts for the
-    secondary repos (1 point), and a 30 minute repair delta
+    secondary repos (1 point), and a 30 minute repair delta. The poll
+    loop (cli) runs a delta poll and writes state just before it, and
+    starts polls delta_seconds apart (not delta_seconds after the end of
+    a slow poll), so a review shows within about two minutes
   - secondary delta every poll: one search over all secondary repos
     (about 1 point), with a 30 minute repair pass every
     secondary_snapshot_seconds; these PRs feed points and levels only
@@ -382,13 +385,19 @@ class Collector:
 
     # -- one poll ------------------------------------------------------------
 
-    def poll(self, force_full=False):
-        """Run whatever is due, build the state, save the cache. Returns state."""
+    def snapshot_due(self, now):
+        """True when the next poll would run a full snapshot."""
+        return self.open_prs is None or \
+            (now - self.last_snapshot).total_seconds() >= self.cfg.poll["snapshot_seconds"]
+
+    def poll(self, force_full=False, defer_full=False):
+        """Run whatever is due, build the state, save the cache. Returns state.
+        defer_full=True skips a snapshot that is only due by time (the poll
+        loop then runs it in the next call); the first snapshot always runs."""
         now = self.clock()
         self.reload_rules(now)
         p = self.cfg.poll
-        full_due = force_full or self.open_prs is None or \
-            (now - self.last_snapshot).total_seconds() >= p["snapshot_seconds"]
+        full_due = force_full or self.open_prs is None or (not defer_full and self.snapshot_due(now))
         ci_due = force_full or self.last_ci is None or (now - self.last_ci).total_seconds() >= p["ci_seconds"]
 
         if full_due:

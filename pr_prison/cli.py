@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import subprocess
 import sys
 import tempfile
@@ -29,12 +30,12 @@ def _status_line(state):
             f"remaining={rate['remaining']}")
 
 
-def poll_once(collector, past, state_file, last_state):
+def poll_once(collector, past, state_file, last_state, defer_full=False):
     """One poll that never raises (S3). On any error the last good state
     is written again with the error and the current generated_at.
     Returns the new last good state."""
     try:
-        state = collector.poll()
+        state = collector.poll(defer_full=defer_full)
         state["history"] = combine_history(past, state)
         write_state_atomic(state, state_file)
         print(_status_line(state), file=sys.stderr)
@@ -50,14 +51,45 @@ def poll_once(collector, past, state_file, last_state):
         return last_state
 
 
-def _poll_loop(collector, cfg, state_file):
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+MIN_SLEEP_S = 5
+
+
+def _stop_polling(signum, frame):
+    """SIGINT and SIGTERM end the poll loop like Ctrl-C. A shell starts a
+    background job with SIGINT ignored, and a service manager stops a
+    process with SIGTERM, so both get this handler."""
+    raise KeyboardInterrupt
+
+
+def next_sleep(started, now, interval):
+    """Seconds to wait so polls start `interval` apart. A slow poll (a full
+    snapshot) is followed by the next one after MIN_SLEEP_S, not by a whole
+    interval, so a review never waits for a slow poll plus a full interval."""
+    return max(MIN_SLEEP_S, interval - (now - started))
+
+
+def _poll_cycle(collector, past, state_file, last_state):
+    """One loop step. When a full snapshot is due (and the first one is
+    done), a delta poll runs and writes state first, so the slow full
+    pass does not delay reviews that landed since the last poll."""
+    if collector.open_prs is not None and collector.snapshot_due(collector.clock()):
+        last_state = poll_once(collector, past, state_file, last_state, defer_full=True)
+    return poll_once(collector, past, state_file, last_state)
+
+
+def _poll_loop(collector, cfg, state_file, clock=time.monotonic, sleep=time.sleep):
     past = load_history(cfg.session_log_dir)
     last_state = None
+    previous = {sig: signal.signal(sig, _stop_polling) for sig in STOP_SIGNALS}
     try:
         while True:
-            last_state = poll_once(collector, past, state_file, last_state)
-            time.sleep(cfg.poll["delta_seconds"])
+            started = clock()
+            last_state = _poll_cycle(collector, past, state_file, last_state)
+            sleep(next_sleep(started, clock(), cfg.poll["delta_seconds"]))
     except KeyboardInterrupt:
+        for sig in STOP_SIGNALS:   # a second signal must not cut the log write short
+            signal.signal(sig, signal.SIG_IGN)
         if last_state is not None and last_state["windows"]["room"]["status"] != "before":
             number = next_session_number(cfg.session_log_dir)
             path = write_session_log(make_session_log(last_state, number), cfg.session_log_dir)
@@ -65,6 +97,9 @@ def _poll_loop(collector, cfg, state_file):
         else:
             print("\npr-prison: stopped (room window not started, no session log written).", file=sys.stderr)
         return 0
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 K_WEEKS = 8

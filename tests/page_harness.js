@@ -131,6 +131,7 @@ setImmediate(function () { setImmediate(function () {
     bountyNote: hidden("bountynote") ? null : text("bountynote"),
     rulesNote: hidden("rulesnote") ? null : text("rulesnote"),
     rulesWarn: getById("rulesnote").classList.contains("warn"),
+    marksEmpty: getById("marks").classList.contains("empty"),
     courtsSvg: getById("courts").children.length, burnSvg: getById("burn").children.length,
     xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
   }));

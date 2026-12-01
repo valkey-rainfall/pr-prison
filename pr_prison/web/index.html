@@ -50,14 +50,16 @@ a{color:var(--link)}
 .hdr .hmid > *{flex-shrink:0}
 .hdr .win{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .hdr .marks{display:flex;align-items:center;gap:1.1rem;min-width:0}
-/* World view: its week label is long, so the header always has two lines,
+/* World view: its week label is long, so the header has room for two lines,
    the label on top and the stale mark and rules note under it. The height
-   is fixed, so nothing below moves when a mark appears or goes away. On the
-   second line only the rules note may be cut; the stale mark never is. */
+   is fixed, so nothing below moves when a mark appears or goes away. With
+   no mark (.marks.empty) the label is centred with the title. On the second
+   line only the rules note may be cut; the stale mark never is. */
 html[data-view="world"] .hdr{height:3.1rem}
 html[data-view="world"] .hdr .hmid{flex-direction:column;align-items:flex-start;gap:0.15rem}
 html[data-view="world"] .hdr .hmid > *{max-width:100%}
 html[data-view="world"] .hdr .marks{min-height:1.7rem}
+html[data-view="world"] .hdr .marks.empty{display:none}
 html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .brand{font-size:1.7rem;font-weight:800;letter-spacing:0.08em}
 .hdr .repo{font-size:1.1rem;font-weight:600}
@@ -185,7 +187,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
     <span class="tag hidden" id="demo">DEMO DATA</span>
     <span class="hmid">
       <span class="win" id="win"></span>
-      <span class="marks">
+      <span class="marks" id="marks">
         <span class="stale hidden" id="stale" role="status"></span>
         <span class="rulesnote hidden" id="rulesnote" role="status"></span>
       </span>
@@ -271,9 +273,11 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 // All recorded text (titles, commit subjects, repo names, victory titles)
 // goes in with textContent or createTextNode, never as an HTML string.
 var TZ = "America/Los_Angeles", TZ_LABEL = "PT";
-// STALE_MS is the room screen default; a public build (pr-prison build-site)
-// sets state.stale_after_s, because it publishes only every 10 minutes.
-var POLL_MS = 15000, STALE_MS = 3 * 60 * 1000;
+// STALE_MS is the room screen default. data_as_of is the poll's start time,
+// and a cold start or a full snapshot poll can take over 3 minutes, so the
+// default is 5 minutes. A public build (pr-prison build-site) sets
+// state.stale_after_s, because it publishes only every 10 minutes.
+var POLL_MS = 15000, STALE_MS = 5 * 60 * 1000;
 var SVGNS = "http://www.w3.org/2000/svg";
 var params = new URLSearchParams(location.search);
 if (params.get("theme") === "light") document.documentElement.setAttribute("data-theme", "light");
@@ -421,7 +425,7 @@ function renderHeader() {
     msg = "STALE: " + hm(dataAt(s)) + ", " + dur(now() - dataAt(s)) + " ago";
   stale.textContent = msg || "";
   stale.classList.toggle("hidden", !msg);
-  if (!s) { $("clock").textContent = "Waiting for data"; return; }
+  if (!s) { $("clock").textContent = "Waiting for data"; syncMarks(); return; }
   var view = currentView(), room = s.windows.room, g = s.windows.global || {};
   document.documentElement.setAttribute("data-view", view);   // the world header is two lines (CSS)
   $("repo").textContent = s.primary_repo || "";
@@ -450,6 +454,14 @@ function renderHeader() {
   note.textContent = rn ? rn.text : "";
   note.classList.toggle("hidden", !rn);
   note.classList.toggle("warn", !!(rn && rn.warn));
+  syncMarks();
+}
+
+// .marks.empty when neither the stale mark nor the rules note shows, so the
+// world view centres its window label with the title.
+function syncMarks() {
+  var empty = $("stale").classList.contains("hidden") && $("rulesnote").classList.contains("hidden");
+  $("marks").classList.toggle("empty", empty);
 }
 
 // Small header note about the scoring rules (schema 4), or null. A rules file

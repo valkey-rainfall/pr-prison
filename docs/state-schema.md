@@ -96,7 +96,7 @@ data_as_of            time of the last successful poll (equal to
                       generated_at unless the latest poll failed)
 stale_after_s         only in a site built by `pr-prison build-site`
                       (1800): the page marks the data stale when
-                      data_as_of is older than this. Absent: 3 minutes
+                      data_as_of is older than this. Absent: 5 minutes
 last_full_snapshot    time of the last full open-PR snapshot
 title                 config title
 primary_repo          "owner/name"
