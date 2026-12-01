@@ -350,6 +350,19 @@ plus the poll and the Pages build). A room screen that needs fresher data
 shows `pr-prison serve` on 127.0.0.1 instead (about 2 minutes old); see
 `docs/runbook.md`.
 
+**Fast push over Actions (Source: "GitHub Actions").** The same push loop
+every 60 s (`--stale-after 300`), with the Pages source left on GitHub
+Actions: `.github/workflows/deploy-pushed.yml` runs on each push to
+`gh-pages`, copies exactly `index.html` and `state.json` (regular files
+only; anything else fails the run) and deploys them with
+`actions/deploy-pages`. The 10 builds per hour limit does not apply, so the
+page is about 1.5-3 minutes old. The owner must allow `gh-pages` in the
+`github-pages` environment's deployment branches, and set
+`PR_PRISON_PUBLISH=false` while the loop runs, so the 10-minute workflow
+does not deploy older data in between. Both workflows share one
+concurrency group, so two deploys never run at once. Steps:
+`docs/runbook.md` section 2d.
+
 ## state.json
 
 See `docs/state-schema.md`.
