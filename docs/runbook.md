@@ -89,13 +89,25 @@ To turn Mode A off:
 ## 2. Switch to Mode B for the room window (Dec 11), and back
 
 Mode B: a laptop runs the collector and pushes the page to the
-`gh-pages` branch every minute. Data on the page is about 1.5-3 minutes
-old. A switch takes about 5 minutes. Do it by 10:30 on Dec 11.
+`gh-pages` branch every 6 minutes. A switch takes about 5 minutes. Do it
+by 10:30 on Dec 11.
+
+Pages limit: a site served from a branch has a soft limit of **10 builds
+per hour** ([GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)). Each publish is one build, so
+Mode B publishes every 6 minutes, never faster. More builds can be queued
+or skipped, and the page then falls behind. The limit does not apply to
+Mode A (a custom Actions workflow). So in Mode B the public page is up to
+about 8 minutes old (6 minutes between publishes, plus the poll and the
+Pages build). For the room screen, see 2c.
 
 You need, once (do it before the Dec 9 rehearsal):
 
-- A read token for GitHub data: `gh auth token` from your own login works,
-  or a fine-grained token with **Public repositories (read-only)**.
+- A read token for GitHub data. First choice: a fine-grained token at
+  https://github.com/settings/personal-access-tokens/new with repository
+  access **Public repositories (read-only)** and no other permissions,
+  expiry 7-14 days. Second choice: `gh auth token` (your own gh login).
+  It works, but it is usually a full token with write scopes, and the
+  poller only needs to read.
 - A push token: fine-grained token at
   https://github.com/settings/personal-access-tokens/new, resource owner
   `valkey-rainfall`, **Only select repositories: pr-prison**, repository
@@ -121,10 +133,12 @@ Keep this order: the old page stays online until the new source serves.
    ```bash
    git pull                      # current rules.yaml and assignments.yaml
    pip install .                 # publish uses the installed page, so reinstall after a pull
-   export PR_PRISON_TOKEN=$(gh auth token)
+   read -rs PR_PRISON_TOKEN && export PR_PRISON_TOKEN   # paste the read-only token, press Enter
    pr-prison serve
    ```
 
+   Without a read-only token, use `export PR_PRISON_TOKEN=$(gh auth token)`
+   instead of the `read -rs` line (second choice, see "You need, once").
    Good: `dashboard at http://127.0.0.1:8321/`, then a status line
    `pr-prison: open=... room=...` within about 4 minutes (cold) or 1
    minute (warm cache). The local page works at
@@ -134,14 +148,17 @@ Keep this order: the old page stays online until the new source serves.
    ```bash
    . .venv/bin/activate
    read -rs PR_PRISON_PUSH_TOKEN && export PR_PRISON_PUSH_TOKEN   # paste the push token, press Enter
-   while sleep 60; do pr-prison publish --from-state state.json --stale-after 300 \
+   while sleep 360; do pr-prison publish --from-state state.json --stale-after 900 \
        --remote https://github.com/valkey-rainfall/pr-prison.git; done
    ```
 
-   `--stale-after 300` makes the public page show STALE when its data is
-   over 5 minutes old, like the local room screen (the Action's default is
-   30 minutes, because it runs only every 10 minutes).
-   Good: every minute `pr-prison: published <time> to gh-pages (<sha>)`.
+   `sleep 360` keeps Mode B at 10 builds per hour (the Pages limit above).
+   `--stale-after 900` makes the public page show STALE when its data is
+   over 15 minutes old, which means at least one publish was missed (the
+   Action's default is 30 minutes, because it runs only every 10 minutes).
+   Good: every 6 minutes `pr-prison: published <time> to gh-pages (<sha>)`.
+   The first line comes after 6 minutes; to publish at once, run the
+   `pr-prison publish ...` line once by hand before the loop.
    The first run creates the `gh-pages` branch. The public page does not
    change yet.
    If it fails: see "Pages not updating" in section 7.
@@ -150,7 +167,7 @@ Keep this order: the old page stays online until the new source serves.
    Good: in the Actions tab a **pages build and deployment** run starts
    and turns green in about 1 minute.
 4. Check with the `curl` command from section 1 step 3. Good: `data_as_of`
-   is within 3 minutes of now and moves every minute.
+   is at most about 8 minutes old and moves every 6 minutes.
 5. Stop Mode A: set the variable `PR_PRISON_PUBLISH` to `false`.
    A scheduled **publish** run that started before this may fail in its
    `deploy` job; that is harmless.
@@ -173,14 +190,39 @@ Keep this order: the old page stays online until the new source serves.
    and the `curl` check shows fresh `data_as_of`. Until then the last
    Mode B page stays online.
 4. Set `PR_PRISON_PUBLISH` to `true`.
+5. Revoke the tokens that were only for the meeting, at
+   https://github.com/settings/personal-access-tokens: delete the push
+   token, and the read-only token if you made one for the laptop. If the
+   `PR_PRISON_TOKEN` Actions secret was only for this week, delete it
+   after the week ends (Settings > Secrets and variables > Actions, or
+   `gh secret delete PR_PRISON_TOKEN --repo valkey-rainfall/pr-prison`).
+   Good: the tokens are no longer in the list.
 
 The world view's points and levels come from each mode's own cache. They
 can differ a little after a switch. That is expected.
 
-## 3. Laptop fallback (room screen without the public page)
+### 2c. Room screen on Dec 11: three choices
 
-Use this when the public page or the venue network fails, or when
-Mode B publishing does not work.
+The repo owner picks one before the rehearsal. All three keep every
+server on 127.0.0.1; none binds to 0.0.0.0 or opens a port to the network.
+
+| Choice | What drives the room screen | Data age on the room screen | Depends on |
+|---|---|---|---|
+| (a) Pi shows the public page | Pi kiosk at the Pages URL (section 4) | up to about 8 minutes in Mode B | Pages, the venue network, the laptop's publish loop |
+| (b) Laptop | The Mode B laptop runs `pr-prison serve`; its browser shows http://127.0.0.1:8321/?view=room, to the room screen by HDMI or by Zoom share (section 3) | about 2 minutes | the laptop and its network, not Pages |
+| (c) Pi runs the collector | The Pi runs `pr-prison serve` with a read-only token; its kiosk shows http://127.0.0.1:8321/?view=room | about 2 minutes | the Pi and its network, not Pages |
+
+For (c), set the Pi up like the laptop (clone, `pip install .`,
+`config.yaml`, section 2 "You need, once"), with the fine-grained
+read-only token only, never the push token. Start it at least 10 minutes
+before use, so its first poll is done. The public page for remote
+viewers then still comes from Mode A or Mode B. Two collectors with two
+tokens is fine; do not run two on the same token.
+
+## 3. Laptop room screen (choice b) and fallback
+
+Use this for choice (b) in 2c, or as the fallback when the public page
+or the venue network fails, or when Mode B publishing does not work.
 
 1. On the laptop, in the clone: `pr-prison serve` (section 2a step 1).
    If Mode B already runs, it is the same process: do not start a second
@@ -198,9 +240,11 @@ Keep the laptop on power and turn off sleep while it runs.
 
 ## 4. Raspberry Pi as a display only
 
-The Pi only shows the public page. It runs no collector and holds no
-token. These steps are for Raspberry Pi OS (Bookworm, desktop); names can
-differ on other images.
+In choice (a) of 2c the Pi only shows the public page: it runs no
+collector and holds no token. In choice (c) it also runs `pr-prison serve`
+and shows http://127.0.0.1:8321/?view=room instead of the Pages URL.
+These steps are for Raspberry Pi OS (Bookworm, desktop); names can differ
+on other images.
 
 1. Time: run `timedatectl`. Good: "System clock synchronized: yes". The
    page's clock and STALE mark use the Pi's clock, so a wrong clock shows
@@ -220,32 +264,40 @@ differ on other images.
    Use `?view=world` before the meeting day. Alt+F4 closes the kiosk.
 5. What to check on the screen:
    - the countdown or time in the header changes every minute;
-   - "updated HH:MM" in the header: at most 3 minutes old in Mode B, at
-     most about 25 minutes old in Mode A;
+   - "updated HH:MM" in the header: at most about 8 minutes old for the
+     Pages URL in Mode B, about 25 minutes in Mode A, about 2 minutes on
+     http://127.0.0.1:8321 (choice c);
    - no yellow STALE mark and no "PAGE ERROR".
-   In Mode B the page shows STALE after 5 minutes (`--stale-after 300`); in
-   Mode A only after 30 minutes. The "updated" time is a second check.
+   The page shows STALE after 15 minutes for the Pages URL in Mode B
+   (`--stale-after 900`), 30 minutes in Mode A, and 5 minutes on
+   127.0.0.1. The "updated" time is a second check.
 
 ## 5. Rehearsal checklist (Dec 9, 30 minutes, live data, over Zoom)
 
-Goal: the whole Mode B setup works with live data, and a real review shows
-on the public page within 2 minutes. Use the real config (no window
-overrides). The worldwide window is open from Dec 6, so reviews show in
-the world view's Recent outcomes.
+Goal: the whole Mode B setup works with live data, the room-screen
+choice from 2c works, and a real review shows on the room screen within 2
+minutes. Use the real config (no window overrides). The worldwide window
+is open from Dec 6, so reviews show in the world view's Recent outcomes.
+
+Remember the Pages limit: 10 builds per hour for a branch source
+([GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)). Do not publish faster than every 6
+minutes, also not by hand while the loop runs.
 
 Before (10 minutes):
 
 1. Mode A is live (section 1). Laptop clone ready, both tokens ready.
+   Know which room-screen choice (2c) you test, and set it up.
 2. Ask one volunteer maintainer to submit one real review during the
    rehearsal, on a PR they planned to review anyway, and to say the minute
    in the Zoom chat. Do not create test activity.
-3. Pi on `?view=world`, Zoom call started.
+3. Room screen on the world view (`?view=world`), Zoom call started.
 
 During (30 minutes):
 
 1. Switch to Mode B (section 2a). Write down the start time and the time
    the public `data_as_of` first comes from the laptop.
-2. Time the Pages delay for 3 publishes. In a third terminal:
+2. Time the Pages delay for 3 publishes (about 18 minutes). In a third
+   terminal:
 
    ```bash
    while true; do
@@ -264,10 +316,21 @@ During (30 minutes):
    - the review time on GitHub (hover over the time on the PR page);
    - when it first shows in Recent outcomes at
      http://127.0.0.1:8321/?view=world (laptop);
-   - when it first shows on the public page (Pi screen and Zoom share).
-4. Share the Pi camera view or the browser in Zoom and ask a remote person
-   whether the numbers are readable.
-5. Switch back to Mode A (section 2b). Stopping `serve` prints "stopped
+   - when it first shows on the room screen (the 2c choice);
+   - when it first shows on the public page.
+4. Share the room screen's browser (or a camera view of it) in Zoom and
+   ask a remote person whether the numbers are readable.
+5. Count the Pages builds of the rehearsal:
+
+   ```bash
+   gh run list --repo valkey-rainfall/pr-prison --limit 40 \
+     --json workflowName,status,conclusion,createdAt \
+     --jq '.[] | select(.workflowName=="pages build and deployment") | [.createdAt,.status,.conclusion] | @tsv'
+   ```
+
+   Or Actions tab, the **pages build and deployment** runs. Good: one run
+   per publish, all "completed success", none "queued" or "cancelled".
+6. Switch back to Mode A (section 2b). Stopping `serve` prints "stopped
    (room window not started, no session log written)": that is expected
    before Dec 11.
 
@@ -275,33 +338,34 @@ Pass/fail targets:
 
 | Check | Pass |
 |---|---|
-| Review on the public page | within 2 minutes of the GitHub review time |
-| Review on the laptop page | within about 1.5 minutes |
+| Review on the room screen, choice (b) or (c) | within 2 minutes of the GitHub review time |
+| Review on the room screen, choice (a) | within about 8 minutes (Mode B publishes every 6 minutes) |
+| Review on the public page | within about 8 minutes |
 | Pages delay (publish to public `data_as_of`) | under 60 seconds |
+| Pages builds | one per publish, at most 10 in any hour, none queued or cancelled |
 | Switch A to B | under 10 minutes, no time without a page |
 | Pi | clock synchronized, no STALE, readable from the back of the room |
 | Zoom share | readable at 1280x720 |
 | Errors | `errors: []` in state.json, no "poll failed" lines in terminal 1 |
 
-Write down: each time above, the three Pages delays, the review timeline,
-the `points/h=` value from the last status line in terminal 1, any error
-text, and pass or fail per row. If the Pages delay fails, plan to use the
-laptop fallback (section 3) for the room screen on Dec 11 and keep Mode B
-for remote attendees.
+Write down: the 2c choice you tested, each time above, the three Pages
+delays, the review timeline, the Pages build list, the `points/h=` value
+from the last status line in terminal 1, any error text, and pass or fail
+per row. The owner uses these numbers to pick the 2c choice for Dec 11.
 
 ## 6. Meeting day (Fri Dec 11)
 
 | Time (PT) | Step | Good |
 |---|---|---|
 | 10:00 | Laptop on power, sleep off. In the rehearsal directory: `git pull` and `pip install .`, check `assignments.yaml` is there. Start terminal 1 (`pr-prison serve`). | Status line within 1-4 minutes |
-| 10:10 | Start terminal 2 (publish loop). | "published" every minute |
+| 10:10 | Start terminal 2 (publish loop). | "published" every 6 minutes |
 | 10:15 | Switch Pages to `gh-pages`, then set `PR_PRISON_PUBLISH=false` (section 2a). | `curl` check fresh |
-| 10:30 | Pi kiosk on `?view=room`; Zoom share of the public page. | Section 4 checks pass |
+| 10:30 | Room screen as chosen in 2c, on `?view=room`; Zoom share. | Section 4 checks pass |
 | 10:45 | Final check of the room view: assigned PR counts show (not "No assignments loaded yet"), no STALE. | |
 | 11:00-15:00 | Meeting. Every 30 minutes: "updated" time on the screen, terminal 1 has no "poll failed" lines, terminal 2 still prints "published". | |
-| 15:05 | Ctrl-C in terminal 1. | `session #N logged to sessions/session-N.json` |
+| 15:05 | Ctrl-C in terminal 1. With choice (c), stop the Pi's `serve` too; commit the laptop's session log, not the Pi's. | `session #N logged to sessions/session-N.json` |
 | 15:06 | Ctrl-C in terminal 2, publish the final state once, switch back to Mode A (section 2b). | Mode A run green |
-| 15:30 | Commit the session log in a pull request (below). | |
+| 15:30 | Commit the session log in a pull request (below). Revoke the meeting tokens (section 2b step 5). | Tokens gone from the list |
 
 The session log is written only when the poller stops after the room
 window has started. If the laptop crashed, start `pr-prison serve` again
@@ -353,7 +417,7 @@ fix within 14 days.
 | "STALE: no new data" | The browser cannot load `state.json` (network or Pages down). | Open the public URL on a phone. If it fails, use the laptop fallback (section 3). On the Pi, check Wi-Fi. |
 | `errors` mentions "rate limit", or terminal 1 prints "GraphQL rate limit exhausted" / "secondary rate limit" | The token used up its GraphQL points, or two pollers share one token. | Run only one poller per token. Mode A: add the `PR_PRISON_TOKEN` secret (section 1 step 5). Laptop: use another token with `export PR_PRISON_TOKEN=...` and restart `serve` in the same directory. `rate_limit.reset_at` in state.json says when the points come back. |
 | Public page not updating, Mode A | Variable not `true`, a failed run, or GitHub delays scheduled runs. | Actions > **publish**: skipped runs mean `PR_PRISON_PUBLISH` is not `true`; a red run has the error in its log; no run for 20+ minutes: start one with **Run workflow**. |
-| Public page not updating, Mode B | Pages source is not `gh-pages`, the publish loop stopped, or the push token is wrong or expired. | Terminal 2 shows "publish failed: ..." with the reason. A 403 or "set $PR_PRISON_PUSH_TOKEN" means a new push token is needed (section 2). "gh-pages ... is not a pr-prison site" means someone put other files on that branch: do not delete them, ask the repo owner. Also check Settings > Pages and the **pages build and deployment** runs. |
+| Public page not updating, Mode B | Pages source is not `gh-pages`, the publish loop stopped, or the push token is wrong or expired. | Terminal 2 shows "publish failed: ..." with the reason. A 403 or "set $PR_PRISON_PUSH_TOKEN" means a new push token is needed (section 2). "gh-pages ... is not a pr-prison site" means someone put other files on that branch: do not delete them, ask the repo owner. Also check Settings > Pages and the **pages build and deployment** runs: "queued" or "cancelled" runs mean more than 10 builds in an hour, so publish no faster than every 6 minutes (`while sleep 360`) and do not run extra publishes by hand. |
 | Header says "Rules file error, using previous rules" | `rules.yaml` is invalid. The old rules stay in force; `rules.file_error` in state.json has the reason. | Fix the file. Check it first: `python3 -c "from pr_prison.rulebook import read_rules_file, build_rules; build_rules(read_rules_file('rules.yaml')); print('rules ok')"`. Mode A: commit the fixed file. Laptop: edit a copy and `mv` it over `rules.yaml` (see the [README](../README.md#the-clear-next-step-rule), "Rules file and versions"). |
 | Poller stopped (terminal 1 is back at the prompt, or the laptop slept) | Closed terminal, sleep, crash, or Ctrl-C. | Start `pr-prison serve` again in the same directory. The cache keeps series, levels and scores, so nothing is lost. Turn off laptop sleep. To stop it on purpose, use Ctrl-C or `kill <pid>`: both write the session log after 11:00. |
 | "Address already in use" when starting `serve` | Another `serve` is still running. | Find it (`pgrep -f "pr-prison serve"`) and use that one, or stop it with `kill <pid>`. Do not run two. |

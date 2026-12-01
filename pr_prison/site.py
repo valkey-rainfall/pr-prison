@@ -12,8 +12,8 @@ Both files are checked before they are written:
 
 build_site() adds "stale_after_s" to the state (default 1800): the Action
 publishes every 10 minutes, so the page must not mark it stale after the
-room screen's 5 minutes. Push publishing during the room window uses a
-shorter threshold (--stale-after 300).
+room screen's 5 minutes. Push publishing (every 6 minutes, inside the
+Pages limit of 10 builds per hour) uses --stale-after 900.
 
 publish_pages() commits the built site to the gh-pages branch of a git
 remote, one fast-forward commit per call, never a force push. It writes

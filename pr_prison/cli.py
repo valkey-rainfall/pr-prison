@@ -187,7 +187,7 @@ def main(argv=None):
     ap.add_argument("--remote", default="origin", help="publish: git remote name, URL or path")
     ap.add_argument("--stale-after", type=_stale_after, default=STALE_AFTER_S, metavar="SECONDS",
                     help=f"build-site/publish: the page marks data stale after this many seconds "
-                         f"(60 to 86400, default {STALE_AFTER_S}; 300 for push publishing in the room window)")
+                         f"(60 to 86400, default {STALE_AFTER_S}; 900 for push publishing every 6 minutes)")
     ap.add_argument("--cache", default=None, help="cache file (default: config cache_file)")
     ap.add_argument("--port", type=int, default=8321, help="dashboard port (serve mode, loopback only)")
     for name in ("room-start", "room-end", "global-start", "global-end", "assignments-sent"):
