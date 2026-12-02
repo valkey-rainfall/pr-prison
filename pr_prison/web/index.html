@@ -634,6 +634,14 @@ function bandLabelAt(bx0, bx1, width, left, right, gap) {
   return {x: right, anchor: "end"};
 }
 
+// The room band is drawn only when the room overlaps the chart window. A room
+// outside the week (a rehearsal before the week starts) would otherwise be
+// clamped to the chart edge, with its label over the chart title.
+function bandInWindow(band, start, end) {
+  var bs = t(band.start), be = t(band.end);
+  return bs !== null && be !== null && bs < end && be > start;
+}
+
 // Shared frame for the two charts in the main panel: same x scale (the whole
 // window), same right gutter for labels, room band on the world view, y grid,
 // title. nowLine() is drawn last so it sits on top of the data.
@@ -652,7 +660,7 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
   c.X = function (ms) { return c.padL + (W - c.padL - c.padR) * Math.min(1, Math.max(0, (ms - start) / (end - start))); };
   c.Y = function (v) { return c.padT + (H - c.padT - c.padB) * (1 - v / maxV); };
   var line = cssVar("--line"), band = null;
-  if (vm.band && t(vm.band.start) !== null) {
+  if (vm.band && bandInWindow(vm.band, start, end)) {
     var bx0 = c.X(t(vm.band.start)), bx1 = Math.max(c.X(t(vm.band.end)), bx0 + fs * 0.4);
     s.appendChild(svg("rect", {x: bx0, y: c.padT, width: bx1 - bx0, height: H - c.padT - c.padB,
       fill: cssVar("--band"), stroke: cssVar("--c-rev"), "stroke-width": 2}));

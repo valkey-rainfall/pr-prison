@@ -305,6 +305,28 @@ def test_room_band_label_stays_inside_the_plot(tmp_path):
         assert x0 + width <= right and (x0 >= left or at["x"] == right)
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_room_band_only_when_it_overlaps_the_week(tmp_path):
+    # A rehearsal room outside the week was clamped to the chart edge and its
+    # label covered the chart title. The band is drawn only on overlap.
+    js = _script()
+    fns = "\n".join([re.search(r"^function t\(.*$", js, re.M).group(0),
+                     re.search(r"^function bandInWindow\(.*?\n\}", js, re.S | re.M).group(0)])
+    week = ["2026-12-07T08:00:00Z", "2026-12-14T08:00:00Z"]
+    rooms = [["2026-12-11T19:00:00Z", "2026-12-11T23:00:00Z"],   # inside
+             ["2026-12-02T11:00:00Z", "2026-12-02T15:00:00Z"],   # before the week
+             ["2026-12-14T09:00:00Z", "2026-12-14T13:00:00Z"],   # after the week
+             ["2026-12-07T06:00:00Z", "2026-12-07T10:00:00Z"],   # crosses the start
+             [None, "2026-12-11T23:00:00Z"]]
+    script = tmp_path / "band.js"
+    script.write_text(fns + "\nvar s = Date.parse(%s), e = Date.parse(%s);\n" % (json.dumps(week[0]), json.dumps(week[1]))
+                      + "console.log(JSON.stringify(" + json.dumps(rooms)
+                      + ".map(function (r) { return bandInWindow({start: r[0], end: r[1]}, s, e); })));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    assert json.loads(out.stdout) == [True, False, False, True, False]
+    assert "vm.band && bandInWindow(vm.band, start, end)" in js
+
+
 def test_page_reads_only_schema_3_or_4():
     # The collector writes schema 4 (schema 3 plus optional keys, so a schema 3
     # state still renders); the page keeps no schema 2 or pre-2ea6dfd fallback.
