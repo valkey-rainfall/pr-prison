@@ -627,11 +627,21 @@ function textWidth(s, attrs, text) {
   return wd;
 }
 // Where the room-band label goes on the whose-turn chart, inside the plot
-// [left, right]: right of the band, else left of it, else at the right end.
+// [left, right]: right of the band (and of the chart title, which ends at
+// left), else left of the band, else at the right end.
 function bandLabelAt(bx0, bx1, width, left, right, gap) {
-  if (bx1 + gap + width <= right) return {x: bx1 + gap, anchor: "start"};
+  var x0 = Math.max(bx1 + gap, left + gap);   // never over the chart title
+  if (x0 + width <= right) return {x: x0, anchor: "start"};
   if (bx0 - gap - width >= left + gap) return {x: bx0 - gap, anchor: "end"};
   return {x: right, anchor: "end"};
+}
+
+// The room band is drawn only when the room overlaps the chart window. A room
+// outside the week (a rehearsal before the week starts) would otherwise be
+// clamped to the chart edge, with its label over the chart title.
+function bandInWindow(band, start, end) {
+  var bs = t(band.start), be = t(band.end);
+  return bs !== null && be !== null && bs < end && be > start;
 }
 
 // Shared frame for the two charts in the main panel: same x scale (the whole
@@ -652,7 +662,7 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
   c.X = function (ms) { return c.padL + (W - c.padL - c.padR) * Math.min(1, Math.max(0, (ms - start) / (end - start))); };
   c.Y = function (v) { return c.padT + (H - c.padT - c.padB) * (1 - v / maxV); };
   var line = cssVar("--line"), band = null;
-  if (vm.band && t(vm.band.start) !== null) {
+  if (vm.band && bandInWindow(vm.band, start, end)) {
     var bx0 = c.X(t(vm.band.start)), bx1 = Math.max(c.X(t(vm.band.end)), bx0 + fs * 0.4);
     s.appendChild(svg("rect", {x: bx0, y: c.padT, width: bx1 - bx0, height: H - c.padT - c.padB,
       fill: cssVar("--band"), stroke: cssVar("--c-rev"), "stroke-width": 2}));
