@@ -293,16 +293,20 @@ def test_room_band_label_stays_inside_the_plot(tmp_path):
     # [bx0, bx1, width, left, right, gap]
     cases = [[300, 320, 200, 150, 1000, 5],   # room fits on the right
              [700, 720, 400, 150, 1000, 5],   # cut on the right, fits on the left
-             [550, 570, 600, 150, 1000, 5]]   # fits on neither side
+             [550, 570, 600, 150, 1000, 5],   # fits on neither side
+             [60, 80, 300, 150, 1000, 5],     # band at the far left: right of the title, not over it
+             [40, 140, 300, 150, 1000, 5]]    # band crosses the title end
     script = tmp_path / "band.js"
     script.write_text(fn + "\nconsole.log(JSON.stringify(" + json.dumps(cases)
                       + ".map(function (c) { return bandLabelAt.apply(null, c); })));\n")
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
     got = json.loads(out.stdout)
-    assert got == [{"x": 325, "anchor": "start"}, {"x": 695, "anchor": "end"}, {"x": 1000, "anchor": "end"}]
+    assert got == [{"x": 325, "anchor": "start"}, {"x": 695, "anchor": "end"}, {"x": 1000, "anchor": "end"},
+                   {"x": 155, "anchor": "start"}, {"x": 155, "anchor": "start"}]
     for (bx0, bx1, width, left, right, gap), at in zip(cases, got):   # always inside [left, right]
         x0 = at["x"] if at["anchor"] == "start" else at["x"] - width
         assert x0 + width <= right and (x0 >= left or at["x"] == right)
+        assert at["anchor"] == "end" or x0 >= left   # a start-anchored label never covers the title
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")

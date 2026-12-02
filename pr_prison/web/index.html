@@ -627,9 +627,11 @@ function textWidth(s, attrs, text) {
   return wd;
 }
 // Where the room-band label goes on the whose-turn chart, inside the plot
-// [left, right]: right of the band, else left of it, else at the right end.
+// [left, right]: right of the band (and of the chart title, which ends at
+// left), else left of the band, else at the right end.
 function bandLabelAt(bx0, bx1, width, left, right, gap) {
-  if (bx1 + gap + width <= right) return {x: bx1 + gap, anchor: "start"};
+  var x0 = Math.max(bx1 + gap, left + gap);   // never over the chart title
+  if (x0 + width <= right) return {x: x0, anchor: "start"};
   if (bx0 - gap - width >= left + gap) return {x: bx0 - gap, anchor: "end"};
   return {x: right, anchor: "end"};
 }
