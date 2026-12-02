@@ -98,6 +98,11 @@ jobs:
     permissions:
       pages: write
       id-token: write
+    # Shared with deploy-dispatched.yml: two Pages deploys never run at once.
+    # Job level, so a run whose jobs are skipped never enters the group.
+    concurrency:
+      group: pr-prison-pages-deploy
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

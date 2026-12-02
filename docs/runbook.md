@@ -201,9 +201,9 @@ Keep this order: the old page stays online until the new source serves.
 The world view's points and levels come from each mode's own cache. They
 can differ a little after a switch. That is expected.
 
-### 2c. Room screen on Dec 11: three choices
+### 2c. Room screen on Dec 11: four choices
 
-The repo owner picks one before the rehearsal. All three keep every
+The repo owner picks one before the rehearsal. All four keep every
 server on 127.0.0.1; none binds to 0.0.0.0 or opens a port to the network.
 
 | Choice | What drives the room screen | Data age on the room screen | Depends on |
@@ -211,6 +211,7 @@ server on 127.0.0.1; none binds to 0.0.0.0 or opens a port to the network.
 | (a) Pi shows the public page | Pi kiosk at the Pages URL (section 4) | up to about 8 minutes in Mode B | Pages, the venue network, the laptop's publish loop |
 | (b) Laptop | The Mode B laptop runs `pr-prison serve`; its browser shows http://127.0.0.1:8321/?view=room, to the room screen by HDMI or by Zoom share (section 3) | about 2 minutes | the laptop and its network, not Pages |
 | (c) Pi runs the collector | The Pi runs `pr-prison serve` with a read-only token; its kiosk shows http://127.0.0.1:8321/?view=room | about 2 minutes | the Pi and its network, not Pages |
+| (d) Pi shows the public page, fast push over Actions (2d) | Pi kiosk at the Pages URL (section 4); the laptop pushes every 60 s with `--dispatch` and the `deploy-dispatched` workflow deploys each push | about 1.5-3 minutes | Pages, Actions, the venue network, the laptop's publish loop |
 
 For (c), set the Pi up like the laptop (clone, `pip install .`,
 `config.yaml`, section 2 "You need, once"), with the fine-grained
@@ -218,6 +219,83 @@ read-only token only, never the push token. Start it at least 10 minutes
 before use, so its first poll is done. The public page for remote
 viewers then still comes from Mode A or Mode B. Two collectors with two
 tokens is fine; do not run two on the same token.
+
+### 2d. Fast push over Actions (choice d)
+
+Instead of the 2a/2b switch, the Pages source stays **GitHub Actions** all
+day. The laptop pushes to `gh-pages` every 60 seconds with
+`pr-prison publish --dispatch`. After each push, publish sends a
+`repository_dispatch` event (`pr-prison-deploy`), and the
+**deploy-dispatched** workflow (`.github/workflows/deploy-dispatched.yml`,
+on `main`) deploys the current `gh-pages` tip with `actions/deploy-pages`.
+A late or repeated run therefore deploys the newest data, never older data.
+The workflow deploys only when `index.html` on `gh-pages` is exactly a
+version of `pr_prison/web/index.html` from `main`, so install the laptop's
+`pr-prison` from an up-to-date `main` (2a step 1: `git pull` and
+`pip install .`). The 10 builds per hour limit is only for sites
+built from a branch, so it does not apply. The public page is about 1.5-3
+minutes old (poll, publish loop, workflow queue and deploy). Mode B from a
+branch (2a, 2b) still works as before; do not use both on the same day.
+
+Once, before the rehearsal (owner):
+
+1. Settings > Pages: Source is **GitHub Actions** (as after section 1).
+   Do not switch it to a branch for this choice.
+2. Settings > Environments > **github-pages** > "Deployment branches and
+   tags": check that `main` is allowed (GitHub adds this rule when the
+   Pages source is GitHub Actions). Nothing to add: a `repository_dispatch`
+   run uses the default branch as its ref, so the `main` rule covers it.
+3. Tokens as in section 2 "You need, once". The push token (this repo
+   only, Contents read and write) is also enough to send the dispatch
+   event; no other permission is needed.
+
+Switch on (by 10:30 on Dec 11):
+
+1. Set the variable `PR_PRISON_PUBLISH` to `false`, so the 10-minute
+   **publish** workflow does not deploy older data between the pushes.
+2. Terminal 1: `pr-prison serve` as in 2a step 1.
+3. Terminal 2, after the first status line in terminal 1:
+
+   ```bash
+   . .venv/bin/activate
+   read -rs PR_PRISON_PUSH_TOKEN && export PR_PRISON_PUSH_TOKEN   # paste the push token, press Enter
+   while sleep 60; do pr-prison publish --from-state state.json --stale-after 300 --dispatch \
+       --remote https://github.com/valkey-rainfall/pr-prison.git; done
+   ```
+
+   `--stale-after 300` makes the page show STALE after 5 minutes, like the
+   local room screen.
+   Good: every minute "published ..." and "deploy requested for ...";
+   in the Actions tab a green **deploy-dispatched** run for each push; the
+   `curl` check from section 1 step 3 shows `data_as_of` at most about 3
+   minutes old.
+   If it fails:
+   - "push to gh-pages succeeded (...), but the deploy dispatch failed":
+     the data is on the branch but not deployed. HTTP 401 or 403 means the
+     push token is wrong or expired (make a new one, section 2); the next
+     loop run sends a new dispatch.
+   - A **deploy-dispatched** run fails in "Copy the site files
+     (allowlist)": the branch holds a file other than `index.html` and
+     `state.json`; ask the owner.
+   - It fails in "Check index.html came from the default branch": the
+     laptop's page is not a version from `main` (an old or changed
+     install). In the clone: `git switch main`, `git pull`, `pip install .`;
+     the next loop run publishes the right page.
+   - It fails in `deploy` with an environment protection error: check
+     step 2 above.
+   - A run shows "cancelled": a newer dispatch replaced it while it
+     waited. Nothing is lost: the newer run deploys the newest tip.
+
+Switch off (after 15:00):
+
+1. Stop terminal 1 with Ctrl-C (session log, section 6). Stop the loop in
+   terminal 2 with Ctrl-C, then publish once with the default 30-minute
+   limit, still with `--dispatch`, so it is deployed:
+   `pr-prison publish --from-state state.json --dispatch --remote
+   https://github.com/valkey-rainfall/pr-prison.git`.
+2. Set `PR_PRISON_PUBLISH` to `true`. Mode A takes over from its next run;
+   to update at once, use **Run workflow** on **publish**.
+3. Revoke the meeting tokens (2b step 5).
 
 ## 3. Laptop room screen (choice b) and fallback
 
@@ -240,7 +318,7 @@ Keep the laptop on power and turn off sleep while it runs.
 
 ## 4. Raspberry Pi as a display only
 
-In choice (a) of 2c the Pi only shows the public page: it runs no
+In choices (a) and (d) of 2c the Pi only shows the public page: it runs no
 collector and holds no token. In choice (c) it also runs `pr-prison serve`
 and shows http://127.0.0.1:8321/?view=room instead of the Pages URL.
 These steps are for Raspberry Pi OS (Bookworm, desktop); names can differ
@@ -265,8 +343,9 @@ on other images.
 5. What to check on the screen:
    - the countdown or time in the header changes every minute;
    - "updated HH:MM" in the header: at most about 8 minutes old for the
-     Pages URL in Mode B, about 25 minutes in Mode A, about 2 minutes on
-     http://127.0.0.1:8321 (choice c);
+     Pages URL in Mode B, about 3 minutes with fast push (choice d), about
+     25 minutes in Mode A, about 2 minutes on http://127.0.0.1:8321
+     (choice c);
    - no yellow STALE mark and no "PAGE ERROR".
    The page shows STALE after 15 minutes for the Pages URL in Mode B
    (`--stale-after 900`), 30 minutes in Mode A, and 5 minutes on
@@ -294,8 +373,9 @@ Before (10 minutes):
 
 During (30 minutes):
 
-1. Switch to Mode B (section 2a). Write down the start time and the time
-   the public `data_as_of` first comes from the laptop.
+1. Switch to Mode B (section 2a), or for choice (d) switch on fast push
+   (2d). Write down the start time and the time the public `data_as_of`
+   first comes from the laptop.
 2. Time the Pages delay for 3 publishes (about 18 minutes). In a third
    terminal:
 
@@ -340,6 +420,7 @@ Pass/fail targets:
 |---|---|
 | Review on the room screen, choice (b) or (c) | within 2 minutes of the GitHub review time |
 | Review on the room screen, choice (a) | within about 8 minutes (Mode B publishes every 6 minutes) |
+| Review on the room screen, choice (d) | within about 3 minutes; one green **deploy-dispatched** run per push |
 | Review on the public page | within about 8 minutes |
 | Pages delay (publish to public `data_as_of`) | under 60 seconds |
 | Pages builds | one per publish, at most 10 in any hour, none queued or cancelled |
