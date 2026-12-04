@@ -1197,6 +1197,19 @@ def test_last_card_list_has_no_bottom_margin():
     assert re.search(r"^\.card ul\.list:last-child\{margin-bottom:0\}$", css, re.M)
 
 
+def test_cards_are_fitted_after_the_header():
+    # renderHeader sets html[data-view], and the world header is two lines, so
+    # a fit before it leaves the first world render 9 px too tall (CI card
+    # 301 > 292 px at 1920x1080, checked in headless Chromium). render() fits
+    # the cards after the header, and the ResizeObserver fits them again
+    # after a box change (during a window resize, before the delayed render).
+    fn = re.search(r"^function render\(\) \{.*?\n\}", _script(), re.S | re.M).group(0)
+    assert fn.count("fitCards()") == 1
+    assert fn.index("renderHeader();") < fn.index("fitCards()")
+    ro = re.search(r"new ResizeObserver\(function \(\) \{(.*?)\n  \}\);", _script(), re.S).group(1)
+    assert re.search(r"drawCourtsChart\(vm, ph\); drawLevelChart\(vm, ph\); skinPage\(\); fitCards\(\);", ro)
+
+
 @node_only
 def test_prison_level_zero_has_an_empty_sign(tmp_path):
     s = _fixture()
