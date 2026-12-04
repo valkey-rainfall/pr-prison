@@ -437,6 +437,18 @@ def test_header_stays_on_one_line():
     assert stale and all(len(m) <= 20 for m in stale), stale
 
 
+def test_ci_state_line_stays_on_one_line():
+    # A wrapped CI state line made fitCards drop the "Most recent failure" block
+    # in plain but not in prison (review of PR #21, finding 2).
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    assert re.search(r"\.ci-state\{[^}]*flex-wrap:nowrap[^}]*white-space:nowrap", css)
+    assert re.search(r"\.ci-state a\{[^}]*min-width:0[^}]*text-overflow:ellipsis", css)
+    link = re.search(r'<div class="ci-state"><span id="cistate"></span>\s*<a ([^>]*)>([^<]*)</a></div>', PAGE)
+    assert link, "the flaky-test link sits on the CI state line"
+    assert 'href="https://rainsupreme.github.io/valkey-daily-dashboard/#heatmap"' in link.group(1)
+    assert len(link.group(2)) <= 15, link.group(2)
+
+
 @pytest.mark.parametrize("make, phase", STATES)
 def test_demo_points_per_repo_and_feed(make, phase):
     s = make()

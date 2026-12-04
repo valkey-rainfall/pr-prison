@@ -163,9 +163,12 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .ci-strip div.run{flex:1.9;}
 .ci-strip .run{color:var(--text);border-color:var(--run);border-style:dashed}
 .ci-strip .other{color:var(--muted)}
-.ci-state{font-size:1.05rem;font-weight:800;margin-bottom:0.3rem;display:flex;gap:0.6rem;flex-wrap:wrap;align-items:baseline}
+/* One line in every state and theme: a second line makes fitCards drop a run block.
+   The state text is never cut; the short link gives way first. */
+.ci-state{font-size:1.05rem;font-weight:800;margin-bottom:0.3rem;display:flex;gap:0.6rem;flex-wrap:nowrap;
+  align-items:baseline;white-space:nowrap}
 .ci-state .pass{color:var(--pass)} .ci-state .fail{color:var(--fail)}
-.ci-state a{font-size:0.9rem;font-weight:600;margin-left:auto}
+.ci-state a{font-size:0.9rem;font-weight:600;margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 
 /* bottom */
 .bottom{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0.55rem}
@@ -293,7 +296,7 @@ html.prison .legend{font-size:0.85rem;line-height:1.341}
     <section class="panel card">
       <h2>Mainline CI on <span id="cibranch">unstable</span></h2>
       <div class="ci-state"><span id="cistate"></span>
-        <a href="https://rainsupreme.github.io/valkey-daily-dashboard/#heatmap" target="_blank" rel="noopener noreferrer">Flaky test history (updated daily)</a></div>
+        <a href="https://rainsupreme.github.io/valkey-daily-dashboard/#heatmap" target="_blank" rel="noopener noreferrer" title="Flaky test history, updated daily">Flaky history</a></div>
       <div class="ci-strip" id="cistrip"></div>
       <div id="cidetail" class="fade"></div>
     </section>
