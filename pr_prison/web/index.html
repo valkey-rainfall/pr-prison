@@ -1581,8 +1581,8 @@ document.addEventListener("visibilitychange", function () { if (!document.hidden
 var rsz = null;
 window.addEventListener("resize", function () { clearTimeout(rsz); rsz = setTimeout(function () { resetLists(); render(); }, 200); });
 // Redraw the chart when its box changes size (rows settle after the first render).
-// A box change means the card heights may have changed too (for example the
-// 5 s header update can show a STALE line), so fit the cards again. No loop:
+// A box change means the card heights may have changed too (for example
+// during a window resize, before the delayed render), so fit the cards again. No loop:
 // fitCards() only removes rows, and this runs only when the chart boxes change.
 if (window.ResizeObserver) {
   var lastBox = "";
