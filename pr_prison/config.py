@@ -23,6 +23,9 @@ DEFAULT_WINDOWS = {
     # Start of the pre-meeting period (when assignments were sent). The
     # period ends at room start. null = no pre-meeting period.
     "assignments_sent": None,
+    # Optional extra room-style window for a test run ({start, end}). While
+    # it is active the room view shows it; its points and levels are its own.
+    "test_room": None,
 }
 
 DEFAULT_POLL = {
@@ -59,6 +62,8 @@ class Config:
     global_start: datetime = None
     global_end: datetime = None
     assignments_sent: datetime = None
+    test_room_start: datetime = None   # optional test-run window, both or neither
+    test_room_end: datetime = None
     assignments_file: str = "assignments.yaml"
     poll: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_POLL))
     series: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_SERIES))
@@ -140,12 +145,20 @@ def build_config(raw, now=None, overrides=None):
             raise ValueError(f"bad repo name {r!r}, expected owner/name")
 
     windows = _merge(DEFAULT_WINDOWS, raw.get("windows"), "windows")
+    test = windows.get("test_room")
+    if test is not None:
+        if not isinstance(test, dict) or set(test) - {"start", "end"}:
+            raise ValueError("windows.test_room must be a mapping with start and end")
+        if not (test.get("start") and test.get("end")):
+            raise ValueError("windows.test_room needs both start and end")
     times = {
         "room_start": (windows.get("room") or {}).get("start"),
         "room_end": (windows.get("room") or {}).get("end"),
         "global_start": (windows.get("global") or {}).get("start"),
         "global_end": (windows.get("global") or {}).get("end"),
         "assignments_sent": windows.get("assignments_sent"),
+        "test_room_start": (test or {}).get("start"),
+        "test_room_end": (test or {}).get("end"),
     }
     for key, value in (overrides or {}).items():
         if value is not None:
@@ -153,7 +166,7 @@ def build_config(raw, now=None, overrides=None):
     parsed = {}
     for key, value in times.items():
         if value is None:
-            if key == "assignments_sent":
+            if key in ("assignments_sent", "test_room_start", "test_room_end"):
                 parsed[key] = None
                 continue
             raise ValueError(f"window time {key} is required")
@@ -164,6 +177,12 @@ def build_config(raw, now=None, overrides=None):
         raise ValueError("global window end must be after its start")
     if parsed["assignments_sent"] and parsed["assignments_sent"] >= parsed["room_start"]:
         raise ValueError("assignments_sent must be before room start")
+    if parsed["test_room_start"]:
+        if parsed["test_room_end"] <= parsed["test_room_start"]:
+            raise ValueError("test_room window end must be after its start")
+        # Kept apart from the meeting, so the room view never has two windows at once.
+        if parsed["test_room_end"] > parsed["room_start"]:
+            raise ValueError("test_room window must end before the room window starts")
 
     rules_raw = {k: raw[k] for k in RULE_KEYS if k in raw}
     room_scope = raw.get("room_scope", "all")

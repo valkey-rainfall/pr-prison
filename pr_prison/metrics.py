@@ -41,14 +41,29 @@ SCHEMA_VERSION = 4
 FEED_SIZE = 20
 
 
+ROOM_LIKE = ("room", "test_room")
+
+
 def windows_of(cfg):
-    """[(name, start, end)]; pre_meeting only when assignments_sent is set."""
+    """[(name, start, end)]; pre_meeting only when assignments_sent is set,
+    test_room only when windows.test_room is set."""
     out = []
     if cfg.assignments_sent:
         out.append(("pre_meeting", cfg.assignments_sent, cfg.room_start))
     out.append(("room", cfg.room_start, cfg.room_end))
+    if cfg.test_room_start:
+        out.append(("test_room", cfg.test_room_start, cfg.test_room_end))
     out.append(("global", cfg.global_start, cfg.global_end))
     return out
+
+
+def active_room(cfg, now):
+    """(name, start, end) of the window the room view shows: the test_room
+    window while it runs, else the meeting's room window. The test window
+    ends before the room window starts (config), so they never overlap."""
+    if cfg.test_room_start and cfg.test_room_start <= now < cfg.test_room_end:
+        return "test_room", cfg.test_room_start, cfg.test_room_end
+    return "room", cfg.room_start, cfg.room_end
 
 
 def data_floor(cfg):
@@ -220,16 +235,17 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
         "decisions": {"pending_at_start": len(pending), "decided": len(decided)},
     }
 
-    if name in ("room", "global"):
+    if name in ROOM_LIKE + ("global",):
         # Reviewer-court burn-down: all open PRs, or only the assigned open PRs
         # in the room window when room_scope is "assigned". Each room scope
         # keeps its own persisted series, so a scope change never mixes them.
-        only_assigned = name == "room" and cfg.room_scope == "assigned"
+        room_like = name in ROOM_LIKE
+        only_assigned = room_like and cfg.room_scope == "assigned"
         numbers = [n for n in assigned if n in open_prs] if only_assigned else list(open_prs)
-        key = "courts_room_all" if name == "room" and not only_assigned else f"courts_{name}"
+        key = f"courts_{name}_all" if room_like and not only_assigned else f"courts_{name}"
         persisted["series"][key] = sample_courts(
-            persisted["series"].get(key), now, start, end, numbers, turns, cfg.series[f"{name}_seconds"],
-            on_change=(name == "room"))
+            persisted["series"].get(key), now, start, end, numbers, turns,
+            cfg.series["room_seconds" if room_like else f"{name}_seconds"], on_change=room_like)
         block["courts"] = {
             "scope": "assigned open PRs" if only_assigned else "all open PRs in the primary repo",
             "scope_id": "assigned" if only_assigned else "all",
@@ -246,15 +262,17 @@ def levels_block(name, start, end, now, ctx, persisted):
     running total crosses it."""
     cfg, book = ctx[0], ctx[1]
 
+    kind = "room" if name in ROOM_LIKE else name   # a test room levels like the room
+
     def spec_at(t):
-        return book.rules(book.version_at(t)).levels[name]
+        return book.rules(book.version_at(t)).levels[kind]
 
     reached, summary = update_levels(spec_at, scored_list(persisted["scored"][name]),
                                      persisted["levels"].get(name), now)
     persisted["levels"][name] = reached
     persisted["points_series"][name] = sample_points(
         persisted["points_series"].get(name), now, start, end, summary["points"],
-        cfg.series[f"{name}_points_seconds"])
+        cfg.series[f"{kind}_points_seconds"])
     return dict(summary, series=persisted["points_series"][name])
 
 
@@ -281,12 +299,13 @@ def turns_block(now, cfg, open_prs, assigned):
 
     all_open = list(open_prs)
     assigned_open = [n for n in assigned if n in open_prs]
-    room_back = back_to_reviewer(all_open, cfg.room_start, cfg.room_end)
+    _, room_start, room_end = active_room(cfg, now)
+    room_back = back_to_reviewer(all_open, room_start, room_end)
     return {
         "all_open": dict(dist(all_open), back_to_reviewer_in_room=len(room_back),
                          back_to_reviewer_in_global=len(back_to_reviewer(all_open, cfg.global_start, cfg.global_end))),
         "assigned_open": dict(dist(assigned_open),
-                              back_to_reviewer_in_room=len(back_to_reviewer(assigned_open, cfg.room_start, cfg.room_end)),
+                              back_to_reviewer_in_room=len(back_to_reviewer(assigned_open, room_start, room_end)),
                               back_to_reviewer_in_global=len(back_to_reviewer(assigned_open, cfg.global_start, cfg.global_end))),
         "ready_for_rereview": [
             {"number": n, "title": open_prs[n]["title"], "waiting_since": turns[n]["since"],
@@ -442,6 +461,7 @@ def build_state(cfg, now, open_prs, details, assignments, secondary_counts, week
         "title": cfg.title,
         "primary_repo": cfg.primary_repo,
         "windows": windows,
+        "room_window": active_room(cfg, now)[0],   # which window the room view shows
         "assignments": {
             "loaded": bool(assignments.get("loaded")),
             "assigned_total": len(assigned),

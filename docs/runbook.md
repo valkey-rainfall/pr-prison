@@ -278,6 +278,37 @@ on other images.
    (`--stale-after 900`), 30 minutes in Mode A, and 5 minutes on
    127.0.0.1. The "updated" time is a second check.
 
+## 4b. Test run before the meeting (optional, unannounced)
+
+A test run is a room-style window with real incoming data, for example
+Tue Dec 8 08:00 PT to Wed Dec 9 08:00 PT. Longer gives more data. It
+must end before the room window starts (Fri Dec 11 11:00 PT).
+
+Mode A (GitHub Action): the workflow reads `config.yaml` when one is
+committed, else `config.example.yaml`. In `config.example.yaml`, remove
+the `# ` at the start of the `test_room` line under `windows:` (keep the
+two-space indent, set the times you want), commit and push to `main`.
+The next scheduled run uses it. Good: `state.json` has
+`"room_window": "test_room"` during the window, and the public page
+opens on the room view with the test-run times in the header. Leave the
+`test_room` line in place until after the meeting week. To end early,
+move `end` to an earlier time and push. Turning the line on, off or
+changing its times resets only the test run's points, levels and
+burn-down; the meeting, world view and backlog history stay. Note: the repo is public, so the window times are visible in the
+config file; the page itself shows only the times, with no "test" word.
+
+Mode B (laptop): add the same line to the laptop's `config.yaml` before
+starting `pr-prison serve`. Stop it with Ctrl-C after the window ends:
+it writes `sessions/session-N.json` marked `"test": true`. Commit it if
+you want the record; it never adds to the meeting totals. Each stop of
+`serve` or `poll` between the test start and the meeting start (for
+example after the Dec 9 rehearsal) writes one more test log, so the
+meeting log gets a higher session number. History totals stay right.
+
+What does not change: the meeting's room window, its points, levels and
+burn-down, and the `room_clear` victory. The global window counts the
+test run's outcomes, as it does for the meeting.
+
 ## 5. Rehearsal checklist (Dec 9, 30 minutes, live data, over Zoom)
 
 Goal: the whole Mode B setup works with live data, the room-screen

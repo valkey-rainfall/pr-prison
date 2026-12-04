@@ -175,6 +175,22 @@ reads "Assigned PRs waiting on a reviewer", and without an
 bounties, rounds and the feed are the same in both. Each scope keeps its
 own burn-down series in the cache, so switching starts a new series.
 
+**Test run** (`windows.test_room` in `config.yaml`, optional). A
+room-style window before the meeting, for a dry run with real incoming
+data, for example `test_room: {start: "2026-12-08T08:00:00-08:00", end:
+"2026-12-09T08:00:00-08:00"}`. While it runs (start <= now < end), the
+room view shows it: the page opens on the room view, and its big
+number, whose-turn chart, points, levels and feed points are those of
+the test run. It is a separate window (`windows.test_room` in
+state.json, `room_window` names the one the room view shows), so its
+points and levels never reach the meeting's room totals; the global
+window counts the same outcomes, as it does for the meeting. It must end
+before the room window starts, so the two never overlap. The page shows
+only the window times, with no "test" word. Stopping `poll` or `serve`
+after the test run has started writes a session log marked `"test":
+true`, which the cross-session history leaves out. The `room_clear`
+victory belongs to the meeting only.
+
 **Victories** are room-wide milestones, reached once and kept:
 `room_clear` (during the room window, no assigned PR waits on a
 reviewer), `inbox_zero` (during the global window, no open PR waits on a
@@ -372,7 +388,9 @@ At the end of the meeting, stop `pr-prison poll` or `serve` with Ctrl-C,
 or with `kill <pid>` (SIGINT or SIGTERM) when it runs in the background or
 under a service manager. Either way it writes `sessions/session-N.json`
 with room-level totals (only when the room window has started). Commit
-them to keep cross-session history.
+them to keep cross-session history. Before the meeting, a stop during or
+after a test run (`windows.test_room`) logs the test run instead, marked
+`"test": true`; history totals skip it.
 
 ## Status
 

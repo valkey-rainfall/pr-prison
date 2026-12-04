@@ -330,6 +330,8 @@ var fmtWd = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short", da
 var fmtWk = new Intl.DateTimeFormat("en-US", {timeZone: TZ, weekday: "short"});
 function hm(ms) { return ms === null ? "-" : fmtHM.format(new Date(ms)); }
 function day(ms) { return ms === null ? "-" : fmtDay.format(new Date(ms)).replace(",", ""); }
+// End time of a window: "15:00", or "Wed 08:00" when it ends on another day (a long test run).
+function hmEnd(ws, we) { return ws !== null && we !== null && day(ws) !== day(we) ? fmtWk.format(new Date(we)) + " " + hm(we) : hm(we); }
 function dur(ms) {
   var m = Math.max(0, Math.round(ms / 60000));
   if (m < 60) return m + " min";
@@ -379,10 +381,16 @@ function phaseOf(w) {
   if (e !== null && n >= e) return "after";
   return "during";
 }
+// The window the room view shows: the collector names it in room_window
+// ("test_room" while a test run is on, else "room"; older states have none).
+function roomName(s) {
+  return s.room_window === "test_room" && s.windows.test_room ? "test_room" : "room";
+}
+function roomOf(s) { return s.windows[roomName(s)]; }
 // Room view during the room window, world view at any other time.
 function currentView() {
   if (forcedView) return forcedView;
-  return phaseOf(state.windows.room) === "during" ? "room" : "world";
+  return phaseOf(roomOf(state)) === "during" ? "room" : "world";
 }
 // The global window is one calendar week anywhere on Earth: its first day is
 // the start seen at UTC+14, its last day the end seen at UTC-12.
@@ -399,18 +407,18 @@ function startLabel(vm) {
 }
 function roomLabel(room) {
   var rs = t(room.start);
-  return fmtWk.format(new Date(rs)) + " " + hm(rs) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
+  return fmtWk.format(new Date(rs)) + " " + hm(rs) + "-" + hmEnd(rs, t(room.end)) + " " + TZ_LABEL;
 }
 
 // Do the room courts count every open PR (room_scope: all, the default) or only
 // the assigned ones? A state without courts.scope_id comes from a collector
 // that always counted the assigned PRs.
 function roomCountsAll(s) {
-  return ((s.windows.room || {}).courts || {}).scope_id === "all";
+  return ((roomOf(s) || {}).courts || {}).scope_id === "all";
 }
 // A view = which window and which numbers it shows.
 function viewModel(s, view) {
-  var room = s.windows.room, g = s.windows.global || {};
+  var room = roomOf(s), g = s.windows.global || {};
   var repoWord = "open PRs in " + (s.primary_repo || "the repo");
   if (view === "room") return roomCountsAll(s) ? {
     key: "room", w: room, courts: room.courts || {}, levels: room.levels || {}, allOpen: true,
@@ -438,7 +446,7 @@ function renderHeader() {
   stale.textContent = msg || "";
   stale.classList.toggle("hidden", !msg);
   if (!s) { $("clock").textContent = "Waiting for data"; syncMarks(); return; }
-  var view = currentView(), room = s.windows.room, g = s.windows.global || {};
+  var view = currentView(), room = roomOf(s), g = s.windows.global || {};
   document.documentElement.setAttribute("data-view", view);   // the world header is two lines (CSS)
   $("repo").textContent = s.primary_repo || "";
   $("demo").classList.toggle("hidden", !s.demo);
@@ -450,7 +458,7 @@ function renderHeader() {
   });
   var w = view === "room" ? room : g, ws = t(w.start), we = t(w.end), ph = phaseOf(w), c;
   if (view === "room") {
-    $("win").textContent = day(ws) + ", " + hm(ws) + "-" + hm(we) + " " + TZ_LABEL;
+    $("win").textContent = day(ws) + ", " + hm(ws) + "-" + hmEnd(ws, we) + " " + TZ_LABEL;
     if (ph === "before") c = "Starts at " + hm(ws) + (ws - now() < 86400000 ? " (in " + dur(ws - now()) + ")" : " on " + day(ws));
     else if (ph === "during") c = dur(we - now()) + " left";
     else c = "Finished at " + hm(we) + " - final numbers";
@@ -547,7 +555,7 @@ function assignedWaiting(s) {
   return a ? {open: num(a.total), reviewer: num((a.by_turn || {}).reviewer)} : null;
 }
 function assignedTotal(s) {
-  var atStart = num(s.windows.room.assigned_open_at_start);
+  var atStart = num(roomOf(s).assigned_open_at_start);
   if (atStart !== null) return {n: atStart, atStart: true};
   return {n: num((s.assignments || {}).assigned_open_now), atStart: false};
 }
@@ -662,6 +670,13 @@ function bandInWindow(band, start, end) {
   return bs !== null && be !== null && bs < end && be > start;
 }
 
+// Hourly axis step for a window of this length (ms), or null for day ticks.
+// Only a room-view window (the room, or a test run up to 2 days) gets 3-hour ticks.
+function tickStep(span, room) {
+  if (span <= 12 * 3600000) return 3600000;
+  return room && span <= 48 * 3600000 ? 3 * 3600000 : null;
+}
+
 // Shared frame for the two charts in the main panel: same x scale (the whole
 // window), same right gutter for labels, room band on the world view, y grid,
 // title. nowLine() is drawn last so it sits on top of the data.
@@ -692,11 +707,12 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
     s.appendChild(svg("line", {x1: c.padL, x2: W - c.padR, y1: c.Y(v), y2: c.Y(v), stroke: line, "stroke-width": v === 0 ? 3 : 2}));
     if (!c.before) s.appendChild(svg("text", {x: c.padL - fs * 0.4, y: c.Y(v) + fs * 0.35, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85}, Math.round(v)));
   });
-  // x axis across the whole window: every hour for the room; for the week a
-  // tick at each midnight Pacific time, labeled with that day ("Mon 7"), so
-  // the first labeled day matches the header's first day of the week
-  var hourly = end - start <= 12 * 3600000, ticks = [];
-  if (hourly) for (var h = start; h <= end + 1; h += 3600000) ticks.push(h);
+  // x axis across the whole window: every hour for the room (every 3 hours for
+  // a test-run window up to 2 days long); for the week a tick at each midnight
+  // Pacific time, labeled with that day ("Mon 7"), so the first labeled day
+  // matches the header's first day of the week
+  var step = tickStep(end - start, vm.key === "room"), hourly = step !== null, ticks = [];
+  if (hourly) for (var h = start; h <= end + 1; h += step) ticks.push(h);
   else ticks = ptMidnights(start, end);
   ticks.forEach(function (h) {
     var x = c.X(h), anchor = x - c.padL < fs * 1.5 ? "start" : (W - c.padR - x < fs * 1.5 ? "end" : "middle");
@@ -915,8 +931,8 @@ function renderLevel(vm, s, ph) {
     if (vm.allOpen && hasAssignments(s) && aw2) fact(show(aw2.reviewer), "of " + show(aw2.open) + " assigned open PRs still waiting on a reviewer");
     fact(show(num(dec.decided)), "TSC decisions recorded (target 25)");
     fact(show(num(w.rereviews)), "re-reviews after author replies");
-    var pre = s.windows.pre_meeting;
-    fact(show(pre ? num(pre.prs_with_outcome) : null), "PRs moved before " + hm(t(w.start)) + " (not counted)");
+    var pre = s.windows.pre_meeting;   // the period before the meeting, not before a test run
+    if (roomName(s) === "room") fact(show(pre ? num(pre.prs_with_outcome) : null), "PRs moved before " + hm(t(w.start)) + " (not counted)");
   } else {
     fact(show(num(w.prs_with_outcome)), "PRs with a clear next step this week");
     fact(show(num(dec.decided)), "TSC decisions recorded, of " + show(num(dec.pending_at_start)) + " pending at the start");
@@ -1017,7 +1033,7 @@ function prRow(number, title, meta, two, repo, pts) {
   return li;
 }
 function renderCards(s, vm) {
-  var room = s.windows.room, rph = phaseOf(room);
+  var room = roomOf(s), rph = phaseOf(room);
   var rr = (s.turns || {}).ready_for_rereview || [];
   fillList($("rereview"), rr, function (p) {
     var w = t(p.waiting_since);
@@ -1033,7 +1049,7 @@ function renderCards(s, vm) {
     return li;
   }, "Pool is empty.", 5);
 
-  var wname = vm.key === "room" ? "room" : "global", ws = t(vm.w.start), vph = phaseOf(vm.w);
+  var wname = vm.key === "room" ? roomName(s) : "global", ws = t(vm.w.start), vph = phaseOf(vm.w);
   var feed = (s.feed || []).filter(function (e) {
     if (vph === "before") return true;
     return (e.windows || []).indexOf(wname) >= 0 || (e.kind === "nudged" && t(e.at) >= ws);
@@ -1181,7 +1197,7 @@ function renderBottom(s, vm) {
   }
   var o = $("other"); clear(o);
   function item(big, label) { var sp = el("span"); sp.appendChild(el("b", null, big)); sp.appendChild(document.createTextNode(" " + label)); o.appendChild(sp); }
-  var room = s.windows.room, g = s.windows.global || {};
+  var room = roomOf(s), g = s.windows.global || {};
   var w = vm.key === "room" ? g : room, lv = w.levels || {}, wc = w.courts || {}, ph = phaseOf(w);
   if (vm.key === "room") {
     $("otherh").textContent = "Worldwide, " + weekLabel(g);
@@ -1191,7 +1207,7 @@ function renderBottom(s, vm) {
       (num(lv.next_threshold) !== null ? ", next level at " + trimNum(lv.next_threshold) : ""));
     item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer" + (gStart === null ? "" : " (" + gStart + " at start)"));
   } else {
-    $("otherh").textContent = "PR Prison room, " + day(t(room.start)) + " " + hm(t(room.start)) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
+    $("otherh").textContent = "PR Prison room, " + day(t(room.start)) + " " + hm(t(room.start)) + "-" + hmEnd(t(room.start), t(room.end)) + " " + TZ_LABEL;
     var rw = assignedWaiting(s);
     if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()) +
       (hasAssignments(s) && rw ? "; " + show(rw.reviewer) + " assigned PRs waiting on a reviewer now" : ""));

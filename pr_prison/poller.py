@@ -91,7 +91,24 @@ write_state_atomic = write_json_atomic
 
 
 def windows_key(cfg):
-    return "|".join(f"{n}:{iso(s)}:{iso(e)}" for n, s, e in windows_of(cfg)) + f"|{cfg.primary_repo}"
+    """Times of every window except test_room, which has its own key so a
+    change to it resets only the test run (test_room_key)."""
+    return "|".join(f"{n}:{iso(s)}:{iso(e)}" for n, s, e in windows_of(cfg)
+                    if n != "test_room") + f"|{cfg.primary_repo}"
+
+
+def test_room_key(cfg):
+    if not cfg.test_room_start:
+        return ""
+    return f"{iso(cfg.test_room_start)}:{iso(cfg.test_room_end)}"
+
+
+def drop_test_room(persisted):
+    """Remove the test_room entries and keep everything else."""
+    for part in ("levels", "counted", "scored", "points_series"):
+        persisted.get(part, {}).pop("test_room", None)
+    for key in ("courts_test_room_all", "courts_test_room"):
+        persisted.get("series", {}).pop(key, None)
 
 
 def empty_persisted():
@@ -100,7 +117,8 @@ def empty_persisted():
 
 
 def empty_cache(cfg):
-    return {"version": CACHE_VERSION, "windows_key": windows_key(cfg), "repo": cfg.primary_repo,
+    return {"version": CACHE_VERSION, "windows_key": windows_key(cfg),
+            "test_room_key": test_room_key(cfg), "repo": cfg.primary_repo,
             "sync": {}, "details": {}, "secondary_details": {}, "threads": {},
             "persisted": empty_persisted(), "rules": {}, "files": {}, "review_index": None,
             "weekly": None, "ci_ranges": {}, "secondary_counts": {}}
@@ -120,6 +138,11 @@ def load_cache(cfg, path):
         cache["windows_key"] = windows_key(cfg)
         cache["persisted"] = empty_persisted()
         cache["weekly"] = None
+    if cache.get("test_room_key") != test_room_key(cfg):
+        # The test run was turned on, off or moved: only its own entries
+        # are stale. The meeting, global and backlog state stays.
+        cache["test_room_key"] = test_room_key(cfg)
+        drop_test_room(cache["persisted"])
     return cache
 
 
