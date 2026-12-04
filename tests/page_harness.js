@@ -135,10 +135,18 @@ setImmediate(function () { setImmediate(function () {
   });
   function text(id) { return getById(id).textContent; }
   function hidden(id) { return getById(id).classList.contains("hidden"); }
+  // Page text without the data (data-raw) parts, one entry per text node.
+  function labelText(n, out) {
+    (n.childNodes || []).forEach(function (k) {
+      if (k.nodeType === 3) { if (String(k.nodeValue).trim()) out.push(String(k.nodeValue)); }
+      else if (k.getAttribute("data-raw") === null) labelText(k, out);
+    });
+    return out;
+  }
   var g = global;
   process.stdout.write(JSON.stringify({
     prison: document.documentElement.classList.contains("prison"), store: local,
-    light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent,
+    light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent, labelText: labelText(root, []),
     pageError: g.pageError, loadError: g.loadError, fetched: fetched,
     big: text("big"), bigNote: getById("big").classList.contains("bignote"), biglabel: text("biglabel"),
     biglabelHidden: hidden("biglabel"), bigsub: text("bigsub"),
@@ -160,6 +168,13 @@ setImmediate(function () { setImmediate(function () {
     courtsTitle: (getById("courts").children.filter(function (c) {
       return /^Whose turn/.test(c.textContent || ""); })[0] || {}).textContent || null,
     courtsSvg: getById("courts").children.length, burnSvg: getById("burn").children.length,
+    pblock: text("pblock"), ptally: text("ptally"),
+    keys: getById("pkeys").children.filter(function (c) { return c.tagName === "svg"; }).map(function (c) {
+      return c.children[0].getAttribute("stroke-dasharray") ? "next" : "key"; }),
+    tallyMarks: getById("ptally").children.filter(function (c) { return c.tagName === "svg"; }).map(function (c) {
+      return c.children.length; })[0] || 0,
+    stamps: getById("feed").querySelectorAll(".stamp").map(function (c) { return c.className + ":" + c.textContent; }),
+    viewHref: {room: getById("v-room").getAttribute("href"), world: getById("v-world").getAttribute("href")},
     xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
   }));
 }); });
