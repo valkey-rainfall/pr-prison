@@ -893,6 +893,15 @@ def test_world_card_follows_the_active_test_room(tmp_path):
 node_only = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 PRISON_LEGEND = ["Release", "Visit", "Back with the author", "Parole board (TSC)", "Gone quiet", "Booking"]
 NOW_DURING = "now=2026-12-11T21:06:00Z"
+# card headings in the prison theme: no bracketed plain word
+HEADINGS = {
+    "Room level": "Room cell block",
+    "Worldwide level": "Worldwide cell block",
+    "Ready for re-review (author replied)": "Back from the author",
+    "Finished your batch? Shared pool": "Finished your batch? Open cells",
+    "Recent outcomes": "Release log",
+    "Mainline CI on ": "Perimeter check on ",
+}
 
 
 def _skin_words():
@@ -995,6 +1004,13 @@ def test_prison_theme_room_and_world_labels(tmp_path):
     assert world["pageError"] is None and world["prison"]
     plain_world = render(tmp_path, _fixture(), NOW_DURING + "&view=world")
     assert world["otherh"].startswith("Visiting hours, ")
+    # card headings carry no bracketed plain word; the legend and the outcome feed keep theirs
+    # (the harness has no static HTML, so the static headings are checked in the word table)
+    words = _skin_words()
+    assert {p: words[p] for p in HEADINGS} == HEADINGS
+    for text in (room["allText"], world["allText"]):
+        assert "Other facilities, " in text and "(repos)" not in text
+    assert "Parole board (TSC)" in world["legend"]
     assert len(world["otherh"]) == len(plain_world["otherh"])   # same width, so the heading does not wrap
     # chart text keeps its plain width: only "Level N" -> "Block X" there
     assert all(not x.startswith("Level ") for x in world["xLabels"])
