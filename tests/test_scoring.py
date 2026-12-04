@@ -89,10 +89,10 @@ class TestBountyIsLocked:
         later = ReviewIndex({str(n): [m(-100)] for n in range(2, 50)})
         assert score_pr(self.big(), "1", "o/x", START, END, b, got, later) == got
 
-    def test_decisions_are_not_multiplied(self):
+    def test_tsc_decision_label_scores_nothing(self):
         p = dict(self.big(), reviews=[], events=[event("labeled", 10, actor="core", label="major-decision-approved")])
         got = score_pr(p, "1", "o/x", START, END, book((0, V1)), None, ReviewIndex({"2": [m(-100)]}))
-        assert [(e["kind"], e["bounty"], e["points"]) for e in got] == [("decision", 1.0, 1.0)]
+        assert got == []
 
     def test_no_bounty_for_a_pr_in_the_authors_court(self):
         p = pr(size=1000, reviews=[review("rev", "CHANGES_REQUESTED", 5), review("rev2", "CHANGES_REQUESTED", 10)])

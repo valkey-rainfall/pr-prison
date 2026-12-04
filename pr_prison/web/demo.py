@@ -49,6 +49,7 @@ NOW = {
 # are the collector defaults (docs/state-schema.md).
 ROOM_LEVELS = (10.0, 1.5)
 GLOBAL_LEVELS = (30.0, 1.5)
+NO_POINT_KINDS = ("nudged", "blocked_with_reason", "sent_to_tsc")   # shown, never earn points
 # (id, title, window, reached_at) -- schema 3 always lists all three.
 VICTORIES = [
     ("room_clear", "Room clear: every assigned PR has a next step", "room", ROOM_START + timedelta(hours=3, minutes=41)),
@@ -203,24 +204,22 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
     # level-up times: room levels 1-3 at 10 / 25 / 47.5 points
     room_reached = [ROOM_START + timedelta(minutes=m) for m in (35, 88, 172)]
 
-    def window(start, end, status, prs, kinds, rereviews, nudges, decided, pending):
+    def window(start, end, status, prs, kinds, rereviews, nudges):
         return {
             "start": iso(start), "end": iso(end), "status": status,
             "prs_with_outcome": prs, "by_kind": kinds, "rereviews": rereviews, "nudges": nudges,
             "assigned_total": 120, "assigned_open_at_start": 118 if status != "before" else None,
             "assigned_with_outcome": prs if status != "before" else None,
             "open_at_start": 515 if status != "before" else None,
-            "decisions": {"pending_at_start": pending, "decided": decided},
         }
 
-    room_kinds = ({"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "decision_recorded": 5}
+    room_kinds = ({"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "blocked_with_reason": 2, "sent_to_tsc": 3}
                   if phase == "during" else
-                  {"merged_after_review": 11, "review_given": 20, "comment_given": 6, "closed_with_reason": 6, "decision_recorded": 9}
+                  {"merged_after_review": 11, "review_given": 20, "comment_given": 6, "closed_with_reason": 6, "blocked_with_reason": 4, "sent_to_tsc": 5}
                   if phase == "after" else None)
     room = window(ROOM_START, ROOM_END, phase, with_outcome, room_kinds,
                   {"before": None, "during": 7, "after": 15}[phase],
-                  {"before": None, "during": 4, "after": 6}[phase],
-                  {"before": None, "during": 9, "after": 21}[phase], 112 if started else None)
+                  {"before": None, "during": 4, "after": 6}[phase])
     room["courts"] = {"scope": "assigned open PRs", "scope_id": "assigned", "now": room_now, "series": series}
     room["levels"] = _levels(points, ROOM_LEVELS, room_reached)
     if series:   # the first sample is taken at the room start: the assigned PRs open then
@@ -238,11 +237,11 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
         gt += timedelta(seconds=900)
         gv = max(250, gv + grng.choice([-1, 0, 0, 0, 1]))
     gpoints = {"before": 95.125, "during": 131.625, "after": 162.75}[phase]
-    glob = window(GLOBAL_START, GLOBAL_END, "during", 83 + (with_outcome or 0), None, 30, 10, 3, 114)
+    glob = window(GLOBAL_START, GLOBAL_END, "during", 83 + (with_outcome or 0), None, 30, 10)
     glob.update({"assigned_total": 120, "assigned_open_at_start": room["assigned_open_at_start"],
                  "assigned_with_outcome": with_outcome or 0,
                  "open_at_start": sum(gseries[0][k] for k in COURT_KEYS)})
-    glob["by_kind"] = {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3}
+    glob["by_kind"] = {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "blocked_with_reason": 2, "sent_to_tsc": 1}
     glob["courts"] = {"scope": "all open PRs in the primary repo", "scope_id": "all",
                       # 17 PRs nudged with no author answer: the review found the world total 17 short
                       "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3,
@@ -254,8 +253,8 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
                               datetime(2026, 12, 9, 20, 0, tzinfo=timezone.utc),
                               datetime(2026, 12, 11, 22, 30, tzinfo=timezone.utc)])
     pre = window(PRE_START, ROOM_START, "during" if phase == "before" else "after", 6,
-                 {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
-                 0, 1, 0, 113)
+                 {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "blocked_with_reason": 0, "sent_to_tsc": 0},
+                 0, 1)
 
     def event(repo, number, title, kind, at, windows, assigned, points, rnd, weight=1.0, bounty=1.0, extra=None):
         """A feed event with what it earned in each of its windows (schema 4):
@@ -263,7 +262,7 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
         effort, neglect = (0.4, (bounty - 1) / 0.4 - 1) if bounty > 1 else (0.0, 0.0)
         score = {w: {"points": round(points, 4), "round": rnd, "weight": weight, "base": round(points / bounty, 4),
                      "bounty": bounty, "effort": effort, "neglect": round(neglect, 4),
-                     "version": 1 if kind != "nudged" else None} for w in windows}
+                     "version": None if kind in NO_POINT_KINDS else 1} for w in windows}
         main = "room" if "room" in windows else windows[0]
         return {"repo": repo, "number": number, "title": title, "kind": kind, "at": iso(at), "windows": windows,
                 "assigned": assigned, "score": score, "points": points,
@@ -273,11 +272,11 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
     ref = min(now, ROOM_END - timedelta(minutes=1))   # recorded events stop at the room end
     if started:
         # (kind, points, round, weight): first review round 1.0, later rounds halve,
-        # a decision 1.0 on its own, a nudge 0, a second event in an open round 0,
+        # a PR sent to TSC with a reason 0, a nudge 0, a second event in an open round 0,
         # one large PR with size weight 1.5
         # and one review of a long-waiting hard PR with bounty x2.4 (points = base x bounty)
         plan = [("review_given", 2.4, 1, 1.0, 2.4), ("merged_after_review", 1.0, 1, 1.0, 1.0),
-                ("comment_given", 0.5, 2, 1.0, 1.0), ("decision_recorded", 1.0, None, 1.0, 1.0),
+                ("comment_given", 0.5, 2, 1.0, 1.0), ("sent_to_tsc", 0.0, None, 1.0, 1.0),
                 ("closed_with_reason", 0.25, 3, 1.0, 1.0), ("nudged", 0.0, None, 1.0, 1.0),
                 ("review_given", 0.0, None, 1.0, 1.0), ("merged_after_review", 1.5, 1, 1.5, 1.0)]
         for i in range(12):

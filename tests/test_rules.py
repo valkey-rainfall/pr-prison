@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import pytest
+
 from helpers import BOTS, P, T0, at, event, pr, review, window
 
 from pr_prison.outcomes import counted_outcome, outcomes_in_window, review_rounds
@@ -124,12 +126,10 @@ class TestClosed:
 
 
 class TestDecisionLabels:
-    def test_decision_label_by_human(self):
-        p = pr(events=[event("labeled", 5, actor="tsc1", label="major-decision-approved")])
-        assert kinds(p) == ["decision_recorded"]
+    """TSC decision labels are not tracked (owner decision 2026-12-04)."""
 
-    def test_decision_label_by_bot_does_not_count(self):
-        p = pr(events=[event("labeled", 5, actor="github-actions", label="major-decision-approved")])
+    def test_decision_label_by_human_is_nothing(self):
+        p = pr(events=[event("labeled", 5, actor="tsc1", label="major-decision-approved")])
         assert kinds(p) == []
 
     def test_pending_needs_a_human_comment(self):
@@ -137,12 +137,18 @@ class TestDecisionLabels:
         assert kinds(lone) == []
         explained = pr(events=[event("labeled", 5, actor="tsc1", label="major-decision-pending"),
                                event("comment", 6, actor="tsc1")])
-        assert kinds(explained) == ["decision_recorded"]
+        assert kinds(explained) == ["sent_to_tsc"]
 
     def test_pending_with_only_author_comment_does_not_count(self):
         p = pr(events=[event("labeled", 5, actor="tsc1", label="major-decision-pending"),
                        event("comment", 6, actor="auth")])
         assert kinds(p) == []
+
+    @pytest.mark.parametrize("label", ("stalled", "major-decision-pending"))
+    def test_label_by_bot_does_not_count(self, label):
+        p = pr(events=[event("labeled", 5, actor="github-actions", label=label),
+                       event("comment", 6, actor="tsc1")])
+        assert not {"blocked_with_reason", "sent_to_tsc"} & set(kinds(p))
 
 
 class TestWindowBoundaries:

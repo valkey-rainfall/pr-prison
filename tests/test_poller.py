@@ -500,3 +500,54 @@ def test_room_scope_assigned_counts_only_assigned_open_prs(tmp_path):
     assert states["all"]["turns"] == states["assigned"]["turns"]
     cache = json.loads((tmp_path / "assigned" / "cache.json").read_text())
     assert "courts_room" in cache["persisted"]["series"] and "courts_room_all" not in cache["persisted"]["series"]
+
+
+def labeled_ev(who, t, label):
+    return {"__typename": "LabeledEvent", "createdAt": iso(m(t)), "label": {"name": label},
+            "actor": {"__typename": "User", "login": who}}
+
+
+def test_tsc_labels_in_the_collector(tmp_path):
+    """Owner decisions 2026-12-04: a TSC decision label is no outcome; a PR
+    sent to the TSC or blocked with a reason is a clear next step with 0
+    points; the TSC court still counts; the window has no decisions block."""
+    gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+    for n in (4, 5):
+        gql.open[n] = raw_pr(n)
+    # PR 1: the TSC records its decision (with a comment); PR 2: sent to the TSC
+    # with a reason; PR 3: blocked with a reason. All three are assigned.
+    gql.open[1] = gql.updated[1] = raw_pr(1, labels=["major-decision-approved"],
+                                          timeline=[labeled_ev("tsc-x", 20, "major-decision-approved"),
+                                                    comment("tsc-y", 21)])
+    gql.open[2] = gql.updated[2] = raw_pr(2, labels=["major-decision-pending"],
+                                          timeline=[labeled_ev("tsc-x", 30, "major-decision-pending"),
+                                                    comment("tsc-y", 31)])
+    gql.open[3] = gql.updated[3] = raw_pr(3, labels=["stalled"],
+                                          timeline=[labeled_ev("tsc-x", 40, "stalled"), comment("tsc-y", 41)])
+    state = c.poll(force_full=True)
+    room = state["windows"]["room"]
+    assert "decisions" not in room and "decision_recorded" not in room["by_kind"]
+    assert room["by_kind"]["sent_to_tsc"] == 1 and room["by_kind"]["blocked_with_reason"] == 1
+    assert room["prs_with_outcome"] == 2 and room["assigned_with_outcome"] == 2   # PRs 2 and 3, not 1
+    assert room["levels"]["points"] == 0.0
+    assert {e["number"]: e["points"] for e in state["feed"] if e["kind"] != "nudged"} == {2: 0.0, 3: 0.0}
+    assert room["courts"]["now"]["tsc"] == 1                   # PR 2 (major-decision-pending)
+    assert state["backlog"]["major_decision_pending"] == 1
+
+
+def test_old_cache_decisions_are_dropped(tmp_path):
+    # A cache from before 2026-12-04 can hold a counted decision_recorded
+    # outcome and a scored "decision" entry: neither counts any more.
+    gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+    seed(gql)
+    c.poll(force_full=True)
+    p = c.cache["persisted"]
+    p["counted"]["room"]["3"] = {"kind": "decision_recorded", "at": iso(m(10))}
+    p["scored"]["room"]["3"] = [{"at": iso(m(10)), "event": "decision_recorded", "kind": "decision", "round": None,
+                                 "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0,
+                                 "points": 1.0, "version": 1, "substantive": False, "text_hash": ""}]
+    room = c.poll()["windows"]["room"]
+    assert room["prs_with_outcome"] == 2 and room["assigned_with_outcome"] == 2
+    assert "decision_recorded" not in room["by_kind"]
+    assert room["levels"]["points"] == 2.0
+    assert "3" not in c.cache["persisted"]["counted"]["room"] and "3" not in c.cache["persisted"]["scored"]["room"]

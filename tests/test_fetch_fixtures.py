@@ -87,15 +87,17 @@ def test_size_weight_on_a_271_line_pr():
     assert [r["points"] for r in review_rounds(PRS[5596], RS, RE, WEIGHTED)] == [1.5]
 
 
-def test_decision_point_is_separate_from_the_open_round():
+def test_tsc_decision_label_earns_nothing():
+    # #5585 got major-decision-approved in the room window: TSC decisions
+    # are not tracked, so only the comment is an outcome.
+    assert any(e.get("label") == "major-decision-approved" for e in PRS[5585]["events"])
     outs = outcomes_in_window(PRS[5585], RS, RE, P)
-    assert [o["kind"] for o in outs] == ["comment_given", "decision_recorded"]
-    assert outs[-1]["label"] == "major-decision-approved"
+    assert [o["kind"] for o in outs] == ["comment_given"]
     # N3: the comment continues a round that began before the room window
-    # (no author response since 11-28); the decision earns its own point.
-    assert [(r["kind"], r["points"]) for r in review_rounds(PRS[5585], RS, RE, P)] == [("decision", 1.0)]
-    # Over 8 days the cap leaves the decision 0.25.
-    assert sum(r["points"] for r in review_rounds(PRS[5585], S, E, P)) == 2.0
+    # (no author response since 11-28), so the room window earns nothing.
+    assert review_rounds(PRS[5585], RS, RE, P) == []
+    # Over 8 days: rounds only (1 + 0.5 + 0.25), under the cap.
+    assert sum(r["points"] for r in review_rounds(PRS[5585], S, E, P)) == 1.75
 
 
 def test_hold_review_counts_and_moves_the_turn():

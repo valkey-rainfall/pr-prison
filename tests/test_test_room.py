@@ -95,7 +95,7 @@ def test_without_a_test_window_nothing_changes(tmp_path):
 def test_test_run_session_log_is_marked_and_left_out_of_history(tmp_path):
     def st(window):
         w = {"start": "s", "end": "e", "prs_with_outcome": 9, "by_kind": {}, "assigned_with_outcome": 1,
-             "assigned_open_at_start": 2, "decisions": {}, "levels": {"level": 1}, "open_at_start": 5}
+             "assigned_open_at_start": 2, "levels": {"level": 1}, "open_at_start": 5}
         return {"primary_repo": "x/y", "generated_at": "t", "backlog": {"open": 4},
                 "windows": {"room": dict(w, prs_with_outcome=3), window: w}}
     write_session_log(make_session_log(st("test_room"), 1, "test_room"), tmp_path)

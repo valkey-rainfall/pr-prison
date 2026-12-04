@@ -41,12 +41,12 @@ template_min_prs: 3
 author_stale_days: 14
 
 # Review round k on a PR is worth first_round * round_ratio^(k-1);
-# the first decision label earns `decision`; a PR earns at most
-# per_pr_cap per window (before the bounty multiplier).
+# a PR earns at most per_pr_cap per window (before the bounty
+# multiplier). Labels earn no points (TSC decisions are not tracked);
+# an old `decision:` key here is ignored.
 points:
   first_round: 1.0
   round_ratio: 0.5
-  decision: 1.0
   per_pr_cap: 2.0
 
 # An issue comment, or a review whose inline comments are all thread
@@ -72,7 +72,7 @@ levels:
 
 # Bounty: multiplier = 1 + effort * (1 + neglect), taken at review time
 # and locked into that review's points. Only PRs in the reviewer's court
-# (not needs_nudge) get one; decisions are never multiplied.
+# (not needs_nudge) get one.
 #   effort  = clamp((log10(effective lines) - 1) / 2, 0, 1)
 #             + core_bonus if a changed file matches `core`, clamp 1
 #   neglect = min(passed_over / k, neglect_cap); passed_over = other PRs

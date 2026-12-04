@@ -32,8 +32,7 @@ class Policy:
     by PR size (additions + deletions) with size_bands [(max lines or
     None, weight)]: a PR with fewer lines than a band's max gets its weight.
     Points: review round k is worth first_round * round_ratio**(k-1); a
-    decision earns decision_points; a PR earns at most pr_cap per window
-    (all three times the size weight, except decisions).
+    PR earns at most pr_cap per window (both times the size weight).
     comment_accounts: lower-case logins of human accounts whose issue
     comments and thread replies are bot activity (when comment_markers
     is set, only comments whose marker_match flag is true).
@@ -47,7 +46,6 @@ class Policy:
     size_bands: tuple = DEFAULT_SIZE_BANDS
     first_round: float = 1.0
     round_ratio: float = 0.5
-    decision_points: float = 1.0
     pr_cap: float = 2.0
     comment_accounts: frozenset = frozenset()
     comment_markers: tuple = ()

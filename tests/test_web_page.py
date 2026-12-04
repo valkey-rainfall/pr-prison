@@ -128,8 +128,12 @@ def test_page_has_words_for_every_feed_kind():
     kinds = set(re.findall(r"[a-z_]+", block)) | {"nudged"}
     words = dict(re.findall(r"^\s+(\w+): \"([^\"]+)\"", re.search(r"var KIND = \{(.*?)\};", PAGE, re.S).group(1), re.M))
     assert kinds <= set(words), kinds - set(words)
-    for kind in ("merged_after_review", "review_given", "comment_given", "closed_with_reason", "decision_recorded"):
+    for kind in ("merged_after_review", "review_given", "comment_given", "closed_with_reason",
+                 "blocked_with_reason", "sent_to_tsc"):
         assert set(build_demo_state("during")["windows"]["room"]["by_kind"]) >= {kind}
+    assert "decision_recorded" not in words and "decision_recorded" not in kinds
+    assert words["blocked_with_reason"] == "blocked with a reason"
+    assert words["sent_to_tsc"] == "sent to TSC with a reason"
 
 
 @pytest.mark.parametrize("phase", sorted(NOW))
@@ -182,8 +186,8 @@ def test_feed_points_text(tmp_path):
         ({"kind": "review_given", "score": {"room": sc(1.0, 1)}}, "room", "+1.0"),
         ({"kind": "comment_given", "score": {"room": sc(0.5, 2)}}, "room", "+0.5 (round 2)"),
         ({"kind": "closed_with_reason", "score": {"global": sc(0.25, 3)}}, "global", "+0.25 (round 3)"),
-        ({"kind": "decision_recorded", "score": {"room": sc(1.0, None)}}, "room", "+1.0 (decision)"),
-        ({"kind": "decision_recorded", "score": {"room": sc(0.0, None)}}, "room", "+0 (decision already counted)"),
+        ({"kind": "blocked_with_reason", "score": {"room": sc(0.0, None)}}, "room", ""),
+        ({"kind": "sent_to_tsc", "score": {"room": sc(0.0, None)}}, "room", ""),
         ({"kind": "review_given", "score": {"room": sc(0.0, None)}}, "room", "+0 (same round)"),
         ({"kind": "nudged", "score": {"room": sc(0.0, None)}}, "room", ""),
         # falls back to breakdown when the shown window has no score, and to nothing without data
@@ -195,8 +199,6 @@ def test_feed_points_text(tmp_path):
         ({"kind": "review_given", "score": {"room": dict(sc(3.6, 1, 1.5), base=1.5, bounty=2.4)}}, "room",
          "+3.6 (bounty x2.4, size x1.5)"),
         ({"kind": "review_given", "score": {"room": dict(sc(1.0, 1), base=1.0, bounty=1.0)}}, "room", "+1.0"),
-        ({"kind": "decision_recorded", "score": {"room": dict(sc(1.0, None), base=1.0, bounty=1.0)}}, "room",
-         "+1.0 (decision)"),
         # round 2 and later still say so, after the bounty, so an ellipsis cuts the round first
         ({"kind": "review_given", "score": {"room": dict(sc(2.4, 2), base=1.0, bounty=2.4)}}, "room",
          "+2.4 (bounty x2.4, round 2)"),
@@ -518,9 +520,11 @@ def test_page_renders_a_state_built_by_the_collector(tmp_path):
     assert room["biglabel"] == "Open PRs waiting on a reviewer"
     assert re.match(r"of %d open(,|$)" % sum(courts.values()), room["bigsub"])
     assert room["courtsTitle"] == "Whose turn, all open PRs"
-    # the assigned PRs stay as two facts: the 35% milestone and one waiting line
+    # the assigned PRs stay as one waiting line; no clear-next-step share or
+    # target on the page (the owner tracks that milestone privately)
     a = state["turns"]["assigned_open"]
-    assert "assigned (" in room["facts"] and "target 35%" in room["facts"]
+    assert "clear next step" not in room["facts"] and "35%" not in room["facts"] and "target" not in room["facts"]
+    assert "TSC decision" not in room["facts"]
     assert "%dof %d assigned open PRs still waiting on a reviewer" % (a["by_turn"]["reviewer"], a["total"]) in room["facts"]
     assert room["lvl"] == "Level %d" % state["windows"]["room"]["levels"]["level"]
     for label in ("ready to merge", "reviewer", "author", "TSC", "possibly abandoned", "draft"):
@@ -529,7 +533,12 @@ def test_page_renders_a_state_built_by_the_collector(tmp_path):
     assert room_events and len(room["feed"]) == len(room_events)
     for row, e in zip(room["feed"], room_events):
         assert row.startswith("#%d" % e["number"])
-        assert ("not counted" in row) if e["kind"] == "nudged" else ("+" in row)
+        if e["kind"] == "nudged":
+            assert "not counted" in row
+        elif e["kind"] in ("blocked_with_reason", "sent_to_tsc"):
+            assert "+" not in row   # counted as a clear next step, never points
+        else:
+            assert "+" in row
     assert len(room["cistrip"]) == min(10, len(state["ci"]["runs"]))
     assert room["stale"] is None and room["clock"].endswith("left")
     assert room["courtsSvg"] > 0 and room["burnSvg"] > 0
@@ -620,7 +629,7 @@ def test_room_without_assignments_shows_no_big_zero(tmp_path):
     room = render(tmp_path, state, "now=" + now)
     assert room["pageError"] is None
     assert room["big"] == "No assignments loaded yet" and room["bigNote"] and room["biglabelHidden"]
-    assert "no assignments loaded yet" in room["facts"]
+    assert "clear next step" not in room["facts"] and "35%" not in room["facts"]
     assert "of 0 assigned" not in room["facts"] + room["bigsub"]
     # room_scope all: the big number counts every open PR, assignments or not
     (tmp_path / "all").mkdir()
@@ -628,7 +637,7 @@ def test_room_without_assignments_shows_no_big_zero(tmp_path):
     room = render(tmp_path, state, "now=" + now)
     assert room["big"] == str(state["windows"]["room"]["courts"]["now"]["reviewer"]) and not room["bigNote"]
     assert room["biglabel"] == "Open PRs waiting on a reviewer"
-    assert "no assignments loaded yet" in room["facts"] and "still waiting" not in room["facts"]
+    assert "clear next step" not in room["facts"] and "still waiting" not in room["facts"]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -660,6 +669,14 @@ def test_world_axis_days_match_the_header(tmp_path):
     assert days[0] == "7 Mon" and days == pt_midnight_days(s["windows"]["global"]["start"], s["windows"]["global"]["end"])
 
 
+def test_page_shows_no_tsc_decisions_and_no_target_share():
+    # Owner decisions 2026-12-04: TSC decisions are not tracked, and the
+    # page shows no clear-next-step share or 35% target anywhere.
+    for text in ("35%", "35 %", "target 35", "target 25", "decision_recorded", ".decisions", "decided",
+                 "TSC decisions", "assigned_with_outcome"):
+        assert text not in PAGE, text
+
+
 def test_assigned_total_has_one_source():
     # "N assigned" in the main panel and the level panel comes from
     # assignedTotal(); no other code reads the two fields it uses. The world
@@ -673,7 +690,7 @@ def test_assigned_total_has_one_source():
         assert field not in rest, field
     assert "assigned_open_at_start" in helper and "assigned_open_now" in helper
     assert "assigned_total" in loaded and "assigned_open" not in loaded
-    assert rest.count("assignedTotal(") >= 2   # main panel, level panel
+    assert rest.count("assignedTotal(") >= 1   # main panel (the level panel shows no assigned total)
 
 
 @pytest.mark.parametrize("make, phase", STATES)
@@ -888,10 +905,10 @@ def test_prison_labels_exist_for_every_court_state():
     courts = re.findall(r'\["(\w+)", "([^"]+)", "--[\w-]+", (?:true|false)\]', PAGE)
     assert [c[0] for c in courts] == ["merge_ready", "reviewer", "author", "tsc", "possibly_abandoned", "draft"]
     assert [words.get(c[1]) for c in courts] == PRISON_LEGEND
-    # every counted outcome kind in the feed has a themed word (nudges and decisions stay plain)
+    # every counted outcome kind in the feed has a themed word (nudges stay plain)
     kinds = dict(re.findall(r'^\s+(\w+): "([^"]+)"', re.search(r"var KIND = \{(.*?)\};", PAGE, re.S).group(1), re.M))
-    rules = re.findall(r"\[/\^([a-z ]+)\(\.\*\)\$/", PAGE)
-    assert {w for k, w in kinds.items() if k not in ("nudged", "decision_recorded")} <= set(rules), rules
+    rules = re.findall(r"\[/\^([A-Za-z ]+)\(\.\*\)\$/", PAGE)
+    assert {w for k, w in kinds.items() if k != "nudged"} <= set(rules), rules
     skin_rules = PAGE.split("var SKIN_RULES")[1].split("];")[0]
     assert "decision recorded(" not in skin_rules and "TSC decisions" not in skin_rules
     # the court states in the collector's state are exactly these
@@ -962,7 +979,7 @@ def test_prison_theme_room_and_world_labels(tmp_path):
     assert room["big"] == plain["big"]   # same numbers
     assert room["win"] == plain["win"]   # the date line stays plain, so the header keeps its width
     kinds = ("Released (merged after review)", "Visit (review)", "Visit (comment)", "Case closed (with reason)",
-             "decision recorded")   # decisions are no longer tracked: no themed text
+             "On hold (blocked with a reason)", "To the parole board (sent to TSC with a reason)")
     assert room["feed"] and all(any(k in f for k in kinds) or "nudged" in f for f in room["feed"]), room["feed"]
     assert [re.sub(r"\D", "", f) for f in room["feed"]] == [re.sub(r"\D", "", f) for f in plain["feed"]]
     world = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=world")

@@ -585,8 +585,8 @@ var COURTS = [
   ["draft", "draft", "--c-draft", false]
 ];
 // The ONE source for "N assigned" anywhere on the page: assigned PRs open at
-// the room start (windows.room.assigned_open_at_start), the denominator of the
-// 35% target. Before the room starts that number does not exist yet, so the
+// the room start (windows.room.assigned_open_at_start). Before the room
+// starts that number does not exist yet, so the
 // page falls back to the assigned PRs open now (assignments.assigned_open_now)
 // and says "now". tests/test_web_page.py pins that no other code reads either field.
 // Are there assignments? False when assignments.yaml was not loaded or names no PR.
@@ -972,23 +972,17 @@ function renderLevel(vm, s, ph) {
 
   var dl = $("facts"); clear(dl);
   function fact(v, label) { dl.appendChild(el("dt", null, v)); dl.appendChild(el("dd", null, label)); }
-  var dec = w.decisions || {};
   if (vm.key === "room") {
-    var at = assignedTotal(s), aw = num(w.assigned_with_outcome), ao = at.atStart ? at.n : null;
-    var pct = (aw !== null && ao) ? Math.round(100 * aw / ao) + "%" : "-";
-    if (!hasAssignments(s)) fact("-", "PRs with a clear next step: no assignments loaded yet (target 35%)");
-    else fact(show(aw), ao === null ? "PRs with a clear next step, counted from " + hm(t(w.start)) + " (target 35%)"
-      : "PRs with a clear next step, of " + ao + " assigned (" + pct + ", target 35%)");
-    // The main panel counts all open PRs; one line keeps the assigned ones in view.
+    // No clear-next-step share or target here: the owner tracks that milestone
+    // privately (state.json keeps the numbers). The main panel
+    // counts all open PRs; one line keeps the assigned ones in view.
     var aw2 = assignedWaiting(s);
     if (vm.allOpen && hasAssignments(s) && aw2) fact(show(aw2.reviewer), "of " + show(aw2.open) + " assigned open PRs still waiting on a reviewer");
-    fact(show(num(dec.decided)), "TSC decisions recorded (target 25)");
     fact(show(num(w.rereviews)), "re-reviews after author replies");
     var pre = s.windows.pre_meeting;   // the period before the meeting, not before a test run
     if (roomName(s) === "room") fact(show(pre ? num(pre.prs_with_outcome) : null), "PRs moved before " + hm(t(w.start)) + " (not counted)");
   } else {
     fact(show(num(w.prs_with_outcome)), "PRs with a clear next step this week");
-    fact(show(num(dec.decided)), "TSC decisions recorded, of " + show(num(dec.pending_at_start)) + " pending at the start");
     fact(show(num(w.rereviews)), "re-reviews after author replies");
     fact(show(num(w.nudges)), "PRs nudged (not counted)");
   }
@@ -1014,7 +1008,8 @@ var KIND = {
   review_given: "review given",
   comment_given: "comment given",
   closed_with_reason: "closed with reason",
-  decision_recorded: "decision recorded",
+  blocked_with_reason: "blocked with a reason",
+  sent_to_tsc: "sent to TSC with a reason",
   nudged: "nudged, not counted"
 };
 var REASON = {
@@ -1029,14 +1024,14 @@ var REASON = {
   reviewer_replied: "reviewer replied"
 };
 // What a feed event earned in the shown window, as text: "+2.4 (bounty x2.4)",
-// "+0.5 (round 2)", "+1.0 (decision)", "+0 (same round)". The parts go from
+// "+0.5 (round 2)", "+0 (same round)". The parts go from
 // most to least telling: bounty, size weight (when not 1), then the round,
 // which shows only from round 2 on (most events open round 1). A cut row
 // (ellipsis, .two .pts) so loses the round text first, never the bounty.
-// Reads score[window], else breakdown / points. Nudges earn nothing and say
-// so in their kind word, so they get no points text.
+// Reads score[window], else breakdown / points. Nudges, blocked_with_reason
+// and sent_to_tsc events never earn points, so they get no points text.
 function eventPoints(e, win) {
-  if (e.kind === "nudged") return "";
+  if (e.kind === "nudged" || e.kind === "blocked_with_reason" || e.kind === "sent_to_tsc") return "";
   var sc = (e.score && e.score[win]) || e.breakdown || (e.points !== undefined ? {points: e.points} : null);
   var p = sc ? num(sc.points) : null;
   if (p === null) return "";
@@ -1044,8 +1039,7 @@ function eventPoints(e, win) {
   var round = sc.round === undefined ? null : num(sc.round), w = num(sc.weight), b = num(sc.bounty), why = [];
   if (b !== null && Math.abs(b - 1) > 1e-9) why.push("bounty " + bountyTag(b));   // schema 4: locked into the round
   if (w !== null && w !== 1) why.push("size x" + trimNum(w));
-  if (e.kind === "decision_recorded" && round === null) why.push(p > 0 ? "decision" : "decision already counted");
-  else if (round !== null) { if (round >= 2) why.push("round " + round); }
+  if (round !== null) { if (round >= 2) why.push("round " + round); }
   else if (sc.round !== undefined) why.push("same round");
   return txt + (why.length ? " (" + why.join(", ") + ")" : "");
 }
@@ -1377,8 +1371,10 @@ var SKIN_RULES = [
   [/^merged after review(.*)$/, "Released (merged after review)$1"],
   [/^review given(.*)$/, "Visit (review)$1"],
   [/^comment given(.*)$/, "Visit (comment)$1"],
-  [/^closed with reason(.*)$/, "Case closed (with reason)$1"]
-  // decisions are no longer tracked, so "decision recorded" has no themed text
+  [/^closed with reason(.*)$/, "Case closed (with reason)$1"],
+  [/^blocked with a reason(.*)$/, "On hold (blocked with a reason)$1"],
+  [/^sent to TSC with a reason(.*)$/, "To the parole board (sent to TSC with a reason)$1"]
+  // the TSC recording its decision is not tracked: no themed text for it
 ];
 // Themed text for one plain text. Chart (SVG) text is placed by its plain
 // width, so there only the same-length "Level 3" -> "Block C" swap is made.

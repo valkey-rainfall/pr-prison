@@ -1,4 +1,4 @@
-"""Scored entries: review rounds and decisions, locked once scored. Pure.
+"""Scored entries: review rounds, locked once scored. Pure.
 
 Each poll finds a PR's point entries (outcomes.review_rounds) with the
 rule version in force at each entry's time (rulebook.RuleBook). A new
@@ -9,7 +9,7 @@ the cache (persisted["scored"]).
 
 Entry: {at, event, kind, round, weight, base, bounty, effort, neglect,
 points, version, substantive, text_hash, zeroed?}. base = round points
-after the per-PR cap; points = base * bounty (decisions: bounty 1.0).
+after the per-PR cap; points = base * bounty.
 
 The one exception to "a scored entry never changes": a comment_given
 entry whose text_hash later becomes a template in the window (a third
@@ -60,8 +60,7 @@ def entry_key(e):
 
 
 def _bounty(pr, key, repo, entry, rules, index):
-    """The multiplier at the entry's time (rounds only; decisions and
-    0-point entries get 1.0). With bounty_requires_substance, only a
+    """The multiplier at the entry's time (0-point entries get 1.0). With bounty_requires_substance, only a
     substantive event (outcomes.is_substantive_review, a substantial
     comment, or a merge or close made to count by one) gets a bounty."""
     if entry["kind"] != "round" or entry["base"] <= 0 or index is None:
