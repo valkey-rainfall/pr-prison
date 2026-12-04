@@ -316,18 +316,22 @@ class Collector:
                 pr["files"], pr["files_complete"] = info["files"], info["complete"]
 
     def backfill_reviews(self, now, force=False):
-        """One-time backfill of qualifying review times (bounty neglect)."""
+        """One-time backfill of qualifying review times (bounty neglect).
+        It runs again when the repo list changes, so a repo added later
+        gets its review history too (passed_over counts every repo)."""
         days = int(self.cfg.poll["review_backfill_days"])
         start = now - timedelta(days=days)
         idx = self.cache.get("review_index")
-        if idx and not force and ts(idx["from"]) <= start + timedelta(days=1):
+        repos = list(self.cfg.all_repos)
+        if idx and not force and idx.get("from") and ts(idx["from"]) <= start + timedelta(days=1) \
+                and idx.get("repos") == repos:
             return False
-        found = fetch_review_times(self.gql, self.cfg.all_repos, start, now, self.cfg.bot_set)
+        found = fetch_review_times(self.gql, repos, start, now, self.cfg.bot_set)
         prs = {}
         for repo, number, times in found:
             key = pr_key(repo, number, self.cfg.primary_repo)
             prs[key] = sorted(set(prs.get(key, [])) | set(times))
-        self.cache["review_index"] = {"from": iso(start), "fetched_at": iso(now), "prs": prs}
+        self.cache["review_index"] = {"from": iso(start), "fetched_at": iso(now), "repos": repos, "prs": prs}
         return True
 
     def review_index(self):

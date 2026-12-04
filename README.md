@@ -294,10 +294,11 @@ A PR listed twice is rejected. A missing file is fine.
 | first run (backfill since the earliest window start) | once | one page per 25 updated PRs |
 | thread lookup for new COMMENTED reviews with no body and inline comments (`nodes(ids:)`, cached by review id) | after each fetch, only new reviews | about 1 per 100 reviews |
 | secondary repos: one `updated:>=` search over all of them (`repo:` qualifiers ORed) | every poll (60 s); 30 minute repair pass every 30 min | about 1 |
+| bounty: open PRs of each secondary repo (25 per page) | with each full snapshot | about 1 per 25 open PRs per repo: 11 for the 6 repos of `config.example.yaml` (valkey-search has 116 open PRs, 5 pages) |
 
-That is about 60 + 60 + 4 x 25 = 220 points per hour plus a few for
-thread lookups, under the 400 limit (a live run on 2026-12-01 measured
-180).
+That is about 60 + 60 + 4 x (25 + 11) = 264 points per hour plus a few
+for thread lookups, under the 400 limit (a live run on 2026-12-01
+measured 180, with 2 secondary repos).
 
 Polls start 60 s apart (`delta_seconds`), counted from the start of the
 previous poll, so a slow poll is followed by the next one after 5 s, not
@@ -357,11 +358,13 @@ rules change is a new rule version from the first run after the commit.
 The collector cache is kept between runs with `actions/cache` (a new
 entry per run, the newest restored). If all entries are evicted (unused
 for 7 days, or over the 10 GB repo limit) the next run starts from an
-empty cache: it backfills from GitHub (about 85 GraphQL points, 3
+empty cache: it backfills from GitHub (about 125 GraphQL points, 3
 minutes), and series, reached levels and locked scores start again from
 that run, so levels are monotonic only within one cache. A warm run
-costs about 27 points; 6 runs an hour is about 160 of the 1000 points
-an hour that `GITHUB_TOKEN` gets. GitHub can delay scheduled runs, so
+costs about 35 points (measured 2026-12-04 with the 6 secondary repos of
+`config.example.yaml`); 6 runs an hour is about 210 of the 1000 points
+an hour that `GITHUB_TOKEN` gets. A change to the repo list runs the
+bounty review backfill once more (about 30 points). GitHub can delay scheduled runs, so
 expect the page to be 10 to 25 minutes old.
 
 **Mode B: push to a branch (Source: "Deploy from a branch", `gh-pages`,

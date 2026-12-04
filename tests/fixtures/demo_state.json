@@ -26,7 +26,11 @@
    "by_repo": [
     {"repo": "valkey-io/valkey", "prs_with_outcome": 31, "points": 32.0},
     {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 2, "points": 1.5},
-    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 1, "points": 1.0}
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 1, "points": 1.0},
+    {"repo": "valkey-io/valkey-search", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/libvalkey", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/valkey-bloom", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/valkey-perf-benchmark", "prs_with_outcome": 0, "points": 0.0}
    ],
    "courts": {
     "scope": "assigned open PRs",
@@ -65,7 +69,11 @@
    "by_repo": [
     {"repo": "valkey-io/valkey", "prs_with_outcome": 114, "points": 121.125},
     {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 6, "points": 6.0},
-    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 4, "points": 4.5}
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 4, "points": 4.5},
+    {"repo": "valkey-io/valkey-search", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/libvalkey", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/valkey-bloom", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/valkey-perf-benchmark", "prs_with_outcome": 0, "points": 0.0}
    ],
    "courts": {
     "scope": "all open PRs in the primary repo",
@@ -102,14 +110,20 @@
    "by_repo": [
     {"repo": "valkey-io/valkey", "prs_with_outcome": 6, "points": 5.0},
     {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 1, "points": 1.0},
-    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 0, "points": 0.0}
+    {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/valkey-search", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/libvalkey", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/valkey-bloom", "prs_with_outcome": 0, "points": 0.0},
+    {"repo": "valkey-io/valkey-perf-benchmark", "prs_with_outcome": 0, "points": 0.0}
    ]
   }
  },
  "assignments": {"loaded": true, "assigned_total": 120, "assigned_open_now": 110, "attendees": 12, "pool_total": 30, "warnings": []},
  "backlog": {
   "repo": "valkey-io/valkey", "open": 520, "draft": 33, "ready": 487, "ready_no_human_review": 208,
-  "open_by_repo": {"valkey-io/valkey": 520, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36},
+  "open_by_repo": {"valkey-io/valkey": 520, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36,
+   "valkey-io/valkey-search": 116, "valkey-io/libvalkey": 11, "valkey-io/valkey-bloom": 10,
+   "valkey-io/valkey-perf-benchmark": 6},
   "major_decision_pending": 103,
   "age_buckets": {
    "all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},
@@ -179,6 +193,26 @@
    {"t": "2026-11-15T10:00:00Z", "open": 33, "source": "weekly"},
    {"t": "2026-11-29T10:00:00Z", "open": 35, "source": "weekly"},
    {"t": "2026-12-06T10:00:00Z", "open": 36, "source": "weekly"}
+  ]},
+  {"repo": "valkey-io/valkey-search", "open_now": 116, "history": [
+   {"t": "2026-11-15T10:00:00Z", "open": 105, "source": "weekly"},
+   {"t": "2026-11-29T10:00:00Z", "open": 108, "source": "weekly"},
+   {"t": "2026-12-06T10:00:00Z", "open": 116, "source": "weekly"}
+  ]},
+  {"repo": "valkey-io/libvalkey", "open_now": 11, "history": [
+   {"t": "2026-11-15T10:00:00Z", "open": 9, "source": "weekly"},
+   {"t": "2026-11-29T10:00:00Z", "open": 10, "source": "weekly"},
+   {"t": "2026-12-06T10:00:00Z", "open": 11, "source": "weekly"}
+  ]},
+  {"repo": "valkey-io/valkey-bloom", "open_now": 10, "history": [
+   {"t": "2026-11-15T10:00:00Z", "open": 12, "source": "weekly"},
+   {"t": "2026-11-29T10:00:00Z", "open": 11, "source": "weekly"},
+   {"t": "2026-12-06T10:00:00Z", "open": 10, "source": "weekly"}
+  ]},
+  {"repo": "valkey-io/valkey-perf-benchmark", "open_now": 6, "history": [
+   {"t": "2026-11-15T10:00:00Z", "open": 7, "source": "weekly"},
+   {"t": "2026-11-29T10:00:00Z", "open": 8, "source": "weekly"},
+   {"t": "2026-12-06T10:00:00Z", "open": 6, "source": "weekly"}
   ]}
  ],
  "ci": {

@@ -175,11 +175,21 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 
 /* bottom */
 .bottom{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:0.55rem}
-.repos{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:0.4rem 1.4rem}
-.repo1{display:flex;flex-wrap:wrap;align-items:center;gap:0.15rem 0.6rem;font-size:0.95rem}
-.repo1 .rname{flex-basis:100%;font-weight:700}
-.repo1 b{font-size:1.5rem}
-.repo1 svg{width:6rem;height:2.2rem;display:block}
+/* Other repos: one line per repo, two repos per line (6 repos = 3 lines, as
+   tall as the old 2-line block). Each repo is 5 cells of one shared grid
+   (.repo1 is display:contents), so the columns line up; renderBottom always
+   adds all 5 cells. The left names get their full width first and the right
+   names the rest, so a long name gets an ellipsis only when the line is full. */
+.repos{display:grid;gap:0.1rem 0.45rem;
+  grid-template-columns:minmax(0,max-content) auto auto auto auto minmax(0,1fr) auto auto auto auto;
+  align-items:center;font-size:0.95rem;line-height:1.1}
+.repos > .muted{grid-column:1/-1}
+.repo1{display:contents}
+.repo1 .rname{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.repo1:nth-child(even) .rname{padding-left:1rem}
+.repo1 b{justify-self:end}
+.repo1 .trend, .repo1 .pts{font-size:0.85rem;white-space:nowrap}
+.repo1 svg{width:3rem;height:1.05rem;display:block}
 .world{display:flex;gap:0.3rem 1.4rem;flex-wrap:wrap;align-items:baseline;font-size:1rem}
 .world b{font-size:1.5rem}
 .commentary{font-size:1.1rem;padding:0.45rem 0.9rem;border-left:0.35rem solid var(--lvl)}
@@ -275,6 +285,8 @@ html.prison .stamp.k-blocked_with_reason, html.prison .stamp.k-sent_to_tsc{color
   .chart{height:16rem}
   .hdr{flex-wrap:wrap;white-space:normal}
   html[data-view="world"] .hdr{height:auto}
+  .repos{grid-template-columns:minmax(0,1fr) auto auto auto auto}
+  .repo1:nth-child(even) .rname{padding-left:0}
 }
 /* Narrow or portrait screen: the main panel stacks as before, the legend in
    one wrapped row above the charts. */
@@ -1315,9 +1327,9 @@ function renderBottom(s, vm) {
       d.appendChild(raw(el("span", "rname", String(r.repo || "").replace(/^valkey-io\//, ""))));
       d.appendChild(spark(hist));
       d.appendChild(el("b", null, show(cur)));
-      d.appendChild(el("span", "muted", trendWord(first, cur)));
+      d.appendChild(el("span", "muted trend", trendWord(first, cur)));
       var pts = byRepo[r.repo] ? num(byRepo[r.repo].points) : null;
-      if (pts !== null) d.appendChild(el("span", "pts", trimNum(pts) + " " + pointsWord(trimNum(pts))));
+      d.appendChild(el("span", "pts", pts === null ? "" : trimNum(pts) + " " + pointsWord(trimNum(pts))));
       rp.appendChild(d);
     });
     if (!(s.secondary || []).length) rp.appendChild(el("span", "muted", "No other repos configured."));

@@ -8,6 +8,10 @@ repos:
   secondary:                         # open PR count, history, and review points
     - valkey-io/valkey-doc
     - valkey-io/valkey-io.github.io
+    - valkey-io/valkey-search
+    - valkey-io/libvalkey
+    - valkey-io/valkey-bloom
+    - valkey-io/valkey-perf-benchmark
 
 # Scoring rules (points, levels, bounty, bots, comment length, size
 # weight, author_stale_days) live in the rules file, which the collector

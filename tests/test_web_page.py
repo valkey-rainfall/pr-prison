@@ -1093,6 +1093,20 @@ def test_prison_facts_and_points_text(tmp_path):
 
 
 @node_only
+def test_every_repo_line_has_its_five_cells(tmp_path):
+    # .repo1 is display:contents in one shared grid: a repo with no points
+    # still adds an empty points cell, or every later cell shifts a column.
+    s = _fixture()
+    for name in ("room", "global"):
+        s["windows"][name]["by_repo"] = [r for r in s["windows"][name]["by_repo"]
+                                         if r["repo"] != "valkey-io/libvalkey"]
+    out = render(tmp_path, s, NOW_DURING)
+    assert out["pageError"] is None
+    assert out["repoCells"] == [5] * 6
+    assert "valkey-perf-benchmark" in out["repos"] and "libvalkey11up from 9" in out["repos"]
+
+
+@node_only
 @pytest.mark.parametrize("view", ["room", "world"])
 def test_prison_theme_leaves_data_text_alone(tmp_path, view):
     s = _fixture()

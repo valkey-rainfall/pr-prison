@@ -117,6 +117,25 @@ class TestBounties:
         gql.review_times = None
         state = c.poll(force_full=True)
         assert any(e["what"] == "review backfill" for e in state["errors"])
+        # the next full poll tries again and recovers
+        gql.review_times = [review_node(n, -100) for n in range(10, 30)]
+        clock.t = m(80)
+        state = c.poll(force_full=True)
+        assert not any(e["what"] == "review backfill" and e["at"] == iso(m(80)) for e in state["errors"])
+        assert len(gql.backfill_queries) == 2
+
+    def test_backfill_runs_again_when_a_repo_is_added(self, tmp_path):
+        clock, gql, c = self.setup(tmp_path)
+        c.poll(force_full=True)
+        assert len(gql.backfill_queries) == 1
+        clock.t = m(80)
+        gql2, _, c2 = make(tmp_path, clock, ASSIGN, extra={"repos": {"primary": "o/core", "secondary": ["o/docs", "o/site"]}})
+        gql2.open, gql2.review_times = gql.open, gql.review_times
+        c2.poll(force_full=True)
+        assert len(gql2.backfill_queries) == 1 and "repo:o/site" in gql2.backfill_queries[0]
+        clock.t = m(100)
+        c2.poll(force_full=True)
+        assert len(gql2.backfill_queries) == 1          # cached for the new repo list
 
     def test_file_and_secondary_open_failures_are_errors(self, tmp_path):
         clock, gql, c = self.setup(tmp_path)

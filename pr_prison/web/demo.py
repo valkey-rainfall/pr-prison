@@ -184,6 +184,17 @@ def _points_series(levels, spec, start, now, rng):
 
 COURT_KEYS = ("reviewer", "author", "tsc", "merge_ready", "possibly_abandoned", "draft")
 PRIMARY = "valkey-io/valkey"
+# Secondary repos as in config.example.yaml: (repo, 8 weekly open counts;
+# the last one is open now). The new four are from the real
+# weekly history of 2026-12-04.
+SECONDARY = [
+    ("valkey-io/valkey-doc", [22, 21, 19, 20, 18, 18, 17, 16]),
+    ("valkey-io/valkey-io.github.io", [29, 30, 31, 33, 32, 34, 35, 36]),
+    ("valkey-io/valkey-search", [97, 101, 94, 98, 105, 102, 108, 116]),
+    ("valkey-io/libvalkey", [9, 9, 9, 9, 9, 9, 10, 11]),
+    ("valkey-io/valkey-bloom", [13, 13, 13, 13, 13, 12, 11, 10]),
+    ("valkey-io/valkey-perf-benchmark", [5, 6, 6, 6, 6, 7, 8, 6]),
+]
 
 
 def build_demo_state(phase="during", victories=False, rules_error=False, room_scope="all"):
@@ -298,18 +309,20 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
             feed.append(event(PRIMARY, 5590 - i * 11, TITLES[12 + i], "review_given", now - timedelta(hours=3 + i),
                               ["pre_meeting", "global"], True, 1.0, 1))
 
-    # points per repo: the secondary repos' share, the rest is the primary repo's
-    sec_points = {"room": {"before": (0.0, 0.0), "during": (1.5, 1.0), "after": (2.5, 1.5)}[phase],
-                  "global": (6.0, 4.5), "pre_meeting": (1.0, 0.0)}
-    sec_prs = {"room": {"before": (0, 0), "during": (2, 1), "after": (3, 2)}[phase],
-               "global": (6, 4), "pre_meeting": (1, 0)}
+    # points per repo: the secondary repos' share, the rest is the primary repo's.
+    # (points, PRs with an outcome) per window, in SECONDARY order.
+    sec_share = {
+        "room": {"before": [(0.0, 0)] * 6,
+                 "during": [(1.5, 2), (1.0, 1), (2.0, 2), (0.0, 0), (0.5, 1), (0.0, 0)],
+                 "after": [(2.5, 3), (1.5, 2), (3.5, 3), (1.0, 1), (0.5, 1), (0.0, 0)]}[phase],
+        "global": [(6.0, 6), (4.5, 4), (9.0, 7), (2.0, 2), (1.5, 1), (1.0, 1)],
+        "pre_meeting": [(1.0, 1), (0.0, 0), (1.0, 1), (0.0, 0), (0.0, 0), (0.0, 0)]}
     for name, win, total in (("room", room, points), ("global", glob, gpoints), ("pre_meeting", pre, 6.0)):
-        d, io = sec_points[name]
-        win["by_repo"] = [
-            {"repo": PRIMARY, "prs_with_outcome": win["prs_with_outcome"] or 0, "points": round(total - d - io, 4)},
-            {"repo": "valkey-io/valkey-doc", "prs_with_outcome": sec_prs[name][0], "points": d},
-            {"repo": "valkey-io/valkey-io.github.io", "prs_with_outcome": sec_prs[name][1], "points": io},
-        ]
+        share = sec_share[name]
+        win["by_repo"] = [{"repo": PRIMARY, "prs_with_outcome": win["prs_with_outcome"] or 0,
+                           "points": round(total - sum(p for p, _ in share), 4)}]
+        win["by_repo"] += [{"repo": repo, "prs_with_outcome": n, "points": p}
+                           for (repo, _), (p, n) in zip(SECONDARY, share)]
 
     rerev = [] if not started else [
         {"number": 5421 + i * 13, "title": TITLES[(i + 5) % len(TITLES)],
@@ -363,7 +376,7 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
         "assignments": {"loaded": True, "assigned_total": 120, "assigned_open_now": sum(room_now.values()),
                         "attendees": 12, "pool_total": 30, "warnings": []},
         "backlog": {"repo": PRIMARY, "open": g_open, "draft": 33,
-                    "open_by_repo": {PRIMARY: g_open, "valkey-io/valkey-doc": 16, "valkey-io/valkey-io.github.io": 36},
+                    "open_by_repo": {PRIMARY: g_open, **{repo: hist[-1] for repo, hist in SECONDARY}},
                     "ready": g_open - 33, "ready_no_human_review": 208,
                     "major_decision_pending": 112 - ({"before": 0, "during": 9, "after": 21}[phase]),
                     "age_buckets": {"all": {"lt_30d": 175, "d30_90": 147, "d90_365": 140, "gt_365d": 56},
@@ -391,13 +404,10 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
         "feed": feed,
         "pool": pool,
         "secondary": [
-            {"repo": "valkey-io/valkey-doc", "open_now": 16,
+            {"repo": repo, "open_now": hist[-1],
              "history": [{"t": iso(GLOBAL_START - timedelta(weeks=8 - i)), "open": v, "source": "weekly"}
-                         for i, v in enumerate([22, 21, 19, 20, 18, 18, 17, 16])]},
-            {"repo": "valkey-io/valkey-io.github.io", "open_now": 36,
-             "history": [{"t": iso(GLOBAL_START - timedelta(weeks=8 - i)), "open": v, "source": "weekly"}
-                         for i, v in enumerate([29, 30, 31, 33, 32, 34, 35, 36])]},
-        ],
+                         for i, v in enumerate(hist)]}
+            for repo, hist in SECONDARY],
         "ci": {"workflow": "ci.yml", "branch": "unstable",
                "status": {"state": "passing", "latest_at": runs[1 if runs[0]["status"] != "completed" else 0]["finished_at"],
                           "failure_began_at": None, "failure_began_exact": True,

@@ -154,7 +154,8 @@ setImmediate(function () { setImmediate(function () {
     lvl: text("lvl"), lvlnext: text("lvlnext"), facts: text("facts"), legend: text("clegend"),
     feed: getById("feed").children.map(function (li) { return li.textContent; }),
     cistrip: getById("cistrip").children.map(function (d) { return d.textContent; }),
-    repos: text("repos"), other: text("other"), otherh: text("otherh"), commentary: text("commentary"),
+    repos: text("repos"), repoCells: getById("repos").children.map(function (d) { return (d.children || []).length; }),
+    other: text("other"), otherh: text("otherh"), commentary: text("commentary"),
     rereview: getById("rereview").children.map(function (li) { return li.textContent; }),
     pool: getById("pool").children.map(function (li) { return li.textContent; }),
     bountyTags: getById("pool").children.map(function (li) {
