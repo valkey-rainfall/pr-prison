@@ -1346,8 +1346,10 @@ var SKIN_WORDS = {
   "Finished your batch? Shared pool": "Finished your batch? Open cells (pool)",
   "Recent outcomes": "Release log (recent outcomes)",
   "Mainline CI on ": "Perimeter check (mainline CI) on ",
-  "PASSING": "ALL CLEAR (passing)",
-  "FAILING": "ALARM (failing)",
+  // CI state: no longer than the plain word, or the state line wraps and the
+  // card drops the older-run block
+  "PASSING": "CLEAR",
+  "FAILING": "ALARM",
   "Live now": "Open now (live)"
 };
 function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : null; }

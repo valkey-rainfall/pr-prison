@@ -969,6 +969,15 @@ def test_prison_big_title_is_not_longer_than_the_plain_one(tmp_path):
         assert len(themed["biglabel"]) <= plain_max, (view, themed["biglabel"])
 
 
+def test_prison_ci_state_words_are_not_longer_than_the_plain_ones():
+    # A longer themed CI state wraps the state line (state, time and the flaky
+    # history link) to two lines, and then the CI card shows one run block
+    # instead of two. Checked in headless Chromium at 1920x1080 and 1280x720.
+    words = _skin_words()
+    for plain in ("PASSING", "FAILING"):
+        assert plain in words and len(words[plain]) <= len(plain), (plain, words.get(plain))
+
+
 @node_only
 def test_prison_theme_room_and_world_labels(tmp_path):
     room = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=room")
