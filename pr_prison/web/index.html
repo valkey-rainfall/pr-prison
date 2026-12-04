@@ -1201,22 +1201,31 @@ function renderBottom(s, vm) {
   var w = vm.key === "room" ? g : room, lv = w.levels || {}, wc = w.courts || {}, ph = phaseOf(w);
   if (vm.key === "room") {
     $("otherh").textContent = "Worldwide, " + weekLabel(g);
-    var gStart = reviewerAtStart(wc.series, w);
-    var gp = num(lv.points) === null ? null : Math.floor(lv.points);
-    item("Level " + show(num(lv.level)), show(gp) + " " + pointsWord(gp) +
-      (num(lv.next_threshold) !== null ? ", next level at " + trimNum(lv.next_threshold) : ""));
-    item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer" + (gStart === null ? "" : " (" + gStart + " at start)"));
+    // before the week starts its numbers are all 0: say when it starts instead
+    if (ph === "before") item("Starts", "in " + dur(t(w.start) - now()));
+    else {
+      var gp = num(lv.points) === null ? null : Math.floor(lv.points);
+      item("Level " + show(num(lv.level)), show(gp) + " " + pointsWord(gp) +
+        (num(lv.next_threshold) !== null ? ", next level at " + trimNum(lv.next_threshold) : ""));
+      // With room_scope all the big number is this same count, so show the
+      // week's next steps instead; with assigned scope the count is new here.
+      if (vm.allOpen) item(show(num(w.prs_with_outcome)), "PRs with a clear next step this week");
+      else {
+        var gStart = reviewerAtStart(wc.series, w);
+        item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer" + (gStart === null ? "" : " (" + gStart + " at start)"));
+      }
+    }
   } else {
+    // roomOf: the test run's times while it is the active room; the header never says "test"
     $("otherh").textContent = "PR Prison room, " + day(t(room.start)) + " " + hm(t(room.start)) + "-" + hmEnd(t(room.start), t(room.end)) + " " + TZ_LABEL;
-    var rw = assignedWaiting(s);
-    if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()) +
-      (hasAssignments(s) && rw ? "; " + show(rw.reviewer) + " assigned PRs waiting on a reviewer now" : ""));
+    // The world view has no assignments (every PR is fair game there), so this
+    // card shows only room facts that need none, even when assignments are loaded.
+    if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()));
     else {
       item(ph === "during" ? "Live now" : "Finished", "");
       var roomPts = num(lv.points) === null ? null : Math.floor(lv.points);
       item("Level " + show(num(lv.level)), show(roomPts) + " " + pointsWord(roomPts));
-      if (hasAssignments(s)) item(show(num(w.assigned_with_outcome)), "of " + show(assignedTotal(s).n) + " assigned PRs with a clear next step");
-      else item("No assignments", "loaded yet");
+      item(show(num(w.prs_with_outcome)), "PRs with a clear next step in the room");
     }
   }
   var c = $("commentary");

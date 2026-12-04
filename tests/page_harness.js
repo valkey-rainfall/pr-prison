@@ -122,7 +122,7 @@ setImmediate(function () { setImmediate(function () {
     lvl: text("lvl"), lvlnext: text("lvlnext"), facts: text("facts"), legend: text("clegend"),
     feed: getById("feed").children.map(function (li) { return li.textContent; }),
     cistrip: getById("cistrip").children.map(function (d) { return d.textContent; }),
-    repos: text("repos"), other: text("other"),
+    repos: text("repos"), other: text("other"), otherh: text("otherh"),
     pool: getById("pool").children.map(function (li) { return li.textContent; }),
     bountyTags: getById("pool").children.map(function (li) {
       var tag = li.children.filter(function (c) { return c.classList.contains("bounty"); })[0];
