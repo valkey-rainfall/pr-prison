@@ -178,10 +178,12 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 /* Other repos: one line per repo, two repos per line (6 repos = 3 lines, as
    tall as the old 2-line block). Each repo is 5 cells of one shared grid
    (.repo1 is display:contents), so the columns line up; renderBottom always
-   adds all 5 cells. The left names get their full width first and the right
-   names the rest, so a long name gets an ellipsis only when the line is full. */
+   adds all 5 cells. Names come before the trend words: the trend columns are
+   the only 1fr columns, so they get what the names leave and shrink first,
+   with an ellipsis. The name columns are capped at max-content and share a
+   short line in equal parts, so a very long name cannot hide the other one. */
 .repos{display:grid;gap:0.1rem 0.45rem;
-  grid-template-columns:minmax(0,max-content) auto auto auto auto minmax(0,1fr) auto auto auto auto;
+  grid-template-columns:minmax(0,max-content) auto auto minmax(0,1fr) auto minmax(0,max-content) auto auto minmax(0,1fr) auto;
   align-items:center;font-size:0.95rem;line-height:1.1}
 .repos > .muted{grid-column:1/-1}
 .repo1{display:contents}
@@ -189,6 +191,7 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .repo1:nth-child(even) .rname{padding-left:1rem}
 .repo1 b{justify-self:end}
 .repo1 .trend, .repo1 .pts{font-size:0.85rem;white-space:nowrap}
+.repo1 .trend{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .repo1 svg{width:3rem;height:1.05rem;display:block}
 .world{display:flex;gap:0.3rem 1.4rem;flex-wrap:wrap;align-items:baseline;font-size:1rem}
 .world b{font-size:1.5rem}

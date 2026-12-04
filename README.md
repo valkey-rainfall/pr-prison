@@ -364,7 +364,8 @@ that run, so levels are monotonic only within one cache. A warm run
 costs about 35 points (measured 2026-12-04 with the 6 secondary repos of
 `config.example.yaml`); 6 runs an hour is about 210 of the 1000 points
 an hour that `GITHUB_TOKEN` gets. A change to the repo list runs the
-bounty review backfill once more (about 30 points). GitHub can delay scheduled runs, so
+bounty review backfill and the weekly history once more (about 50
+points). GitHub can delay scheduled runs, so
 expect the page to be 10 to 25 minutes old.
 
 **Mode B: push to a branch (Source: "Deploy from a branch", `gh-pages`,
