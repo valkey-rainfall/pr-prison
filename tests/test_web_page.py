@@ -939,12 +939,26 @@ def test_prison_theme_param_and_stored_choice(tmp_path, query, store, prison):
 
 
 @node_only
+def test_prison_big_title_is_not_longer_than_the_plain_one(tmp_path):
+    # A longer themed title wraps the subtitle to its own line, and then the
+    # charts lose height. The plain titles share one slot, so the longest plain
+    # one is the limit (character count; the harness has no layout).
+    plain_max = max(len(t) for t in _skin_words() if t.endswith("PRs waiting on a reviewer"))
+    for view in ("room", "world"):
+        themed = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=" + view)
+        plain = render(tmp_path, _fixture(), NOW_DURING + "&view=" + view)
+        assert themed["pageError"] is None and themed["prison"]
+        assert themed["biglabel"] != plain["biglabel"], view   # the theme did change it
+        assert len(themed["biglabel"]) <= plain_max, (view, themed["biglabel"])
+
+
+@node_only
 def test_prison_theme_room_and_world_labels(tmp_path):
     room = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=room")
     plain = render(tmp_path, _fixture(), NOW_DURING + "&view=room")
     assert room["pageError"] is None
     assert room["clock"] == "Lights out: " + plain["clock"][:-len(" left")]
-    assert room["lvl"].startswith("Cell Block ") and "PRs in holding, waiting for a reviewer visit" in room["biglabel"]
+    assert room["lvl"].startswith("Cell Block ") and room["biglabel"] == "Assigned PRs waiting for a visit"
     assert room["big"] == plain["big"]   # same numbers
     assert room["win"] == plain["win"]   # the date line stays plain, so the header keeps its width
     kinds = ("Released (merged after review)", "Visit (review)", "Visit (comment)", "Case closed (with reason)",
