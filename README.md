@@ -405,9 +405,9 @@ URL parameters of the room screen (they can be combined with `&`):
 - `?theme=prison`: the opt-in prison theme. Labels only: the same data,
   numbers and layout, for example "Visit" (reviewer) in the legend,
   "Back with the author", "Cell Block C" for level 3 and "Release log".
-  Card headings have no brackets. Labels in the legend and outcome feed
-  keep the plain word in brackets, for example "Parole board (TSC)" and
-  "Released (merged after review)". Chart text stays plain, except
+  Card headings have no brackets. The TSC label in the legend and the
+  outcome-feed labels keep the plain word in brackets, for example
+  "Parole board (TSC)" and "Released (merged after review)". Chart text stays plain, except
   "Level 3" -> "Block C". Data text (PR numbers and titles, repo names,
   the commentary) never changes.
 - `?theme=plain`: force the plain labels.

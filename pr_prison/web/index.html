@@ -1321,7 +1321,8 @@ async function refresh() {
 // (localStorage), else plain. The theme is a class on <html> plus one pass
 // over the page's text nodes that swaps plain labels for themed ones. Each
 // text node keeps its plain text, so the pass can run again or switch back.
-// Jokes are on PRs, never on people; most labels keep the plain word in
+// Jokes are on PRs, never on people. Card headings have no brackets; the
+// TSC legend label and the outcome-feed labels keep the plain word in
 // brackets. Data text (PR numbers and titles, repo names, the commentary) is
 // marked data-raw and never changed.
 var SKIN_KEY = "prp-theme";
