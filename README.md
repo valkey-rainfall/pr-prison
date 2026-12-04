@@ -386,10 +386,11 @@ URL parameters of the room screen (they can be combined with `&`):
   room window, world at other times).
 - `?theme=light`: light colours (default: dark).
 - `?theme=prison`: the opt-in prison theme. Labels only: the same data,
-  numbers and layout, for example "Waiting for a visit (reviewer)",
+  numbers and layout, for example "Visit" (reviewer) in the legend,
   "Back with the author", "Cell Block C" for level 3 and "Release log
-  (recent outcomes)". The plain word stays in brackets. Chart text stays
-  plain, except "Level 3" -> "Block C".
+  (recent outcomes)". Most labels keep the plain word in brackets. Chart
+  text stays plain, except "Level 3" -> "Block C". Data text (PR numbers
+  and titles, repo names, the commentary) never changes.
 - `?theme=plain`: force the plain labels.
 - `?theme=prison,light`: both.
 

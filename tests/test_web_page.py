@@ -832,8 +832,7 @@ def test_world_card_follows_the_active_test_room(tmp_path):
 # ---------- prison theme (opt-in) ----------
 
 node_only = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-PRISON_LEGEND = ["Ready for release (merge)", "Waiting for a visit (reviewer)", "Back with the author",
-                 "Awaiting hearing (TSC)", "Gone quiet (possibly abandoned)", "Still in booking (draft)"]
+PRISON_LEGEND = ["Release", "Visit", "Back with the author", "Parole board (TSC)", "Gone quiet", "Booking"]
 NOW_DURING = "now=2026-12-11T21:06:00Z"
 
 
@@ -847,10 +846,12 @@ def test_prison_labels_exist_for_every_court_state():
     courts = re.findall(r'\["(\w+)", "([^"]+)", "--[\w-]+", (?:true|false)\]', PAGE)
     assert [c[0] for c in courts] == ["merge_ready", "reviewer", "author", "tsc", "possibly_abandoned", "draft"]
     assert [words.get(c[1]) for c in courts] == PRISON_LEGEND
-    # every counted outcome kind in the feed has a themed word (nudges stay plain)
+    # every counted outcome kind in the feed has a themed word (nudges and decisions stay plain)
     kinds = dict(re.findall(r'^\s+(\w+): "([^"]+)"', re.search(r"var KIND = \{(.*?)\};", PAGE, re.S).group(1), re.M))
     rules = re.findall(r"\[/\^([a-z ]+)\(\.\*\)\$/", PAGE)
-    assert {w for k, w in kinds.items() if k != "nudged"} <= set(rules), rules
+    assert {w for k, w in kinds.items() if k not in ("nudged", "decision_recorded")} <= set(rules), rules
+    skin_rules = PAGE.split("var SKIN_RULES")[1].split("];")[0]
+    assert "decision recorded(" not in skin_rules and "TSC decisions" not in skin_rules
     # the court states in the collector's state are exactly these
     assert set(build_demo_state("during")["windows"]["room"]["courts"]["now"]) == {c[0] for c in courts}
 
@@ -860,10 +861,13 @@ def test_prison_wording_is_kind_to_people():
     low = block.lower()
     for bad in ("bail", "gone missing", "inmate", "guard", "solitary", "punish", "shame", "wanted"):
         assert bad not in low, bad
-    # every themed court keeps its plain word in brackets, except the author court
+    # the legend words stay short, so the legend keeps to one line
+    courts = ("reviewer", "author", "TSC", "possibly abandoned", "draft", "ready to merge")
     for plain, themed in _skin_words().items():
-        if plain in ("reviewer", "TSC", "possibly abandoned", "draft", "ready to merge"):
-            assert "(" in themed and ")" in themed, themed
+        if plain in courts:
+            assert len(themed) <= len("Back with the author"), themed
+    # the plain bar: merges after review and closes with a reason, not just any merge or close
+    assert '"Released (merged after review)$1"' in block and '"Case closed (with reason)$1"' in block
 
 
 @node_only
@@ -897,18 +901,41 @@ def test_prison_theme_room_and_world_labels(tmp_path):
     room = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=room")
     plain = render(tmp_path, _fixture(), NOW_DURING + "&view=room")
     assert room["pageError"] is None
-    assert room["clock"] == "Lights out in " + plain["clock"][:-len(" left")]
+    assert room["clock"] == "Lights out: " + plain["clock"][:-len(" left")]
     assert room["lvl"].startswith("Cell Block ") and "PRs in holding, waiting for a reviewer visit" in room["biglabel"]
     assert room["big"] == plain["big"]   # same numbers
     assert room["win"] == plain["win"]   # the date line stays plain, so the header keeps its width
-    kinds = ("Released (merged)", "Visit (review)", "Visit (comment)", "Dismissed (closed)", "Ruling (TSC decision)")
+    kinds = ("Released (merged after review)", "Visit (review)", "Visit (comment)", "Case closed (with reason)",
+             "decision recorded")   # decisions are no longer tracked: no themed text
     assert room["feed"] and all(any(k in f for k in kinds) or "nudged" in f for f in room["feed"]), room["feed"]
     assert [re.sub(r"\D", "", f) for f in room["feed"]] == [re.sub(r"\D", "", f) for f in plain["feed"]]
     world = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=world")
     assert world["pageError"] is None and world["prison"]
-    assert "Visiting hours (PR Prison room)" in world["allText"]
+    plain_world = render(tmp_path, _fixture(), NOW_DURING + "&view=world")
+    assert world["otherh"].startswith("Visiting hours, ")
+    assert len(world["otherh"]) == len(plain_world["otherh"])   # same width, so the heading does not wrap
     # chart text keeps its plain width: only "Level N" -> "Block X" there
     assert all(not x.startswith("Level ") for x in world["xLabels"])
+
+
+@node_only
+@pytest.mark.parametrize("view", ["room", "world"])
+def test_prison_theme_leaves_data_text_alone(tmp_path, view):
+    s = _fixture()
+    s["turns"]["ready_for_rereview"][0]["title"] = "Level 3"
+    s["pool"][0]["title"] = "Shift the cursor left"
+    s["secondary"][0]["repo"] = "valkey-io/Level 2"
+    s["commentary"] = "x left"
+    q = NOW_DURING + "&view=" + view
+    plain, prison = render(tmp_path, s, q), render(tmp_path, s, q + "&theme=prison")
+    assert prison["pageError"] is None and prison["prison"]
+    assert prison["commentary"] == plain["commentary"] == "x left"
+    assert prison["rereview"] == plain["rereview"] and "Level 3" in prison["rereview"][0]
+    assert prison["pool"] == plain["pool"] and "Shift the cursor left" in prison["pool"][0]
+    assert "Level 2" in prison["repos"] and "Block B" not in prison["repos"]
+    # the room clock is still themed: the clock rules apply to #clock only
+    if view == "room":
+        assert prison["clock"].startswith("Lights out: ")
 
 
 @node_only
@@ -931,4 +958,4 @@ def test_prison_theme_toggle_with_t(tmp_path):
 def test_prison_css_is_scoped_to_the_root_class():
     css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
     themed = [r for r in re.findall(r"^([^{}\n]*prison[^{}\n]*)\{", css, re.M)]
-    assert themed and all(r.startswith("html.prison ") for r in themed), themed
+    assert themed and all(re.match(r"html\.prison(\[data-theme=\"light\"\])?[ {]", r + "{") for r in themed), themed

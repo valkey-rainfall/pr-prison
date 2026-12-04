@@ -166,10 +166,25 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 
 /* prison theme (opt-in, html.prison): the labels change in the script; here
    only a few calm touches, in the existing colours of both schemes. */
-html.prison .hdr{padding-bottom:0.35rem;
-  background:repeating-linear-gradient(90deg,var(--line) 0 1.6rem,transparent 1.6rem 3.2rem) left bottom/100% 0.22rem no-repeat}
-html.prison .lvlnum{border:0.14rem solid var(--lvl);border-radius:0.35rem;padding:0 0.5rem;line-height:1.1}
+/* No border, padding or line-height here: the theme must not change any box
+   size, or fitCards() shows fewer rows. A background and an outline take no space. */
+/* Cell bars: thin vertical bars on the page background, seen only in the gaps
+   between panels (panels and win cards have their own background). The header
+   has no panel, so it keeps the plain --bg under its text: text contrast stays. */
+html.prison{--cellbar:rgba(255,255,255,0.07)}
+html.prison[data-theme="light"]{--cellbar:rgba(14,23,38,0.09)}
+html.prison body{
+  background-image:repeating-linear-gradient(90deg,transparent 0 5.6rem,var(--cellbar) 5.6rem 6rem);
+  background-attachment:fixed}
+html.prison .hdr{background-color:var(--bg);
+  background-image:repeating-linear-gradient(90deg,var(--line) 0 1.6rem,transparent 1.6rem 3.2rem);
+  background-position:left bottom;background-size:100% 0.22rem;background-repeat:no-repeat}
+html.prison .lvlnum{outline:0.14rem solid var(--lvl);outline-offset:0.1rem;border-radius:0.35rem}
 html.prison .two .kind{letter-spacing:0.03em}
+/* "Parole board (TSC)" is longer than "TSC": a slightly smaller legend font
+   keeps the legend on one line; the line height keeps its plain height
+   (0.95rem x 1.2 = 0.85rem x 1.341). */
+html.prison .legend{font-size:0.85rem;line-height:1.341}
 
 .fade{transition:opacity 350ms ease}
 .dim{opacity:0.25}
@@ -1032,13 +1047,13 @@ function poolWithBounties(s) {
 }
 function prRow(number, title, meta, two, repo, pts) {
   var li = el("li", two ? "two" : null);
-  li.appendChild(el("span", "prn", (repo ? repo + " " : "") + "#" + number));
+  li.appendChild(raw(el("span", "prn", (repo ? repo + " " : "") + "#" + number)));
   if (two) {
     li.appendChild(el("span", "kind", meta[0]));
     if (pts) li.appendChild(el("span", "pts", pts));
     li.appendChild(el("span", "meta", meta[1]));
   }
-  li.appendChild(el("span", "ttl", title || ""));
+  li.appendChild(raw(el("span", "ttl", title || "")));
   if (!two && meta) li.appendChild(el("span", "meta", meta));
   return li;
 }
@@ -1193,7 +1208,7 @@ function renderBottom(s, vm) {
       var cur = num(openBy[r.repo]) !== null ? num(openBy[r.repo]) : num(r.open_now);
       var first = hist.length ? hist[0][1] : null;
       if (cur !== null && hist.length && hist[hist.length - 1][1] !== cur) hist.push([dataAt(s), cur]);
-      d.appendChild(el("span", "rname", String(r.repo || "").replace(/^valkey-io\//, "")));
+      d.appendChild(raw(el("span", "rname", String(r.repo || "").replace(/^valkey-io\//, ""))));
       d.appendChild(spark(hist));
       d.appendChild(el("b", null, show(cur)));
       d.appendChild(el("span", "muted", trendWord(first, cur)));
@@ -1284,16 +1299,20 @@ async function refresh() {
 // (localStorage), else plain. The theme is a class on <html> plus one pass
 // over the page's text nodes that swaps plain labels for themed ones. Each
 // text node keeps its plain text, so the pass can run again or switch back.
-// Jokes are on PRs, never on people; the plain word stays in brackets.
+// Jokes are on PRs, never on people; most labels keep the plain word in
+// brackets. Data text (PR numbers and titles, repo names, the commentary) is
+// marked data-raw and never changed.
 var SKIN_KEY = "prp-theme";
 var SKIN_WORDS = {
-  // whose-turn courts (legend)
-  "ready to merge": "Ready for release (merge)",
-  "reviewer": "Waiting for a visit (reviewer)",
+  // whose-turn courts (legend). Short on purpose: with the smaller legend
+  // font (html.prison .legend) the legend stays on one line and the charts
+  // keep their height (longer words wrap the legend at 1280 and 1920 px).
+  "ready to merge": "Release",
+  "reviewer": "Visit",
   "author": "Back with the author",
-  "TSC": "Awaiting hearing (TSC)",
-  "possibly abandoned": "Gone quiet (possibly abandoned)",
-  "draft": "Still in booking (draft)",
+  "TSC": "Parole board (TSC)",
+  "possibly abandoned": "Gone quiet",
+  "draft": "Booking",
   // titles and states
   "Open PRs waiting on a reviewer": "PRs in holding, waiting for a reviewer visit",
   "Assigned PRs waiting on a reviewer": "Assigned PRs in holding, waiting for a reviewer visit",
@@ -1310,7 +1329,8 @@ var SKIN_WORDS = {
 };
 function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : null; }
 // [pattern, themed text]; the first match wins. "$B1" is the block letter of
-// group 1 (level 3 is Block C); a level past 26 keeps its plain text.
+// group 1 (level 3 is Block C); a level past 26 keeps its plain text. A third
+// entry limits the rule to text directly in the element with that id.
 var SKIN_RULES = [
   [/^Level (\d+)$/, "Cell Block $B1"],
   [/^Level (\d+) reached$/, "Cell Block $B1 unlocked"],
@@ -1318,29 +1338,29 @@ var SKIN_RULES = [
   [/^ toward level (\d+)$/, " toward Block $B1"],
   [/^next level at (.*)$/, "next cell block at $1"],
   [/^(.*), next level at (.*)$/, "$1, next cell block at $2"],
-  [/^(.*) left$/, "Lights out in $1"],
-  [/^Finished at (.*)$/, "Lights out at $1"],
-  [/^Starts at (.*)$/, "Visiting hours start at $1"],
-  [/^PR Prison room, (.*)$/, "Visiting hours (PR Prison room), $1"],
+  [/^(.*) left$/, "Lights out: $1", "clock"],
+  [/^Finished at (.*)$/, "Lights out at $1", "clock"],
+  [/^Starts at (.*)$/, "Visiting hours start at $1", "clock"],
+  [/^PR Prison room, (.*)$/, "Visiting hours, $1"],   // same width: the heading must not wrap
   [/^of (\S+) open PRs in (.*)$/, "of $1 open PRs on the books in $2"],
-  [/^TSC decisions recorded(.*)$/, "Parole board (TSC) decisions recorded$1"],
   [/^ open PRs waiting on a reviewer(.*)$/, " PRs in holding (waiting on a reviewer)$1"],
   [/^Other repos, (.*)$/, "Other facilities (repos), $1"],
   // outcome kinds in the feed (a suffix such as "(approval on an older commit)" stays)
-  [/^merged after review(.*)$/, "Released (merged)$1"],
+  [/^merged after review(.*)$/, "Released (merged after review)$1"],
   [/^review given(.*)$/, "Visit (review)$1"],
   [/^comment given(.*)$/, "Visit (comment)$1"],
-  [/^closed with reason(.*)$/, "Dismissed (closed)$1"],
-  [/^decision recorded(.*)$/, "Ruling (TSC decision)$1"]
+  [/^closed with reason(.*)$/, "Case closed (with reason)$1"]
+  // decisions are no longer tracked, so "decision recorded" has no themed text
 ];
 // Themed text for one plain text. Chart (SVG) text is placed by its plain
 // width, so there only the same-length "Level 3" -> "Block C" swap is made.
-function skinText(s, inSvg) {
+// id: the id of the text's parent element.
+function skinText(s, inSvg, id) {
   if (inSvg) { var m = /^Level (\d+)$/.exec(s), b = m && blockOf(m[1]); return b ? "Block " + b : s; }
   if (Object.prototype.hasOwnProperty.call(SKIN_WORDS, s)) return SKIN_WORDS[s];
   for (var i = 0; i < SKIN_RULES.length; i++) {
     var r = SKIN_RULES[i], g = r[0].exec(s);
-    if (!g) continue;
+    if (!g || (r[2] && r[2] !== id)) continue;
     if (/\$B1/.test(r[1]) && !blockOf(g[1])) return s;
     return r[1].replace(/\$B1/g, blockOf(g[1])).replace(/\$(\d)/g, function (_, k) { return g[k] || ""; });
   }
@@ -1349,20 +1369,23 @@ function skinText(s, inSvg) {
 function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
 var skin = themeParam.indexOf("plain") >= 0 ? "plain" : themeParam.indexOf("prison") >= 0 ? "prison"
   : (ls(SKIN_KEY) === "prison" ? "prison" : "plain");
+// Mark an element as data (GitHub or AI text): the theme never changes it.
+function raw(e) { e.setAttribute("data-raw", ""); return e; }
 function skinNodes(n, inSvg, f) {
   var kids = n.childNodes || [];
   for (var i = 0; i < kids.length; i++) {
     var k = kids[i];
-    if (k.nodeType === 3) f(k, inSvg);
-    else if (k.nodeType === 1 && k.tagName !== "SCRIPT" && k.tagName !== "STYLE") skinNodes(k, inSvg || k.namespaceURI === SVGNS, f);
+    if (k.nodeType === 3) f(k, inSvg, n.id);
+    else if (k.nodeType === 1 && k.tagName !== "SCRIPT" && k.tagName !== "STYLE" && k.getAttribute("data-raw") === null)
+      skinNodes(k, inSvg || k.namespaceURI === SVGNS, f);
   }
 }
 function skinPage() {
   var on = skin === "prison";
   document.documentElement.classList.toggle("prison", on);
-  skinNodes(document.body, false, function (tn, inSvg) {
+  skinNodes(document.body, false, function (tn, inSvg, id) {
     var cur = tn.nodeValue, base = cur === tn._skinned ? tn._plain : cur;
-    var out = on ? skinText(base, inSvg) : base;
+    var out = on ? skinText(base, inSvg, id) : base;
     tn._plain = base; tn._skinned = out;
     if (out !== cur) tn.nodeValue = out;
   });
@@ -1378,6 +1401,7 @@ function onSkinKey(e) {
   if (state) { resetLists(); render(); } else skinPage();
 }
 document.addEventListener("keydown", onSkinKey);
+raw($("commentary"));
 skinPage();
 
 var shownView = null;
