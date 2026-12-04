@@ -40,7 +40,21 @@ Object.defineProperty(El.prototype, "className", {
 });
 Object.defineProperty(El.prototype, "textContent", {
   get: function () { return this.children.length ? this.children.map(function (c) { return c.textContent; }).join("") : this._text; },
-  set: function (v) { this.children.forEach(function (c) { c.parentNode = null; }); this.children = []; this._text = v === null || v === undefined ? "" : String(v); }
+  set: function (v) { this.children.forEach(function (c) { c.parentNode = null; }); this.children = []; this._tn = null; this._text = v === null || v === undefined ? "" : String(v); }
+});
+// Text nodes: a "#text" El is one; an El with text and no children shows its
+// text as one text node child (a new one each time textContent is set).
+Object.defineProperty(El.prototype, "nodeType", { get: function () { return this.tagName === "#text" ? 3 : 1; } });
+Object.defineProperty(El.prototype, "nodeValue", {
+  get: function () { return this._text; }, set: function (v) { this._text = String(v); }
+});
+Object.defineProperty(El.prototype, "childNodes", {
+  get: function () {
+    if (this.children.length || this.tagName === "#text" || !this._text) return this.children;
+    var owner = this;
+    if (!this._tn) this._tn = {nodeType: 3, get nodeValue() { return owner._text; }, set nodeValue(v) { owner._text = String(v); }};
+    return [this._tn];
+  }
 });
 Object.defineProperty(El.prototype, "firstChild", { get: function () { return this.children[0] || null; } });
 Object.defineProperty(El.prototype, "lastElementChild", { get: function () { return this.children[this.children.length - 1] || null; } });
@@ -61,6 +75,7 @@ El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k
 El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
 El.prototype.getBBox = function () { return {x: 0, y: 0, width: 10 * this._text.length, height: 20}; };
 El.prototype.addEventListener = function () {};
+var listeners = {};
 function matches(el, sel) {   // "tag", ".cls", "#id", "tag.cls"
   var m = /^([a-z0-9]*)(?:#([\w-]+))?(?:\.([\w-]+))?$/i.exec(sel.trim());
   if (!m) return false;
@@ -86,10 +101,10 @@ global.document = {
   body: root,
   getElementById: getById,
   createElement: function (tag) { return new El(tag); },
-  createElementNS: function (ns, tag) { return new El(tag); },
+  createElementNS: function (ns, tag) { var e = new El(tag); e.namespaceURI = ns; return e; },
   createTextNode: function (t) { var e = new El("#text"); e._text = String(t); return e; },
   querySelectorAll: function (sel) { return root.querySelectorAll(sel); },
-  addEventListener: function () {}
+  addEventListener: function (type, f) { (listeners[type] = listeners[type] || []).push(f); }
 };
 global.location = {search: query ? "?" + query : ""};
 global.getComputedStyle = function () { return {fontSize: "22px", getPropertyValue: function () { return "#808080"; }}; };
@@ -100,6 +115,10 @@ global.requestAnimationFrame = function () { return 0; };
 global.setInterval = function () { return 0; };
 global.setTimeout = function () { return 0; };
 global.clearTimeout = function () {};
+// PAGE_STORE: localStorage at load (JSON object). PAGE_KEYS: keys pressed after
+// the first render (JSON list of {key, tag}), tag being the focused element.
+var local = JSON.parse(process.env.PAGE_STORE || "{}");
+global.localStorage = {getItem: function (k) { return k in local ? local[k] : null; }, setItem: function (k, v) { local[k] = String(v); }};
 var fetched = [];
 global.fetch = function (url) {
   fetched.push(url);
@@ -111,10 +130,15 @@ global.fetch = function (url) {
 (0, eval)(pageJs.replace(/^\s*"use strict";/, ""));
 
 setImmediate(function () { setImmediate(function () {
+  JSON.parse(process.env.PAGE_KEYS || "[]").forEach(function (k) {
+    (listeners.keydown || []).forEach(function (f) { f({key: k.key, target: new El(k.tag || "body"), ctrlKey: !!k.ctrl}); });
+  });
   function text(id) { return getById(id).textContent; }
   function hidden(id) { return getById(id).classList.contains("hidden"); }
   var g = global;
   process.stdout.write(JSON.stringify({
+    prison: document.documentElement.classList.contains("prison"), store: local,
+    light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent,
     pageError: g.pageError, loadError: g.loadError, fetched: fetched,
     big: text("big"), bigNote: getById("big").classList.contains("bignote"), biglabel: text("biglabel"),
     biglabelHidden: hidden("biglabel"), bigsub: text("bigsub"),

@@ -421,13 +421,16 @@ def _script():
 HARNESS = Path(__file__).resolve().parent / "page_harness.js"
 
 
-def render(tmp_path, state, query):
-    """Run the page's own script in node (stub DOM) on one state; return what it showed."""
+def render(tmp_path, state, query, store=None, keys=None):
+    """Run the page's own script in node (stub DOM) on one state; return what it showed.
+    store: localStorage at load; keys: keys pressed after the first render, [{key, tag}]."""
+    import os
     page_js, state_json = tmp_path / "page.js", tmp_path / "state.json"
     page_js.write_text(_script())
     state_json.write_text(json.dumps(state))
+    env = dict(os.environ, PAGE_STORE=json.dumps(store or {}), PAGE_KEYS=json.dumps(keys or []))
     out = subprocess.run(["node", str(HARNESS), str(page_js), str(state_json), query],
-                         capture_output=True, text=True, timeout=60, cwd=tmp_path)
+                         capture_output=True, text=True, timeout=60, cwd=tmp_path, env=env)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -824,3 +827,108 @@ def test_world_card_follows_the_active_test_room(tmp_path):
     assert "test" not in (page["otherh"] + page["other"]).lower()
     assert page["other"].startswith("Live now")
     assert "2 PRs with a clear next step in the room" in page["other"]
+
+
+# ---------- prison theme (opt-in) ----------
+
+node_only = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+PRISON_LEGEND = ["Ready for release (merge)", "Waiting for a visit (reviewer)", "Back with the author",
+                 "Awaiting hearing (TSC)", "Gone quiet (possibly abandoned)", "Still in booking (draft)"]
+NOW_DURING = "now=2026-12-11T21:06:00Z"
+
+
+def _skin_words():
+    block = re.search(r"var SKIN_WORDS = \{(.*?)\n\};", PAGE, re.S).group(1)
+    return dict(re.findall(r'^\s+"([^"]+)": "([^"]+)"', block, re.M))
+
+
+def test_prison_labels_exist_for_every_court_state():
+    words = _skin_words()
+    courts = re.findall(r'\["(\w+)", "([^"]+)", "--[\w-]+", (?:true|false)\]', PAGE)
+    assert [c[0] for c in courts] == ["merge_ready", "reviewer", "author", "tsc", "possibly_abandoned", "draft"]
+    assert [words.get(c[1]) for c in courts] == PRISON_LEGEND
+    # every counted outcome kind in the feed has a themed word (nudges stay plain)
+    kinds = dict(re.findall(r'^\s+(\w+): "([^"]+)"', re.search(r"var KIND = \{(.*?)\};", PAGE, re.S).group(1), re.M))
+    rules = re.findall(r"\[/\^([a-z ]+)\(\.\*\)\$/", PAGE)
+    assert {w for k, w in kinds.items() if k != "nudged"} <= set(rules), rules
+    # the court states in the collector's state are exactly these
+    assert set(build_demo_state("during")["windows"]["room"]["courts"]["now"]) == {c[0] for c in courts}
+
+
+def test_prison_wording_is_kind_to_people():
+    block = re.search(r"// ---------- prison theme.*?var shownView", PAGE, re.S).group(0)
+    low = block.lower()
+    for bad in ("bail", "gone missing", "inmate", "guard", "solitary", "punish", "shame", "wanted"):
+        assert bad not in low, bad
+    # every themed court keeps its plain word in brackets, except the author court
+    for plain, themed in _skin_words().items():
+        if plain in ("reviewer", "TSC", "possibly abandoned", "draft", "ready to merge"):
+            assert "(" in themed and ")" in themed, themed
+
+
+@node_only
+@pytest.mark.parametrize("query, store, prison", [
+    ("", None, False),                                   # default: plain
+    ("theme=prison", None, True),                        # URL turns it on
+    ("theme=prison&view=world", None, True),             # with the world view
+    ("theme=plain", {"prp-theme": "prison"}, False),     # URL wins over the stored choice
+    ("theme=prison", {"prp-theme": "plain"}, True),
+    ("", {"prp-theme": "prison"}, True),                 # stored choice
+    ("", {"prp-theme": "junk"}, False),
+    ("theme=light", {"prp-theme": "prison"}, True),      # light colours keep the stored labels
+    ("theme=prison,light", None, True),
+])
+def test_prison_theme_param_and_stored_choice(tmp_path, query, store, prison):
+    q = "&".join(x for x in (NOW_DURING, query) if x)
+    page = render(tmp_path, _fixture(), q, store=store)
+    assert page["pageError"] is None
+    assert page["prison"] is prison
+    assert page["light"] is ("light" in query)
+    legend = page["legend"]
+    for word in PRISON_LEGEND:
+        assert (word in legend) is prison, (word, legend)
+    if not prison:
+        assert "Cell Block" not in page["allText"] and "Lights out" not in page["allText"]
+    assert page["store"] == (store or {})   # loading never writes the choice
+
+
+@node_only
+def test_prison_theme_room_and_world_labels(tmp_path):
+    room = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=room")
+    plain = render(tmp_path, _fixture(), NOW_DURING + "&view=room")
+    assert room["pageError"] is None
+    assert room["clock"] == "Lights out in " + plain["clock"][:-len(" left")]
+    assert room["lvl"].startswith("Cell Block ") and "PRs in holding, waiting for a reviewer visit" in room["biglabel"]
+    assert room["big"] == plain["big"]   # same numbers
+    assert room["win"] == plain["win"]   # the date line stays plain, so the header keeps its width
+    kinds = ("Released (merged)", "Visit (review)", "Visit (comment)", "Dismissed (closed)", "Ruling (TSC decision)")
+    assert room["feed"] and all(any(k in f for k in kinds) or "nudged" in f for f in room["feed"]), room["feed"]
+    assert [re.sub(r"\D", "", f) for f in room["feed"]] == [re.sub(r"\D", "", f) for f in plain["feed"]]
+    world = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=world")
+    assert world["pageError"] is None and world["prison"]
+    assert "Visiting hours (PR Prison room)" in world["allText"]
+    # chart text keeps its plain width: only "Level N" -> "Block X" there
+    assert all(not x.startswith("Level ") for x in world["xLabels"])
+
+
+@node_only
+def test_prison_theme_toggle_with_t(tmp_path):
+    page = render(tmp_path, _fixture(), NOW_DURING, keys=[{"key": "t"}])
+    assert page["prison"] and page["store"] == {"prp-theme": "prison"}
+    assert "Back with the author" in page["legend"]
+    page = render(tmp_path, _fixture(), NOW_DURING, keys=[{"key": "T"}, {"key": "t"}])
+    assert not page["prison"] and page["store"] == {"prp-theme": "plain"}
+    assert "Back with the author" not in page["legend"] and "Cell Block" not in page["allText"]
+    # no toggle while typing, with a modifier, or on another key
+    page = render(tmp_path, _fixture(), NOW_DURING, keys=[{"key": "t", "tag": "input"}, {"key": "t", "tag": "textarea"},
+                                                          {"key": "t", "ctrl": True}, {"key": "x"}, {"key": "Enter"}])
+    assert not page["prison"] and page["store"] == {}
+    # URL param, then T: switches off for this view and remembers plain
+    page = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison", keys=[{"key": "t"}])
+    assert not page["prison"] and page["store"] == {"prp-theme": "plain"}
+
+
+def test_prison_css_is_scoped_to_the_root_class():
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    themed = [r for r in re.findall(r"^([^{}\n]*prison[^{}\n]*)\{", css, re.M)]
+    assert themed and all(r.startswith("html.prison ") for r in themed), themed

@@ -164,6 +164,13 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .world b{font-size:1.5rem}
 .commentary{font-size:1.1rem;padding:0.45rem 0.9rem;border-left:0.35rem solid var(--lvl)}
 
+/* prison theme (opt-in, html.prison): the labels change in the script; here
+   only a few calm touches, in the existing colours of both schemes. */
+html.prison .hdr{padding-bottom:0.35rem;
+  background:repeating-linear-gradient(90deg,var(--line) 0 1.6rem,transparent 1.6rem 3.2rem) left bottom/100% 0.22rem no-repeat}
+html.prison .lvlnum{border:0.14rem solid var(--lvl);border-radius:0.35rem;padding:0 0.5rem;line-height:1.1}
+html.prison .two .kind{letter-spacing:0.03em}
+
 .fade{transition:opacity 350ms ease}
 .dim{opacity:0.25}
 
@@ -281,7 +288,9 @@ var TZ = "America/Los_Angeles", TZ_LABEL = "PT";
 var POLL_MS = 15000, STALE_MS = 5 * 60 * 1000;
 var SVGNS = "http://www.w3.org/2000/svg";
 var params = new URLSearchParams(location.search);
-if (params.get("theme") === "light") document.documentElement.setAttribute("data-theme", "light");
+// ?theme= takes a comma list: light (colours), prison or plain (labels), e.g. ?theme=prison,light.
+var themeParam = (params.get("theme") || "").split(",");
+if (themeParam.indexOf("light") >= 0) document.documentElement.setAttribute("data-theme", "light");
 var forcedView = ["room", "world"].indexOf(params.get("view")) >= 0 ? params.get("view") : null;
 // ?now=<ISO time> runs the page clock from that time (demo and screenshots).
 var clockOffset = 0;
@@ -475,6 +484,7 @@ function renderHeader() {
   note.classList.toggle("hidden", !rn);
   note.classList.toggle("warn", !!(rn && rn.warn));
   syncMarks();
+  skinPage();
 }
 
 // .marks.empty when neither the stale mark nor the rules note shows, so the
@@ -1245,6 +1255,7 @@ function render() {
       renderCards(state, vm);
       renderLevel(vm, state, ph);
       renderMain(vm, ph);
+      skinPage();   // themed labels before the fit, so the cards fit what is shown
       fitCards();
     }
   } catch (e) {
@@ -1267,6 +1278,108 @@ async function refresh() {
   render();
 }
 
+// ---------- prison theme (opt-in) ----------
+// Labels only: the same data, numbers and layout. ?theme=prison turns it on,
+// ?theme=plain forces it off; else the last choice made with the T key
+// (localStorage), else plain. The theme is a class on <html> plus one pass
+// over the page's text nodes that swaps plain labels for themed ones. Each
+// text node keeps its plain text, so the pass can run again or switch back.
+// Jokes are on PRs, never on people; the plain word stays in brackets.
+var SKIN_KEY = "prp-theme";
+var SKIN_WORDS = {
+  // whose-turn courts (legend)
+  "ready to merge": "Ready for release (merge)",
+  "reviewer": "Waiting for a visit (reviewer)",
+  "author": "Back with the author",
+  "TSC": "Awaiting hearing (TSC)",
+  "possibly abandoned": "Gone quiet (possibly abandoned)",
+  "draft": "Still in booking (draft)",
+  // titles and states
+  "Open PRs waiting on a reviewer": "PRs in holding, waiting for a reviewer visit",
+  "Assigned PRs waiting on a reviewer": "Assigned PRs in holding, waiting for a reviewer visit",
+  "Room level": "Cell block (room level)",
+  "Worldwide level": "Cell block (worldwide level)",
+  "highest level reached": "highest cell block reached",
+  "Ready for re-review (author replied)": "Back from the author (re-review)",
+  "Finished your batch? Shared pool": "Finished your batch? Open cells (pool)",
+  "Recent outcomes": "Release log (recent outcomes)",
+  "Mainline CI on ": "Perimeter check (mainline CI) on ",
+  "PASSING": "ALL CLEAR (passing)",
+  "FAILING": "ALARM (failing)",
+  "Live now": "Open now (live)"
+};
+function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : null; }
+// [pattern, themed text]; the first match wins. "$B1" is the block letter of
+// group 1 (level 3 is Block C); a level past 26 keeps its plain text.
+var SKIN_RULES = [
+  [/^Level (\d+)$/, "Cell Block $B1"],
+  [/^Level (\d+) reached$/, "Cell Block $B1 unlocked"],
+  [/^Level (\d+) at (.+)$/, "Block $B1 at $2"],
+  [/^ toward level (\d+)$/, " toward Block $B1"],
+  [/^next level at (.*)$/, "next cell block at $1"],
+  [/^(.*), next level at (.*)$/, "$1, next cell block at $2"],
+  [/^(.*) left$/, "Lights out in $1"],
+  [/^Finished at (.*)$/, "Lights out at $1"],
+  [/^Starts at (.*)$/, "Visiting hours start at $1"],
+  [/^PR Prison room, (.*)$/, "Visiting hours (PR Prison room), $1"],
+  [/^of (\S+) open PRs in (.*)$/, "of $1 open PRs on the books in $2"],
+  [/^TSC decisions recorded(.*)$/, "Parole board (TSC) decisions recorded$1"],
+  [/^ open PRs waiting on a reviewer(.*)$/, " PRs in holding (waiting on a reviewer)$1"],
+  [/^Other repos, (.*)$/, "Other facilities (repos), $1"],
+  // outcome kinds in the feed (a suffix such as "(approval on an older commit)" stays)
+  [/^merged after review(.*)$/, "Released (merged)$1"],
+  [/^review given(.*)$/, "Visit (review)$1"],
+  [/^comment given(.*)$/, "Visit (comment)$1"],
+  [/^closed with reason(.*)$/, "Dismissed (closed)$1"],
+  [/^decision recorded(.*)$/, "Ruling (TSC decision)$1"]
+];
+// Themed text for one plain text. Chart (SVG) text is placed by its plain
+// width, so there only the same-length "Level 3" -> "Block C" swap is made.
+function skinText(s, inSvg) {
+  if (inSvg) { var m = /^Level (\d+)$/.exec(s), b = m && blockOf(m[1]); return b ? "Block " + b : s; }
+  if (Object.prototype.hasOwnProperty.call(SKIN_WORDS, s)) return SKIN_WORDS[s];
+  for (var i = 0; i < SKIN_RULES.length; i++) {
+    var r = SKIN_RULES[i], g = r[0].exec(s);
+    if (!g) continue;
+    if (/\$B1/.test(r[1]) && !blockOf(g[1])) return s;
+    return r[1].replace(/\$B1/g, blockOf(g[1])).replace(/\$(\d)/g, function (_, k) { return g[k] || ""; });
+  }
+  return s;
+}
+function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+var skin = themeParam.indexOf("plain") >= 0 ? "plain" : themeParam.indexOf("prison") >= 0 ? "prison"
+  : (ls(SKIN_KEY) === "prison" ? "prison" : "plain");
+function skinNodes(n, inSvg, f) {
+  var kids = n.childNodes || [];
+  for (var i = 0; i < kids.length; i++) {
+    var k = kids[i];
+    if (k.nodeType === 3) f(k, inSvg);
+    else if (k.nodeType === 1 && k.tagName !== "SCRIPT" && k.tagName !== "STYLE") skinNodes(k, inSvg || k.namespaceURI === SVGNS, f);
+  }
+}
+function skinPage() {
+  var on = skin === "prison";
+  document.documentElement.classList.toggle("prison", on);
+  skinNodes(document.body, false, function (tn, inSvg) {
+    var cur = tn.nodeValue, base = cur === tn._skinned ? tn._plain : cur;
+    var out = on ? skinText(base, inSvg) : base;
+    tn._plain = base; tn._skinned = out;
+    if (out !== cur) tn.nodeValue = out;
+  });
+}
+// T switches plain/prison without a reload. No other key is taken, and not
+// while typing in a field.
+function onSkinKey(e) {
+  if ((e.key !== "t" && e.key !== "T") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  var tg = e.target, tag = tg && tg.tagName ? String(tg.tagName).toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (tg && tg.isContentEditable)) return;
+  skin = skin === "prison" ? "plain" : "prison";
+  ls(SKIN_KEY, skin);
+  if (state) { resetLists(); render(); } else skinPage();
+}
+document.addEventListener("keydown", onSkinKey);
+skinPage();
+
 var shownView = null;
 refresh();
 setInterval(refresh, POLL_MS);
@@ -1287,7 +1400,7 @@ if (window.ResizeObserver) {
     if (k !== lastBox && state) {
       lastBox = k;
       var vm = viewModel(state, currentView()), ph = phaseOf(vm.w);
-      drawCourtsChart(vm, ph); drawLevelChart(vm, ph);
+      drawCourtsChart(vm, ph); drawLevelChart(vm, ph); skinPage();
     }
   });
   ro.observe($("chart")); ro.observe($("cchart"));
