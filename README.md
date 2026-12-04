@@ -397,19 +397,22 @@ shows `pr-prison serve` on 127.0.0.1 instead (about 2 minutes old); see
 
 ## Page options
 
-URL parameters of the room screen (they can be combined with `&`):
+URL parameters of the room screen (they can be combined with `&` or `;`;
+a doubled leading `?` is accepted too):
 
 - `?view=room` or `?view=world`: fix the view (default: room during the
   room window, world at other times).
 - `?theme=light`: light colours (default: dark).
-- `?theme=prison`: the opt-in prison theme. Labels only: the same data,
-  numbers and layout, for example "Visit" (reviewer) in the legend,
-  "Back with the author", "Cell Block C" for level 3 and "Release log".
-  Card headings have no brackets. The TSC label in the legend and the
-  outcome-feed labels keep the plain word in brackets, for example
-  "Parole board (TSC)" and "Released (merged after review)". Chart text stays plain, except
-  "Level 3" -> "Block C". Data text (PR numbers and titles, repo names,
-  the commentary) never changes.
+- `?theme=prison`: the opt-in prison theme. The same data, numbers and
+  layout, with a prison look (yellow sign title, warning tape under the
+  header, cell bars, sign-style headings) and themed labels, for example
+  "Visit" (reviewer) in the legend, "Back with the author", "Cell Block C
+  unlocked" for level 3 with one key per level and tally marks for the
+  next steps, and "Release log" with stamps (RELEASED, VISIT, DISMISSED).
+  No themed label carries the plain word in brackets: the plain page is
+  one key press (T) away. Chart text stays plain, except "Level 3" ->
+  "Block C". Data text (PR numbers and titles, repo names, the
+  commentary) never changes.
 - `?theme=plain`: force the plain labels.
 - `?theme=prison,light`: both.
 

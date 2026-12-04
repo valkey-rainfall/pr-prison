@@ -160,6 +160,13 @@ setImmediate(function () { setImmediate(function () {
     courtsTitle: (getById("courts").children.filter(function (c) {
       return /^Whose turn/.test(c.textContent || ""); })[0] || {}).textContent || null,
     courtsSvg: getById("courts").children.length, burnSvg: getById("burn").children.length,
+    pblock: text("pblock"), ptally: text("ptally"),
+    keys: getById("pkeys").children.filter(function (c) { return c.tagName === "svg"; }).map(function (c) {
+      return c.children[0].getAttribute("stroke-dasharray") ? "next" : "key"; }),
+    tallyMarks: getById("ptally").children.filter(function (c) { return c.tagName === "svg"; }).map(function (c) {
+      return c.children.length; })[0] || 0,
+    stamps: getById("feed").querySelectorAll(".stamp").map(function (c) { return c.className + ":" + c.textContent; }),
+    viewHref: {room: getById("v-room").getAttribute("href"), world: getById("v-world").getAttribute("href")},
     xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
   }));
 }); });

@@ -181,27 +181,75 @@ h3{margin:0.2rem 0 0.2rem;font-size:0.95rem;font-weight:700}
 .world b{font-size:1.5rem}
 .commentary{font-size:1.1rem;padding:0.45rem 0.9rem;border-left:0.35rem solid var(--lvl)}
 
-/* prison theme (opt-in, html.prison): the labels change in the script; here
-   only a few calm touches, in the existing colours of both schemes. */
-/* No border, padding or line-height here: the theme must not change any box
-   size, or fitCards() shows fewer rows. A background and an outline take no space. */
-/* Cell bars: thin vertical bars on the page background, seen only in the gaps
+/* prison theme (opt-in, html.prison): the labels change in the script; the
+   look is here. Every rule is under html.prison, so the plain page is untouched.
+   Card rows: no border width, padding or line-height change inside a .card or
+   the legend, or fitCards() shows a different number of rows than plain.
+   Backgrounds, outlines, box shadows, colours and absolutely positioned
+   pseudo-elements take no space. The level panel and the header have room of
+   their own (checked in headless Chromium at 1920x1080 and 1280x720). */
+html.prison{--sign:#f2d35b; --sign-ink:#15120a; --head:#f2d35b; --tape-a:#f2c230; --tape-b:#1b1b1b;
+  --bar:#232b3a; --bar-hi:#3a4458; --panel-line:#2f3a4d; --hline:rgba(255,255,255,0.08)}
+/* light: the sign and the tape keep their colours; text on the panels gets a dark gold */
+html.prison[data-theme="light"]{--head:#6e4d00; --bar:#cbd2dd; --bar-hi:#aab4c4; --panel-line:#c2cad7;
+  --hline:rgba(14,23,38,0.08)}
+/* Cell bars: vertical bars on the page background, seen only in the gaps
    between panels (panels and win cards have their own background). The header
-   has no panel, so it keeps the plain --bg under its text: text contrast stays. */
-html.prison{--cellbar:rgba(255,255,255,0.07)}
-html.prison[data-theme="light"]{--cellbar:rgba(14,23,38,0.09)}
+   keeps the plain --bg under its text, so text contrast stays. */
 html.prison body{
-  background-image:repeating-linear-gradient(90deg,transparent 0 5.6rem,var(--cellbar) 5.6rem 6rem);
+  background-image:repeating-linear-gradient(90deg,transparent 0 5.4rem,var(--bar) 5.4rem 6rem);
   background-attachment:fixed}
-html.prison .hdr{background-color:var(--bg);
-  background-image:repeating-linear-gradient(90deg,var(--line) 0 1.6rem,transparent 1.6rem 3.2rem);
-  background-position:left bottom;background-size:100% 0.22rem;background-repeat:no-repeat}
-html.prison .lvlnum{outline:0.14rem solid var(--lvl);outline-offset:0.1rem;border-radius:0.35rem}
-html.prison .two .kind{letter-spacing:0.03em}
-/* "Parole board (TSC)" is longer than "TSC": a slightly smaller legend font
-   keeps the legend on one line; the line height keeps its plain height
-   (0.95rem x 1.2 = 0.85rem x 1.341). */
-html.prison .legend{font-size:0.85rem;line-height:1.341}
+html.prison .hdr{background-color:var(--bg);position:relative;overflow-x:clip;overflow-y:visible}
+/* Warning tape along the bottom of the header, in the page gap under it:
+   diagonal yellow and black stripes with a dark edge. No text on it. */
+html.prison .hdr::after{content:"";position:absolute;left:0;right:0;height:max(10px,0.55rem);
+  top:calc(100% + (0.55rem - max(10px,0.55rem)) / 2);border-radius:1px;pointer-events:none;
+  background:repeating-linear-gradient(-45deg,var(--tape-a) 0 12px,var(--tape-b) 12px 24px);
+  box-shadow:inset 0 1px 0 rgba(0,0,0,0.35),inset 0 -1px 0 rgba(0,0,0,0.45),0 2px 3px rgba(0,0,0,0.35)}
+/* Sign-style title: a yellow box as tall as the plain title line (1.7rem x 1.2) */
+html.prison .brand{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
+  height:2.04rem;padding:0 0.5rem;font-size:1.1rem;line-height:0.9;letter-spacing:0.16em;
+  background:var(--sign);color:var(--sign-ink);border-radius:0.2rem;box-shadow:inset 0 0 0 0.12rem var(--sign-ink)}
+html.prison .brand::after{content:"VALKEY CORRECTIONAL";font-size:0.85rem;letter-spacing:0.02em;line-height:0.9;margin-top:0.1rem}
+html.prison .tag{border-style:dashed;border-color:var(--head);color:var(--head)}
+/* Panels: a darker frame, and short bars on the top edge of the two main panels */
+html.prison .panel{border-color:var(--panel-line)}
+html.prison .main{position:relative}
+html.prison .main::before, html.prison .level::before{content:"";position:absolute;left:0;right:0;top:0;height:0.35rem;
+  pointer-events:none;background:repeating-linear-gradient(90deg,var(--bar-hi) 0 0.35rem,transparent 0.35rem 1.6rem)}
+/* Sign-style card headings; one line, as in plain. flex-shrink:0, or overflow:hidden
+   lets a card (a flex column) squash the heading and show more rows than plain. */
+html.prison h2{color:var(--head);letter-spacing:0.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+/* Height-chart lines behind the big number */
+html.prison .main > .top{background-image:repeating-linear-gradient(180deg,transparent 0 0.9rem,var(--hline) 0.9rem 1rem);
+  background-size:14rem 100%;background-repeat:no-repeat}
+/* The themed title is longer than the plain one: a smaller font keeps the
+   line (title and subtitle) as wide as plain. See the page test. */
+html.prison .biglabel{font-size:1.2rem}
+/* Level panel: block letter on a sign, keys for the levels reached, the bar
+   drawn as bars, tally marks at the bottom. */
+html.prison .lvlline{align-items:center}
+html.prison .lvlnum{border:0.2rem solid var(--lvl);border-radius:0.35rem;padding:0 0.6rem;line-height:1.1}
+html.prison .lvlpts, html.prison .lvlnext{display:none}
+.pblock, .pkeys, .ptally{display:none}
+html.prison .pblock{display:flex;flex-direction:column;gap:0.15rem}
+html.prison .pblock b{font-size:1.5rem}
+html.prison .pblock span{font-size:1rem;color:var(--muted)}
+html.prison .pkeys{display:flex;gap:0.35rem;align-items:center}
+html.prison .pkeys svg{width:2.2rem;height:2.2rem;display:block}
+html.prison .pkeys span{font-size:1rem;color:var(--muted);font-weight:700}
+html.prison .lbar{background:repeating-linear-gradient(90deg,var(--panel2) 0 1.1rem,var(--bar-hi) 1.1rem 1.35rem)}
+html.prison .ptally{display:flex;align-items:center;gap:0.7rem;margin-top:auto;padding-top:0.4rem;
+  border-top:2px dashed var(--bar-hi)}
+html.prison .ptally svg{height:1.8rem;width:auto;max-width:65%;display:block;flex-shrink:1}
+html.prison .ptally span{font-size:1rem;color:var(--muted)}
+/* Release log: the outcome word as a rubber stamp (an outline takes no space) */
+html.prison .stamp{text-transform:uppercase;letter-spacing:0.06em;outline:0.12rem solid currentColor;
+  outline-offset:0.06rem;border-radius:0.15rem}
+html.prison .stamp.k-merged_after_review{color:var(--c-merge)}
+html.prison .stamp.k-review_given, html.prison .stamp.k-comment_given{color:var(--c-rev)}
+html.prison .stamp.k-closed_with_reason{color:var(--c-draft)}
+html.prison .stamp.k-blocked_with_reason, html.prison .stamp.k-sent_to_tsc{color:var(--c-tsc)}
 
 .fade{transition:opacity 350ms ease}
 .dim{opacity:0.25}
@@ -273,11 +321,14 @@ html.prison .legend{font-size:0.85rem;line-height:1.341}
       <div class="lvlline">
         <span class="lvlnum" id="lvl">Level -</span>
         <span class="lvlpts" id="pts"></span>
+        <span class="pblock" id="pblock"></span>
       </div>
       <div class="lvlnext" id="lvlnext"></div>
+      <div class="pkeys" id="pkeys"></div>
       <div class="lbar"><div class="fill" id="lfill"></div></div>
       <div class="lends"><span id="lfrom"></span><span id="lto"></span></div>
       <dl class="facts" id="facts"></dl>
+      <div class="ptally" id="ptally"></div>
     </section>
   </div>
 
@@ -327,7 +378,10 @@ var TZ = "America/Los_Angeles", TZ_LABEL = "PT";
 // state.stale_after_s, because it publishes only every 10 minutes.
 var POLL_MS = 15000, STALE_MS = 5 * 60 * 1000;
 var SVGNS = "http://www.w3.org/2000/svg";
-var params = new URLSearchParams(location.search);
+// Tolerant query: a doubled leading "?" and ";" as a separator are accepted
+// too, so "??theme=prison;view=room" works like "?theme=prison&view=room".
+function query() { return new URLSearchParams(String(location.search).replace(/^\?+/, "").replace(/;/g, "&")); }
+var params = query();
 // ?theme= takes a comma list: light (colours), prison or plain (labels), e.g. ?theme=prison,light.
 var themeParam = (params.get("theme") || "").split(",");
 if (themeParam.indexOf("light") >= 0) document.documentElement.setAttribute("data-theme", "light");
@@ -499,7 +553,7 @@ function renderHeader() {
   $("repo").textContent = s.primary_repo || "";
   $("demo").classList.toggle("hidden", !s.demo);
   ["room", "world"].forEach(function (v) {
-    var a = $("v-" + v), p = new URLSearchParams(location.search);
+    var a = $("v-" + v), p = query();
     p.set("view", v);
     a.setAttribute("href", "?" + p.toString());
     if (v === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -989,6 +1043,7 @@ function renderLevel(vm, s, ph) {
     fact(show(num(w.rereviews)), "re-reviews after author replies");
     fact(show(num(w.nudges)), "PRs nudged (not counted)");
   }
+  renderPrisonLevel(vm, level, ptsf);
 
   // Level-up effect: once, about 2 s, when the level rises while the page is open.
   if (level !== null) {
@@ -1106,8 +1161,10 @@ function renderCards(s, vm) {
   });
   fillList($("feed"), feed, function (e) {
     var kind = feedKind(e) + (e.approved_on_older_head ? " (approval on an older commit)" : "");
-    return prRow(e.number, e.title, [kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true,
+    var li = prRow(e.number, e.title, [kind, (vm.key === "world" ? fmtWk.format(new Date(t(e.at))) + " " : "") + hm(t(e.at))], true,
       otherRepo(s, e.repo), eventPoints(e, wname));
+    if (skin === "prison") stampKind(li, e);
+    return li;
   }, vph === "before" ? "Outcomes appear here from " + (vm.key === "room" ? hm(ws) : startLabel(vm)) + "." : "No outcomes yet.", 8);
 
   renderCI(s.ci || {});
@@ -1324,10 +1381,10 @@ async function refresh() {
 // (localStorage), else plain. The theme is a class on <html> plus one pass
 // over the page's text nodes that swaps plain labels for themed ones. Each
 // text node keeps its plain text, so the pass can run again or switch back.
-// Jokes are on PRs, never on people. Card headings have no brackets; the
-// TSC legend label and the outcome-feed labels keep the plain word in
-// brackets. Data text (PR numbers and titles, repo names, the commentary) is
-// marked data-raw and never changed.
+// Jokes are on PRs, never on people. No themed label carries the plain word
+// in brackets: the plain page is one key press (T) away. Data text (PR
+// numbers and titles, repo names, the commentary) is marked data-raw and
+// never changed.
 var SKIN_KEY = "prp-theme";
 var SKIN_WORDS = {
   // whose-turn courts (legend). Short on purpose: the legend is a column
@@ -1335,13 +1392,14 @@ var SKIN_WORDS = {
   "ready to merge": "Release",
   "reviewer": "Visit",
   "author": "Back with the author",
-  "TSC": "Parole board (TSC)",
+  "TSC": "Parole board",
   "possibly abandoned": "Gone quiet",
   "draft": "Booking",
   // titles and states
-  // big titles: no longer than the longest plain one, or the subtitle wraps to
-  // its own line and the charts lose height
-  "Open PRs waiting on a reviewer": "PRs waiting for a reviewer visit",
+  // big titles: (characters x font size) no more than the longest plain one,
+  // or the subtitle wraps to its own line and the charts lose height; the
+  // prison CSS sets the title font (html.prison .biglabel)
+  "Open PRs waiting on a reviewer": "PRs in holding, waiting for a visit",
   "Assigned PRs waiting on a reviewer": "Assigned PRs waiting for a visit",
   "Room level": "Room cell block",
   "Worldwide level": "Worldwide cell block",
@@ -1354,34 +1412,79 @@ var SKIN_WORDS = {
   // card drops the older-run block
   "PASSING": "CLEAR",
   "FAILING": "ALARM",
-  "Live now": "Open now (live)"
+  "Live now": "Open now",
+  // outcome kinds in the release log, each on a stamp (stampKind)
+  "merged after review": "Released",
+  "review given": "Visit",
+  "comment given": "Letter",
+  "closed with reason": "Dismissed",
+  "blocked with a reason": "On hold",
+  "sent to TSC with a reason": "Parole board",
+  " (approval on an older commit)": " approval on an older commit"
+  // the TSC recording its decision is not tracked: no themed text for it
 };
 function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : null; }
 // [pattern, themed text]; the first match wins. "$B1" is the block letter of
 // group 1 (level 3 is Block C); a level past 26 keeps its plain text. A third
 // entry limits the rule to text directly in the element with that id.
 var SKIN_RULES = [
+  [/^Level (\d+)$/, "$B1", "lvl"],   // the block letter on the sign; the text beside it says the rest
   [/^Level (\d+)$/, "Cell Block $B1"],
   [/^Level (\d+) reached$/, "Cell Block $B1 unlocked"],
   [/^Level (\d+) at (.+)$/, "Block $B1 at $2"],
   [/^ toward level (\d+)$/, " toward Block $B1"],
   [/^next level at (.*)$/, "next cell block at $1"],
   [/^(.*), next level at (.*)$/, "$1, next cell block at $2"],
-  [/^(.*) left$/, "Lights out: $1", "clock"],
+  [/^(.*) left$/, "Lights out in $1", "clock"],
   [/^Finished at (.*)$/, "Lights out at $1", "clock"],
   [/^Starts at (.*)$/, "Visiting hours start at $1", "clock"],
   [/^PR Prison room, (.*)$/, "Visiting hours, $1"],   // same width: the heading must not wrap
-  [/^ open PRs waiting on a reviewer(.*)$/, " PRs in holding (waiting on a reviewer)$1"],
-  [/^Other repos, (.*)$/, "Other facilities, $1"],
-  // outcome kinds in the feed (a suffix such as "(approval on an older commit)" stays)
-  [/^merged after review(.*)$/, "Released (merged after review)$1"],
-  [/^review given(.*)$/, "Visit (review)$1"],
-  [/^comment given(.*)$/, "Visit (comment)$1"],
-  [/^closed with reason(.*)$/, "Case closed (with reason)$1"],
-  [/^blocked with a reason(.*)$/, "On hold (blocked)$1"],
-  [/^sent to TSC with a reason(.*)$/, "Parole board (sent to TSC)$1"]
-  // the TSC recording its decision is not tracked: no themed text for it
+  [/^ open PRs waiting on a reviewer(.*)$/, " PRs in holding$1"],
+  [/^Other repos, (.*)$/, "Other facilities, $1"]
 ];
+// Prison-only parts of the level panel, from numbers the panel already shows:
+// "Cell Block C unlocked" / "level 3, 58 points" beside the block letter, one
+// key per level reached and a dashed one for the next, and the shown window's
+// PRs with a clear next step as tally marks. Empty on the plain page.
+var MAX_KEYS = 8, MAX_TALLY = 40;
+function renderPrisonLevel(vm, level, ptsf) {
+  var pb = $("pblock"), keys = $("pkeys"), tally = $("ptally");
+  clear(pb); clear(keys); clear(tally);
+  if (skin !== "prison" || level === null) return;
+  var b = blockOf(level);
+  pb.appendChild(el("b", null, b ? "Cell Block " + b + " unlocked" : level > 26 ? "Level " + level : "No cell block yet"));
+  pb.appendChild(el("span", null, "level " + level + ", " + show(ptsf) + " " + pointsWord(ptsf)));
+  var lvl = cssVar("--lvl"), muted = cssVar("--muted");
+  function key(color, dashed) {
+    var k = svg("svg", {viewBox: "0 0 24 24", "aria-hidden": "true"}), d = dashed ? {"stroke-dasharray": "3 2"} : {};
+    k.appendChild(svg("circle", Object.assign({cx: 7, cy: 12, r: 4.5, fill: "none", stroke: color, "stroke-width": 2.4}, d)));
+    k.appendChild(svg("path", Object.assign({d: "M11.5 12H22M18 12v4M21 12v3", fill: "none", stroke: color, "stroke-width": 2.4}, d)));
+    return k;
+  }
+  for (var i = 0; i < Math.min(level, MAX_KEYS); i++) keys.appendChild(key(lvl));
+  if (level > MAX_KEYS) keys.appendChild(el("span", null, "+" + (level - MAX_KEYS)));
+  keys.appendChild(key(muted, true));
+  keys.setAttribute("aria-label", level + " " + (level === 1 ? "key" : "keys") + " earned");
+  var n = num(vm.w.prs_with_outcome);
+  if (n === null) return;
+  // groups of five: four strokes and one across; capped, the number beside is the real count
+  var marks = Math.min(n, MAX_TALLY), x = 3, tv = svg("svg", {"aria-hidden": "true"}), head = cssVar("--head");
+  for (var j = 0; j < marks; j++) {
+    if (j % 5 < 4) { tv.appendChild(svg("line", {x1: x, y1: 4, x2: x, y2: 28, stroke: muted, "stroke-width": 2.4, "stroke-linecap": "round"})); x += 6; }
+    else { tv.appendChild(svg("line", {x1: x - 27, y1: 25, x2: x + 1, y2: 7, stroke: head, "stroke-width": 2.4, "stroke-linecap": "round"})); x += 10; }
+  }
+  tv.setAttribute("viewBox", "0 0 " + Math.max(x, 10) + " 32");
+  if (marks) tally.appendChild(tv);
+  tally.appendChild(el("span", null, n + " next " + (n === 1 ? "step" : "steps") + " on the wall"));
+}
+// Release log: the outcome word on its own stamp span; a suffix stays beside it.
+function stampKind(li, e) {
+  var k = li.querySelector(".kind");
+  if (!k || e.kind === "nudged") return;
+  clear(k);
+  k.appendChild(el("span", "stamp k-" + e.kind, feedKind(e)));
+  if (e.approved_on_older_head) k.appendChild(document.createTextNode(" (approval on an older commit)"));
+}
 // Themed text for one plain text. Chart (SVG) text is placed by its plain
 // width, so there only the same-length "Level 3" -> "Block C" swap is made.
 // id: the id of the text's parent element.
