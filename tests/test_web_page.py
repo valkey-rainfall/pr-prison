@@ -1032,8 +1032,8 @@ def test_prison_theme_room_and_world_labels(tmp_path):
     assert room["stamps"] == ["stamp k-review_given:Visit", "stamp k-review_given:Visit",
                               "stamp k-merged_after_review:Released", "stamp k-comment_given:Letter",
                               "stamp k-sent_to_tsc:Parole board"][:len(room["stamps"])] and room["stamps"]
-    assert any("Released approval on an older commit" in f for f in room["feed"]), room["feed"]
-    # no plain word in brackets after the stamp (the points text, such as "(round 2)", is not a label)
+    assert any("Released, approval on an older commit" in f for f in room["feed"]), room["feed"]
+    # no plain word in brackets after the stamp, and none in the points text
     for old in ("(review)", "(comment)", "(merged", "(with reason)", "(blocked)", "(sent to TSC)", "(approval"):
         assert old not in "".join(room["feed"]), old
     assert [re.sub(r"\D", "", f) for f in room["feed"]] == [re.sub(r"\D", "", f) for f in plain["feed"]]
@@ -1048,6 +1048,43 @@ def test_prison_theme_room_and_world_labels(tmp_path):
     for text in (room["allText"], world["allText"]):
         assert "Other facilities, " in text and "(repos)" not in text
     assert "Parole board" in world["legend"] and "(TSC)" not in world["legend"]
+
+
+def _bracketed(page):
+    return [t for t in page["labelText"] if "(" in t or ")" in t]
+
+
+@node_only
+@pytest.mark.parametrize("now", [NOW_DURING, "now=2026-12-11T17:30:00Z", "now=2026-12-11T23:30:00Z"])
+@pytest.mark.parametrize("view", ["room", "world"])
+def test_prison_page_text_has_no_brackets(tmp_path, now, view):
+    # The whole rendered prison page, data (data-raw) left out: no bracket at
+    # all, so no plain word explains a themed one. The plain page keeps its own.
+    s = _fixture()
+    next(e for e in s["feed"] if e["kind"] == "nudged")["template"] = True
+    q = now + "&view=" + view
+    plain, prison = render(tmp_path, s, q), render(tmp_path, s, q + "&theme=prison")
+    assert prison["pageError"] is None and prison["prison"]
+    assert _bracketed(prison) == [], _bracketed(prison)
+    assert _bracketed(plain)   # the check has something to find on the plain page
+    assert [re.sub(r"\D", "", f) for f in prison["feed"]] == [re.sub(r"\D", "", f) for f in plain["feed"]]
+
+
+@node_only
+def test_prison_facts_and_points_text(tmp_path):
+    s = _fixture()
+    next(e for e in s["feed"] if e["kind"] == "nudged")["template"] = True
+    plain = render(tmp_path, s, NOW_DURING)
+    room = render(tmp_path, s, NOW_DURING + "&theme=prison")
+    world = render(tmp_path, s, NOW_DURING + "&theme=prison&view=world")
+    plain_world = render(tmp_path, s, NOW_DURING + "&view=world")
+    assert "PRs moved before 11:00 (not counted)" in plain["facts"]
+    assert "PRs moved before 11:00, not counted" in room["facts"]
+    assert "PRs nudged (not counted)" in plain_world["facts"] and "PRs nudged, not counted" in world["facts"]
+    assert room["feed"][0].startswith("#5650Visit+2.4 bounty x2.4") and plain["feed"][0].startswith("#5650review given+2.4 (bounty x2.4)")
+    assert any("template nudge, not counted" in f for f in room["feed"])
+    before = render(tmp_path, s, "now=2026-12-11T17:30:00Z&theme=prison&view=room")
+    assert before["clock"] == "Visiting hours start at 11:00, in 1 h 30 min", before["clock"]
     assert world["pblock"] == "Cell Block B unlockedlevel 2, 131 points"
     assert world["ptally"] == "114 next steps on the wall" and world["tallyMarks"] == 40   # capped
     assert len(world["otherh"]) == len(plain_world["otherh"])   # same width, so the heading does not wrap
@@ -1095,7 +1132,7 @@ def test_prison_theme_toggle_with_t(tmp_path):
 def test_prison_css_is_scoped_to_the_root_class():
     css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
     themed = [r for r in re.findall(r"^([^{}\n]*prison[^{}\n]*)\{", css, re.M)]
-    assert themed and all(re.match(r"html\.prison(\[data-theme=\"light\"\])?[ {]", r + "{") for r in themed), themed
+    assert themed and all(re.match(r"html\.prison(\[data-theme=\"light\"\])?[ {]", r.strip() + "{") for r in themed), themed
 
 
 @node_only

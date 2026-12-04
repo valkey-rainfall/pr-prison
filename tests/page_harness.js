@@ -135,10 +135,18 @@ setImmediate(function () { setImmediate(function () {
   });
   function text(id) { return getById(id).textContent; }
   function hidden(id) { return getById(id).classList.contains("hidden"); }
+  // Page text without the data (data-raw) parts, one entry per text node.
+  function labelText(n, out) {
+    (n.childNodes || []).forEach(function (k) {
+      if (k.nodeType === 3) { if (String(k.nodeValue).trim()) out.push(String(k.nodeValue)); }
+      else if (k.getAttribute("data-raw") === null) labelText(k, out);
+    });
+    return out;
+  }
   var g = global;
   process.stdout.write(JSON.stringify({
     prison: document.documentElement.classList.contains("prison"), store: local,
-    light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent,
+    light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent, labelText: labelText(root, []),
     pageError: g.pageError, loadError: g.loadError, fetched: fetched,
     big: text("big"), bigNote: getById("big").classList.contains("bignote"), biglabel: text("biglabel"),
     biglabelHidden: hidden("biglabel"), bigsub: text("bigsub"),

@@ -209,11 +209,13 @@ html.prison .hdr::after{content:"";position:absolute;left:0;right:0;height:max(1
   top:calc(100% + (0.55rem - max(10px,0.55rem)) / 2);border-radius:1px;pointer-events:none;
   background:repeating-linear-gradient(-45deg,var(--tape-a) 0 12px,var(--tape-b) 12px 24px);
   box-shadow:inset 0 1px 0 rgba(0,0,0,0.35),inset 0 -1px 0 rgba(0,0,0,0.45),0 2px 3px rgba(0,0,0,0.35)}
-/* Sign-style title: a yellow box as tall as the plain title line (1.7rem x 1.2) */
+/* Sign-style title: a yellow box as tall as the plain title line (1.7rem x 1.2).
+   The two lines (1rem + 0.08rem + 0.7rem) leave about 0.13rem above and below;
+   the dark ring is outside the box, so it takes none of that room. */
 html.prison .brand{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
-  height:2.04rem;padding:0 0.5rem;font-size:1.1rem;line-height:0.9;letter-spacing:0.16em;
-  background:var(--sign);color:var(--sign-ink);border-radius:0.2rem;box-shadow:inset 0 0 0 0.12rem var(--sign-ink)}
-html.prison .brand::after{content:"VALKEY CORRECTIONAL";font-size:0.85rem;letter-spacing:0.02em;line-height:0.9;margin-top:0.1rem}
+  height:2.04rem;padding:0 0.5rem;font-size:1rem;line-height:1;letter-spacing:0.16em;
+  background:var(--sign);color:var(--sign-ink);border-radius:0.2rem;box-shadow:0 0 0 0.12rem var(--sign-ink)}
+html.prison .brand::after{content:"VALKEY CORRECTIONAL";font-size:0.7rem;letter-spacing:0.02em;line-height:1;margin-top:0.08rem}
 html.prison .tag{border-style:dashed;border-color:var(--head);color:var(--head)}
 /* Panels: a darker frame, and short bars on the top edge of the two main panels */
 html.prison .panel{border-color:var(--panel-line)}
@@ -223,6 +225,15 @@ html.prison .main::before, html.prison .level::before{content:"";position:absolu
 /* Sign-style card headings; one line, as in plain. flex-shrink:0, or overflow:hidden
    lets a card (a flex column) squash the heading and show more rows than plain. */
 html.prison h2{color:var(--head);letter-spacing:0.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+/* Legend column: "Back with the author" is longer than any plain label. A
+   smaller font keeps the row height (the plain 0.95rem x 1.1 line), and
+   renderCourtLegend() fixes the column at its plain width (.plainw measures
+   it), so the charts beside it keep their plain width. */
+@media (min-width:1001px) and (orientation:landscape){
+  html.prison .main > #clegend{font-size:0.85rem;line-height:calc(0.95rem * 1.1)}
+  html.prison .main > #clegend.plainw{font-size:0.95rem;line-height:1.1}
+  html.prison .main > #clegend li > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
 /* Height-chart lines behind the big number */
 html.prison .main > .top{background-image:repeating-linear-gradient(180deg,transparent 0 0.9rem,var(--hline) 0.9rem 1rem);
   background-size:14rem 100%;background-repeat:no-repeat}
@@ -917,6 +928,14 @@ function renderCourtLegend(vm) {
     li.appendChild(el("b", null, show(num(cn[layer[0]]))));
     ul.appendChild(li);
   });
+  // Prison theme: the column keeps the width the plain labels give it (see
+  // the .plainw CSS). The labels are still plain here; skinPage() runs later.
+  ul.style.width = "";
+  if (skin === "prison") {
+    ul.classList.add("plainw");
+    if (getComputedStyle(ul).flexDirection === "column") ul.style.width = ul.getBoundingClientRect().width + "px";
+    ul.classList.remove("plainw");
+  }
 }
 
 // Points over time, measured values only: levels.series [{t, points}], 0 at
@@ -1423,7 +1442,8 @@ var SKIN_WORDS = {
   "closed with reason": "Dismissed",
   "blocked with a reason": "On hold",
   "sent to TSC with a reason": "Parole board",
-  " (approval on an older commit)": " approval on an older commit"
+  " (approval on an older commit)": ", approval on an older commit",
+  "nudged (template), not counted": "template nudge, not counted"
   // the TSC recording its decision is not tracked: no themed text for it
 };
 function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : null; }
@@ -1441,10 +1461,15 @@ var SKIN_RULES = [
   [/^(.*), next level at (.*)$/, "$1, next cell block at $2"],
   [/^(.*) left$/, "Lights out in $1", "clock"],
   [/^Finished at (.*)$/, "Lights out at $1", "clock"],
+  [/^Starts at (.*) \(in (.*)\)$/, "Visiting hours start at $1, in $2", "clock"],
   [/^Starts at (.*)$/, "Visiting hours start at $1", "clock"],
   [/^PR Prison room, (.*)$/, "Visiting hours, $1"],   // same width: the heading must not wrap
+  [/^ open PRs waiting on a reviewer \((.*) at start\)$/, " PRs in holding, $1 at start"],
   [/^ open PRs waiting on a reviewer(.*)$/, " PRs in holding$1"],
-  [/^Other repos, (.*)$/, "Other facilities, $1"]
+  [/^Other repos, (.*)$/, "Other facilities, $1"],
+  // facts and release-log points: no brackets on the prison page
+  [/^(.*) \(not counted\)$/, "$1, not counted"],
+  [/^(\+[0-9.]+) \((.*)\)$/, "$1 $2"]
 ];
 // Prison-only parts of the level panel, from numbers the panel already shows:
 // "Cell Block C unlocked" / "level 3, 58 points" beside the block letter, one
