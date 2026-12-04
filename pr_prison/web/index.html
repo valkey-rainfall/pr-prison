@@ -1321,7 +1321,8 @@ async function refresh() {
 // (localStorage), else plain. The theme is a class on <html> plus one pass
 // over the page's text nodes that swaps plain labels for themed ones. Each
 // text node keeps its plain text, so the pass can run again or switch back.
-// Jokes are on PRs, never on people; most labels keep the plain word in
+// Jokes are on PRs, never on people. Card headings have no brackets; the
+// TSC legend label and the outcome-feed labels keep the plain word in
 // brackets. Data text (PR numbers and titles, repo names, the commentary) is
 // marked data-raw and never changed.
 var SKIN_KEY = "prp-theme";
@@ -1339,13 +1340,13 @@ var SKIN_WORDS = {
   // its own line and the charts lose height
   "Open PRs waiting on a reviewer": "PRs waiting for a reviewer visit",
   "Assigned PRs waiting on a reviewer": "Assigned PRs waiting for a visit",
-  "Room level": "Cell block (room level)",
-  "Worldwide level": "Cell block (worldwide level)",
+  "Room level": "Room cell block",
+  "Worldwide level": "Worldwide cell block",
   "highest level reached": "highest cell block reached",
-  "Ready for re-review (author replied)": "Back from the author (re-review)",
-  "Finished your batch? Shared pool": "Finished your batch? Open cells (pool)",
-  "Recent outcomes": "Release log (recent outcomes)",
-  "Mainline CI on ": "Perimeter check (mainline CI) on ",
+  "Ready for re-review (author replied)": "Back from the author",
+  "Finished your batch? Shared pool": "Finished your batch? Open cells",
+  "Recent outcomes": "Release log",
+  "Mainline CI on ": "Perimeter check on ",
   // CI state: no longer than the plain word, or the state line wraps and the
   // card drops the older-run block
   "PASSING": "CLEAR",
@@ -1368,7 +1369,7 @@ var SKIN_RULES = [
   [/^Starts at (.*)$/, "Visiting hours start at $1", "clock"],
   [/^PR Prison room, (.*)$/, "Visiting hours, $1"],   // same width: the heading must not wrap
   [/^ open PRs waiting on a reviewer(.*)$/, " PRs in holding (waiting on a reviewer)$1"],
-  [/^Other repos, (.*)$/, "Other facilities (repos), $1"],
+  [/^Other repos, (.*)$/, "Other facilities, $1"],
   // outcome kinds in the feed (a suffix such as "(approval on an older commit)" stays)
   [/^merged after review(.*)$/, "Released (merged after review)$1"],
   [/^review given(.*)$/, "Visit (review)$1"],
