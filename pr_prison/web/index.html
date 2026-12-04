@@ -1375,12 +1375,14 @@ function render() {
       renderLevel(vm, state, ph);
       renderMain(vm, ph);
       skinPage();   // themed labels before the fit, so the cards fit what is shown
-      fitCards();
     }
   } catch (e) {
     pageError = String(e && e.message || e);
   }
   renderHeader();
+  // Fit after the header: it sets the card heights (the world header is two
+  // lines, so the first world render shrinks the cards by 9 px at 1920x1080).
+  if (state && !pageError) fitCards();
 }
 
 async function refresh() {
@@ -1579,6 +1581,9 @@ document.addEventListener("visibilitychange", function () { if (!document.hidden
 var rsz = null;
 window.addEventListener("resize", function () { clearTimeout(rsz); rsz = setTimeout(function () { resetLists(); render(); }, 200); });
 // Redraw the chart when its box changes size (rows settle after the first render).
+// A box change means the card heights may have changed too (for example the
+// 5 s header update can show a STALE line), so fit the cards again. No loop:
+// fitCards() only removes rows, and this runs only when the chart boxes change.
 if (window.ResizeObserver) {
   var lastBox = "";
   var ro = new ResizeObserver(function () {
@@ -1586,7 +1591,7 @@ if (window.ResizeObserver) {
     if (k !== lastBox && state) {
       lastBox = k;
       var vm = viewModel(state, currentView()), ph = phaseOf(vm.w);
-      drawCourtsChart(vm, ph); drawLevelChart(vm, ph); skinPage();
+      drawCourtsChart(vm, ph); drawLevelChart(vm, ph); skinPage(); fitCards();
     }
   });
   ro.observe($("chart")); ro.observe($("cchart"));
