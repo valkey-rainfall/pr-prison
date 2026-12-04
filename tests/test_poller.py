@@ -178,7 +178,10 @@ def test_full_poll_builds_room_level_state(tmp_path):
     assert state["backlog"]["open"] == 4
     assert state["assignments"]["attendees"] == 2 and state["assignments"]["assigned_total"] == 3
     assert state["turns"]["assigned_open"]["by_turn"]["author"] == 1  # PR 1 after feedback
-    assert room["courts"]["now"]["reviewer"] == 1  # PR 3
+    # room_scope "all" (default): the room courts count every open primary PR, like the world view
+    assert room["courts"]["scope_id"] == "all"
+    assert room["courts"]["now"] == state["windows"]["global"]["courts"]["now"]
+    assert room["courts"]["now"]["reviewer"] == 3  # PRs 3, 4, 5
     assert [p["number"] for p in state["pool"]] == [4, 5]
     assert state["secondary"][0]["open_now"] == 7
     assert state["ci"]["status"]["state"] == "passing"
@@ -201,7 +204,7 @@ def test_cache_survives_restart_and_delta_uses_watermark(tmp_path):
     c.poll(force_full=True)
     cache = json.loads((tmp_path / "cache.json").read_text())
     assert "token" not in json.dumps(cache).lower()
-    assert len(cache["persisted"]["series"]["courts_room"]["series"]) == 1
+    assert len(cache["persisted"]["series"]["courts_room_all"]["series"]) == 1
 
     clock.t = m(62)
     gql2, rest2, c2 = make(tmp_path, clock, ASSIGN)
@@ -470,5 +473,30 @@ def test_points_count_every_pr_but_assigned_numbers_only_assigned(tmp_path):
     assert room["prs_with_outcome"] == 4                     # PRs 1, 2, 4, 6
     assert room["levels"]["points"] == 5.0                   # 4 primary + 1 secondary
     assert room["assigned_open_at_start"] == 3 and room["assigned_with_outcome"] == 2  # only PRs 1 and 2
-    assert room["courts"]["scope"] == "assigned open PRs"
-    assert sum(v for k, v in room["courts"]["now"].items()) == 2  # assigned PRs 1 and 3 still open
+    assert room["courts"]["scope"] == "all open PRs in the primary repo"
+    assert sum(room["courts"]["now"].values()) == 5  # PRs 1 and 3-6 still open
+
+
+def test_room_scope_assigned_counts_only_assigned_open_prs(tmp_path):
+    # room_scope: assigned brings back the assigned-only room courts. Points,
+    # levels and the assigned numbers are the same in both scopes.
+    states = {}
+    for scope in ("all", "assigned"):
+        d = tmp_path / scope
+        d.mkdir()
+        gql, rest, c = make(d, Clock(m(60)), ASSIGN, extra={"room_scope": scope})
+        seed(gql)
+        states[scope] = c.poll(force_full=True)
+    a, b = states["all"]["windows"]["room"], states["assigned"]["windows"]["room"]
+    assert b["courts"]["scope"] == "assigned open PRs" and b["courts"]["scope_id"] == "assigned"
+    assert b["courts"]["now"]["reviewer"] == 1 and sum(b["courts"]["now"].values()) == 2  # PRs 1 and 3
+    assert a["courts"]["now"]["reviewer"] == 3 and sum(a["courts"]["now"].values()) == 4
+    for k in ("levels", "prs_with_outcome", "assigned_open_at_start", "assigned_with_outcome", "by_kind"):
+        if k == "levels":
+            assert {x: y for x, y in a[k].items() if x != "series"} == {x: y for x, y in b[k].items() if x != "series"}
+        else:
+            assert a[k] == b[k], k
+    assert states["all"]["feed"] == states["assigned"]["feed"]
+    assert states["all"]["turns"] == states["assigned"]["turns"]
+    cache = json.loads((tmp_path / "assigned" / "cache.json").read_text())
+    assert "courts_room" in cache["persisted"]["series"] and "courts_room_all" not in cache["persisted"]["series"]

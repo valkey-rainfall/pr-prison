@@ -221,14 +221,18 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
     }
 
     if name in ("room", "global"):
-        # Reviewer-court burn-down: assigned open PRs (room) or all open PRs (global).
-        numbers = [n for n in assigned if n in open_prs] if name == "room" else list(open_prs)
-        key = f"courts_{name}"
+        # Reviewer-court burn-down: all open PRs, or only the assigned open PRs
+        # in the room window when room_scope is "assigned". Each room scope
+        # keeps its own persisted series, so a scope change never mixes them.
+        only_assigned = name == "room" and cfg.room_scope == "assigned"
+        numbers = [n for n in assigned if n in open_prs] if only_assigned else list(open_prs)
+        key = "courts_room_all" if name == "room" and not only_assigned else f"courts_{name}"
         persisted["series"][key] = sample_courts(
             persisted["series"].get(key), now, start, end, numbers, turns, cfg.series[f"{name}_seconds"],
             on_change=(name == "room"))
         block["courts"] = {
-            "scope": "assigned open PRs" if name == "room" else "all open PRs in the primary repo",
+            "scope": "assigned open PRs" if only_assigned else "all open PRs in the primary repo",
+            "scope_id": "assigned" if only_assigned else "all",
             "now": court_counts(turns, numbers),
             "series": persisted["series"][key]["series"],
         }

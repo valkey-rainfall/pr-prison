@@ -212,6 +212,12 @@ server on 127.0.0.1; none binds to 0.0.0.0 or opens a port to the network.
 | (b) Laptop | The Mode B laptop runs `pr-prison serve`; its browser shows http://127.0.0.1:8321/?view=room, to the room screen by HDMI or by Zoom share (section 3) | about 2 minutes | the laptop and its network, not Pages |
 | (c) Pi runs the collector | The Pi runs `pr-prison serve` with a read-only token; its kiosk shows http://127.0.0.1:8321/?view=room | about 2 minutes | the Pi and its network, not Pages |
 
+The room view counts all open PRs in valkey-io/valkey by default
+(`room_scope: all` in `config.yaml`); the assigned PRs show as the 35%
+line and one "still waiting on a reviewer" line. To show only the
+assigned PRs on the main panel, set `room_scope: assigned` before the
+first poll of the day (the burn-down then starts its own series).
+
 For (c), set the Pi up like the laptop (clone, `pip install .`,
 `config.yaml`, section 2 "You need, once"), with the fine-grained
 read-only token only, never the push token. Start it at least 10 minutes
@@ -361,7 +367,7 @@ per row. The owner uses these numbers to pick the 2c choice for Dec 11.
 | 10:10 | Start terminal 2 (publish loop). | "published" every 6 minutes |
 | 10:15 | Switch Pages to `gh-pages`, then set `PR_PRISON_PUBLISH=false` (section 2a). | `curl` check fresh |
 | 10:30 | Room screen as chosen in 2c, on `?view=room`; Zoom share. | Section 4 checks pass |
-| 10:45 | Final check of the room view: assigned PR counts show (not "No assignments loaded yet"), no STALE. | |
+| 10:45 | Final check of the room view: the "of M assigned" lines show (not "no assignments loaded yet"), no STALE. | |
 | 11:00-15:00 | Meeting. Every 30 minutes: "updated" time on the screen, terminal 1 has no "poll failed" lines, terminal 2 still prints "published". | |
 | 15:05 | Ctrl-C in terminal 1. With choice (c), stop the Pi's `serve` too; commit the laptop's session log, not the Pi's. | `session #N logged to sessions/session-N.json` |
 | 15:06 | Ctrl-C in terminal 2, publish the final state once, switch back to Mode A (section 2b). | Mode A run green |
@@ -421,4 +427,4 @@ fix within 14 days.
 | Header says "Rules file error, using previous rules" | `rules.yaml` is invalid. The old rules stay in force; `rules.file_error` in state.json has the reason. | Fix the file. Check it first: `python3 -c "from pr_prison.rulebook import read_rules_file, build_rules; build_rules(read_rules_file('rules.yaml')); print('rules ok')"`. Mode A: commit the fixed file. Laptop: edit a copy and `mv` it over `rules.yaml` (see the [README](../README.md#the-clear-next-step-rule), "Rules file and versions"). |
 | Poller stopped (terminal 1 is back at the prompt, or the laptop slept) | Closed terminal, sleep, crash, or Ctrl-C. | Start `pr-prison serve` again in the same directory. The cache keeps series, levels and scores, so nothing is lost. Turn off laptop sleep. To stop it on purpose, use Ctrl-C or `kill <pid>`: both write the session log after 11:00. |
 | "Address already in use" when starting `serve` | Another `serve` is still running. | Find it (`pgrep -f "pr-prison serve"`) and use that one, or stop it with `kill <pid>`. Do not run two. |
-| Room view says "No assignments loaded yet" | `assignments.yaml` is missing in the laptop directory (or in the repo for Mode A). | `git pull` in the clone; check the file is there; the next poll picks it up. |
+| Room view says "no assignments loaded yet" (or, with `room_scope: assigned`, "No assignments loaded yet" as the big number) | `assignments.yaml` is missing in the laptop directory (or in the repo for Mode A). | `git pull` in the clone; check the file is there; the next poll picks it up. |

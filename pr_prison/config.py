@@ -64,6 +64,7 @@ class Config:
     series: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_SERIES))
     ci: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_CI))
     pool_size: int = 8
+    room_scope: str = "all"       # room view courts: "all" open PRs or only "assigned" ones
     history_weeks: int = 8
     session_log_dir: str = "sessions"
     cache_file: str = "cache.json"
@@ -94,7 +95,8 @@ class Config:
         return self.rules.policy.stale_days
 
 
-TOP_KEYS = {"title", "repos", "windows", "assignments_file", "poll", "series", "ci", "pool_size",
+ROOM_SCOPES = ("all", "assigned")
+TOP_KEYS = {"title", "repos", "windows", "assignments_file", "poll", "series", "ci", "pool_size", "room_scope",
             "history_weeks", "session_log_dir", "cache_file", "rules_file"} | set(RULE_KEYS)
 
 _REL = re.compile(r"^now(?:([+-])(\d+)([mhd]))?$")
@@ -164,6 +166,9 @@ def build_config(raw, now=None, overrides=None):
         raise ValueError("assignments_sent must be before room start")
 
     rules_raw = {k: raw[k] for k in RULE_KEYS if k in raw}
+    room_scope = raw.get("room_scope", "all")
+    if room_scope not in ROOM_SCOPES:
+        raise ValueError(f"room_scope must be one of {', '.join(ROOM_SCOPES)}, got {room_scope!r}")
 
     return Config(
         primary_repo=repos["primary"],
@@ -177,6 +182,7 @@ def build_config(raw, now=None, overrides=None):
         series=_merge(DEFAULT_SERIES, raw.get("series"), "series"),
         ci=_merge(DEFAULT_CI, raw.get("ci"), "ci"),
         pool_size=int(raw.get("pool_size", 8)),
+        room_scope=room_scope,
         history_weeks=int(raw.get("history_weeks", 8)),
         session_log_dir=raw.get("session_log_dir", "sessions"),
         cache_file=raw.get("cache_file", "cache.json"),
