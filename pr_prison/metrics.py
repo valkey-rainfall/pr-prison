@@ -187,6 +187,8 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
     # A cache written before TSC decisions were dropped (2026-12-04) can hold
     # decision_recorded outcomes and "decision" entries: drop them, so they
     # neither count nor earn points (a PR with another outcome is counted again).
+    # Any other counted kind this code does not know (for example from a newer
+    # version) is dropped the same way, so an old or new cache never crashes it.
     counted = {k: dict(o, at=ts(o["at"])) for k, o in (persisted["counted"].get(name) or {}).items()
                if o["kind"] in COUNTED_KINDS}
     scored = {k: kept for k, rs in (persisted["scored"].get(name) or {}).items()

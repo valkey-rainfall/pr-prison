@@ -673,7 +673,7 @@ def test_page_shows_no_tsc_decisions_and_no_target_share():
     # Owner decisions 2026-12-04: TSC decisions are not tracked, and the
     # page shows no clear-next-step share or 35% target anywhere.
     for text in ("35%", "35 %", "target 35", "target 25", "decision_recorded", ".decisions", "decided",
-                 "TSC decisions", "assigned_with_outcome"):
+                 "TSC decision", "assigned_with_outcome"):
         assert text not in PAGE, text
 
 
@@ -910,7 +910,7 @@ def test_prison_labels_exist_for_every_court_state():
     rules = re.findall(r"\[/\^([A-Za-z ]+)\(\.\*\)\$/", PAGE)
     assert {w for k, w in kinds.items() if k != "nudged"} <= set(rules), rules
     skin_rules = PAGE.split("var SKIN_RULES")[1].split("];")[0]
-    assert "decision recorded(" not in skin_rules and "TSC decisions" not in skin_rules
+    assert "decision recorded(" not in skin_rules and "TSC decision" not in skin_rules
     # the court states in the collector's state are exactly these
     assert set(build_demo_state("during")["windows"]["room"]["courts"]["now"]) == {c[0] for c in courts}
 
@@ -979,7 +979,7 @@ def test_prison_theme_room_and_world_labels(tmp_path):
     assert room["big"] == plain["big"]   # same numbers
     assert room["win"] == plain["win"]   # the date line stays plain, so the header keeps its width
     kinds = ("Released (merged after review)", "Visit (review)", "Visit (comment)", "Case closed (with reason)",
-             "On hold (blocked with a reason)", "To the parole board (sent to TSC with a reason)")
+             "On hold (blocked)", "Parole board (sent to TSC)")
     assert room["feed"] and all(any(k in f for k in kinds) or "nudged" in f for f in room["feed"]), room["feed"]
     assert [re.sub(r"\D", "", f) for f in room["feed"]] == [re.sub(r"\D", "", f) for f in plain["feed"]]
     world = render(tmp_path, _fixture(), NOW_DURING + "&theme=prison&view=world")

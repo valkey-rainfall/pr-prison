@@ -1020,7 +1020,7 @@ var REASON = {
   approval_stale_head: "approval is on an old commit",
   needs_more_approvals: "needs another approval",
   approved: "approved",
-  major_decision: "TSC decision",
+  major_decision: "waiting on TSC",
   reviewer_replied: "reviewer replied"
 };
 // What a feed event earned in the shown window, as text: "+2.4 (bounty x2.4)",
@@ -1372,8 +1372,8 @@ var SKIN_RULES = [
   [/^review given(.*)$/, "Visit (review)$1"],
   [/^comment given(.*)$/, "Visit (comment)$1"],
   [/^closed with reason(.*)$/, "Case closed (with reason)$1"],
-  [/^blocked with a reason(.*)$/, "On hold (blocked with a reason)$1"],
-  [/^sent to TSC with a reason(.*)$/, "To the parole board (sent to TSC with a reason)$1"]
+  [/^blocked with a reason(.*)$/, "On hold (blocked)$1"],
+  [/^sent to TSC with a reason(.*)$/, "Parole board (sent to TSC)$1"]
   // the TSC recording its decision is not tracked: no themed text for it
 ];
 // Themed text for one plain text. Chart (SVG) text is placed by its plain

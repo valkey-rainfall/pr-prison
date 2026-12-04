@@ -221,7 +221,11 @@ share or target; read it from `windows.room.assigned_with_outcome` and
 TSC with a reason (major-decision-pending plus a comment) or labeled
 blocked with a reason counts as a clear next step with 0 points (README,
 "The clear-next-step rule"). An old `rules.yaml` that still sets
-`points.decision` loads fine; the value is ignored. To show only the
+`points.decision` loads fine; the value is ignored. Reverting PR #20
+needs the Actions collector cache dropped (delete the pr-prison-cache-*
+caches under Actions > Caches): older code crashes on the new
+`sent_to_tsc` and `blocked_with_reason` entries, and test-run points
+and levels then restart from zero. To show only the
 assigned PRs on the main panel, set `room_scope: assigned` before the
 first poll of the day (the burn-down then starts its own series).
 

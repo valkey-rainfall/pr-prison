@@ -543,6 +543,7 @@ def test_old_cache_decisions_are_dropped(tmp_path):
     c.poll(force_full=True)
     p = c.cache["persisted"]
     p["counted"]["room"]["3"] = {"kind": "decision_recorded", "at": iso(m(10))}
+    p["counted"]["room"]["99"] = {"kind": "kind_from_a_newer_version", "at": iso(m(10))}
     p["scored"]["room"]["3"] = [{"at": iso(m(10)), "event": "decision_recorded", "kind": "decision", "round": None,
                                  "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0,
                                  "points": 1.0, "version": 1, "substantive": False, "text_hash": ""}]
@@ -551,3 +552,4 @@ def test_old_cache_decisions_are_dropped(tmp_path):
     assert "decision_recorded" not in room["by_kind"]
     assert room["levels"]["points"] == 2.0
     assert "3" not in c.cache["persisted"]["counted"]["room"] and "3" not in c.cache["persisted"]["scored"]["room"]
+    assert "99" not in c.cache["persisted"]["counted"]["room"] and "kind_from_a_newer_version" not in room["by_kind"]
