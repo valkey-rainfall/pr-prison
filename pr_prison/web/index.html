@@ -1308,7 +1308,7 @@ function spark(pts) {
 function trendWord(first, last) {
   if (first === null || last === null) return "";
   if (last === first) return "flat";
-  return (last < first ? "down" : "up") + " from " + first;
+  return "was " + first;   // short, so the number is not cut in the repo card
 }
 
 // ---------- bottom row ----------

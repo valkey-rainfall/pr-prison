@@ -1103,7 +1103,7 @@ def test_every_repo_line_has_its_five_cells(tmp_path):
     out = render(tmp_path, s, NOW_DURING)
     assert out["pageError"] is None
     assert out["repoCells"] == [5] * 6
-    assert "valkey-perf-benchmark" in out["repos"] and "libvalkey11up from 9" in out["repos"]
+    assert "valkey-perf-benchmark" in out["repos"] and "libvalkey11was 9" in out["repos"]
 
 
 @node_only
