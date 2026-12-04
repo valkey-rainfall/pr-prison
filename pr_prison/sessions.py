@@ -17,11 +17,14 @@ from pathlib import Path
 _LOG_PATTERN = re.compile(r"^session-(\d+)\.json$")
 
 
-def make_session_log(state, session_number):
-    """Distill a final state.json document into a durable session record."""
-    room = state["windows"]["room"]
+def make_session_log(state, session_number, window="room"):
+    """Distill a final state.json document into a durable session record.
+    window: "room" (the meeting) or "test_room" (a test run, marked test:
+    true and left out of the history totals)."""
+    room = state["windows"][window]
     return {
         "session": session_number,
+        "test": window == "test_room",
         "repo": state["primary_repo"],
         "start": room["start"],
         "end": room["end"],
@@ -64,9 +67,11 @@ def load_history(log_dir):
     logs = []
     for number, path in sorted(_iter_logs(log_dir)):
         try:
-            logs.append(json.loads(path.read_text()))
+            log = json.loads(path.read_text())
         except (OSError, ValueError):
             continue  # a corrupt log shouldn't kill the dashboard
+        if not log.get("test"):   # a test run never adds to the meeting totals
+            logs.append(log)
     return {
         "sessions": len(logs),
         "total_prs_with_outcome": sum(l.get("prs_with_outcome", 0) for l in logs),

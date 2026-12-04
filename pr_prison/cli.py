@@ -78,6 +78,19 @@ def _poll_cycle(collector, past, state_file, last_state):
     return poll_once(collector, past, state_file, last_state)
 
 
+def session_window(state):
+    """Which window a stop logs: the meeting room once it has started, else
+    a test run that has started, else None (nothing to log)."""
+    if state is None:
+        return None
+    windows = state["windows"]
+    if windows["room"]["status"] != "before":
+        return "room"
+    if (windows.get("test_room") or {}).get("status") not in (None, "before"):
+        return "test_room"
+    return None
+
+
 def _poll_loop(collector, cfg, state_file, clock=time.monotonic, sleep=time.sleep):
     past = load_history(cfg.session_log_dir)
     last_state = None
@@ -90,10 +103,12 @@ def _poll_loop(collector, cfg, state_file, clock=time.monotonic, sleep=time.slee
     except KeyboardInterrupt:
         for sig in STOP_SIGNALS:   # a second signal must not cut the log write short
             signal.signal(sig, signal.SIG_IGN)
-        if last_state is not None and last_state["windows"]["room"]["status"] != "before":
+        window = session_window(last_state)
+        if window:
             number = next_session_number(cfg.session_log_dir)
-            path = write_session_log(make_session_log(last_state, number), cfg.session_log_dir)
-            print(f"\npr-prison: session #{number} logged to {path} - commit it to keep history.", file=sys.stderr)
+            path = write_session_log(make_session_log(last_state, number, window), cfg.session_log_dir)
+            kind = "test-run session" if window == "test_room" else "session"
+            print(f"\npr-prison: {kind} #{number} logged to {path} - commit it to keep history.", file=sys.stderr)
         else:
             print("\npr-prison: stopped (room window not started, no session log written).", file=sys.stderr)
         return 0

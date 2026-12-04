@@ -7,7 +7,9 @@ display name or a per-person number.
 
 Window names: `room` (the meeting), `global` (the week around it),
 `pre_meeting` (from `windows.assignments_sent` to room start; null when
-not configured). Windows are half-open: start <= t < end.
+not configured), and `test_room` (only when `windows.test_room` is
+configured: a test run before the meeting, with the same fields as
+`room`). Windows are half-open: start <= t < end.
 
 Changes from version 3: top-level `rules`, `rules_changed_at` and
 `bounties`; feed `score` / `breakdown` gain `base`, `bounty`, `effort`,
@@ -101,8 +103,11 @@ stale_after_s         only in a site built by `pr-prison build-site`
 last_full_snapshot    time of the last full open-PR snapshot
 title                 config title
 primary_repo          "owner/name"
+room_window           "test_room" while a test run is on (start <= now
+                      < end), else "room": the window the room view
+                      shows. A state without it: "room"
 
-windows.<room|global|pre_meeting>:
+windows.<room|test_room|global|pre_meeting>:
   start, end            window bounds
   status                "before" | "during" | "after"
   prs_with_outcome      distinct primary-repo PRs with a counted outcome,
