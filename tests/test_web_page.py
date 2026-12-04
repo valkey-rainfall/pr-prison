@@ -616,8 +616,9 @@ def test_world_axis_days_match_the_header(tmp_path):
 
 
 def test_assigned_total_has_one_source():
-    # "N assigned" in the main panel, the level panel and the world view summary
-    # all come from assignedTotal(); no other code reads the two fields it uses.
+    # "N assigned" in the main panel and the level panel comes from
+    # assignedTotal(); no other code reads the two fields it uses. The world
+    # view shows no assignments at all.
     js = re.sub(r"^\s*//.*$", "", _script(), flags=re.M)   # whole-line comments may name the fields
     helper = re.search(r"function assignedTotal\(s\) \{.*?\n\}", js, re.S).group(0)
     # hasAssignments() only asks whether assignments.yaml names any PR; it shows no number
@@ -627,7 +628,7 @@ def test_assigned_total_has_one_source():
         assert field not in rest, field
     assert "assigned_open_at_start" in helper and "assigned_open_now" in helper
     assert "assigned_total" in loaded and "assigned_open" not in loaded
-    assert rest.count("assignedTotal(") >= 3   # main panel, level panel, world summary
+    assert rest.count("assignedTotal(") >= 2   # main panel, level panel
 
 
 @pytest.mark.parametrize("make, phase", STATES)
@@ -741,3 +742,85 @@ def test_world_marks_row_is_empty_only_without_marks(tmp_path, now, rules_error,
     assert page["pageError"] is None
     assert page["marksEmpty"] is empty
     assert (page["stale"] is None and page["rulesNote"] is None) is empty
+
+
+# ---------- lower-right card ("other"): the other window's facts ----------
+
+def _demo_during():
+    return build_demo_state("during", victories=True)   # now 21:05Z Fri Dec 11, in room and week
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_room_card_shows_week_next_steps_not_the_big_number(tmp_path):
+    s = _demo_during()
+    g = s["windows"]["global"]
+    page = render(tmp_path, s, "now=2026-12-11T21:05:00Z&view=room")
+    assert page["pageError"] is None
+    assert page["otherh"] == "Worldwide, Mon Dec 7 to Sun Dec 13"
+    assert page["other"].startswith("Level %d " % g["levels"]["level"])
+    assert "%d PRs with a clear next step this week" % g["prs_with_outcome"] in page["other"]
+    # room_scope all: the big number already is this count, so the card does not repeat it
+    assert page["big"] == str(s["windows"]["room"]["courts"]["now"]["reviewer"])
+    assert "waiting on a reviewer" not in page["other"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_room_card_keeps_the_world_reviewer_count_with_assigned_scope(tmp_path):
+    s = _demo_during()
+    s["windows"]["room"]["courts"]["scope_id"] = "assigned"
+    g = s["windows"]["global"]
+    page = render(tmp_path, s, "now=2026-12-11T21:05:00Z&view=room")
+    assert page["pageError"] is None
+    assert "%d open PRs waiting on a reviewer" % g["courts"]["now"]["reviewer"] in page["other"]
+    assert "clear next step this week" not in page["other"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize("scope", ["all", "assigned"])
+def test_room_card_before_the_week_says_when_it_starts(tmp_path, scope):
+    # a test run on Fri Dec 4: the worldwide week starts Sun Dec 6, 10:00Z
+    s = _demo_during()
+    s["windows"]["room"]["courts"]["scope_id"] = scope
+    page = render(tmp_path, s, "now=2026-12-04T20:00:00Z&view=room")
+    assert page["pageError"] is None
+    assert page["other"] == "Starts in 38 h 0 min"
+    assert "Level" not in page["other"] and "points" not in page["other"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize("loaded", [True, False])   # the public site has no assignments file
+@pytest.mark.parametrize("now, starts", [
+    ("2026-12-11T21:05:00Z", False),   # during the room
+    ("2026-12-11T23:20:00Z", False),   # after the room
+    ("2026-12-11T18:20:00Z", True),    # before the room
+])
+def test_world_card_shows_room_facts_and_never_assignments(tmp_path, now, starts, loaded):
+    # The world view has no assignments: all PRs are fair game there.
+    s = _demo_during()
+    s["assignments"]["loaded"] = loaded
+    page = render(tmp_path, s, "now=" + now + "&view=world")
+    assert page["pageError"] is None
+    assert page["otherh"] == "PR Prison room, Fri Dec 11 11:00-15:00 PT"
+    assert "assign" not in page["other"].lower() and "loaded yet" not in page["other"]
+    if starts:
+        assert page["other"] == "Starts in 40 min"
+    else:
+        room = s["windows"]["room"]
+        assert page["other"].startswith("Live now" if now < "2026-12-11T23" else "Finished")
+        assert "Level %d " % room["levels"]["level"] in page["other"]
+        assert "%d PRs with a clear next step in the room" % room["prs_with_outcome"] in page["other"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_world_card_follows_the_active_test_room(tmp_path):
+    s = _demo_during()
+    test = json.loads(json.dumps(s["windows"]["room"]))
+    test.update(start="2026-12-04T19:00:00Z", end="2026-12-05T19:00:00Z", prs_with_outcome=2)
+    s["windows"]["test_room"] = test
+    s["room_window"] = "test_room"
+    page = render(tmp_path, s, "now=2026-12-04T20:00:00Z&view=world")
+    assert page["pageError"] is None
+    assert page["otherh"] == "PR Prison room, Fri Dec 4 11:00-Sat 11:00 PT"
+    assert "test" not in (page["otherh"] + page["other"]).lower()
+    assert page["other"].startswith("Live now")
+    assert "2 PRs with a clear next step in the room" in page["other"]
