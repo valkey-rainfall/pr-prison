@@ -55,6 +55,10 @@ ci:
   commits_per_run: 30
 
 pool_size: 8
+# Room view main panel (big number, whose-turn chart, reviewer-court
+# burn-down): "all" counts every open PR in the primary repo, like the world
+# view (default); "assigned" counts only the PRs in assignments.yaml.
+room_scope: all
 history_weeks: 8
 session_log_dir: sessions
 cache_file: cache.json

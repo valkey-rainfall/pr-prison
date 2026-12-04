@@ -38,7 +38,8 @@ human reviewer, on any PR. Points, levels, `levels.series`, `by_repo`,
 victories `inbox_zero` and `year_old_cleared` are NOT limited to
 assigned or pool PRs. Only the assigned-PR numbers are:
 `assigned_total`, `assigned_open_at_start`, `assigned_with_outcome`,
-`courts` of the room window (assigned open PRs),
+`courts` of the room window only with `room_scope: assigned` (the
+default `all` counts all open PRs),
 `turns.assigned_open`, `assignments.*`, the feed flag `assigned`, and
 the `room_clear` victory.
 
@@ -151,8 +152,12 @@ windows.<room|global|pre_meeting>:
                          a process label counts only with a reason, see
                          README decision_recorded)}
   courts                (room and global only) reviewer-court burn-down
-    scope               "assigned open PRs" (room) or "all open PRs in
-                        the primary repo" (global)
+    scope               "all open PRs in the primary repo", or
+                        "assigned open PRs" (room window with
+                        room_scope: assigned)
+    scope_id            "all" or "assigned" (same meaning, for the
+                        page). A state without it is from an older
+                        collector, whose room courts were "assigned".
     now                 {reviewer, author, tsc, merge_ready,
                          possibly_abandoned, draft}; possibly_abandoned =
                          turn abandoned_candidate (not in reviewer)

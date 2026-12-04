@@ -91,3 +91,10 @@ def test_comment_and_size_weight_validation(raw, match):
 def test_example_config_loads():
     cfg = load_config("config.example.yaml")
     assert cfg.primary_repo == "valkey-io/valkey" and cfg.secondary_repos
+
+
+def test_room_scope_defaults_to_all_and_is_validated():
+    assert build_config(BASE).room_scope == "all"
+    assert build_config(dict(BASE, room_scope="assigned")).room_scope == "assigned"
+    with pytest.raises(ValueError, match="room_scope"):
+        build_config(dict(BASE, room_scope="mine"))

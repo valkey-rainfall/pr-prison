@@ -160,8 +160,20 @@ backlog stay primary-repo numbers.
 
 **Scope.** Points, levels and outcome counts include every qualifying
 outcome on every PR in the window, by anyone, assigned or not. Only the
-assigned-PR numbers (`assigned_*`, the room courts, `turns.assigned_open`
-and the `room_clear` victory) are limited to `assignments.yaml`.
+assigned-PR numbers (`assigned_*`, `turns.assigned_open` and the
+`room_clear` victory) are limited to `assignments.yaml`.
+
+**Room view scope** (`room_scope` in `config.yaml`). With `all` (the
+default), the room view's big number, whose-turn chart and reviewer-court
+burn-down count every open PR in the primary repo, like the world view.
+The assigned PRs stay as two facts: "N PRs with a clear next step, of M
+assigned (target 35%)" and "K of M assigned open PRs still waiting on a
+reviewer". No number on the screen is per person. With `assigned`, the
+room courts count only the assigned open PRs, as before: the big number
+reads "Assigned PRs waiting on a reviewer", and without an
+`assignments.yaml` it reads "No assignments loaded yet". Points, levels,
+bounties, rounds and the feed are the same in both. Each scope keeps its
+own burn-down series in the cache, so switching starts a new series.
 
 **Victories** are room-wide milestones, reached once and kept:
 `room_clear` (during the room window, no assigned PR waits on a

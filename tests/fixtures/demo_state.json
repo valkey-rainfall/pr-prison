@@ -31,6 +31,7 @@
    ],
    "courts": {
     "scope": "assigned open PRs",
+    "scope_id": "assigned",
     "now": {"reviewer": 49, "author": 42, "tsc": 14, "merge_ready": 2, "possibly_abandoned": 1, "draft": 2},
     "series": [
      {"t": "2026-12-11T19:00:00Z", "reviewer": 92, "author": 9, "tsc": 14, "merge_ready": 0, "possibly_abandoned": 1, "draft": 2, "to_author": 0, "to_reviewer": 0},
@@ -70,6 +71,7 @@
    ],
    "courts": {
     "scope": "all open PRs in the primary repo",
+    "scope_id": "all",
     "now": {"reviewer": 295, "author": 70, "tsc": 102, "merge_ready": 3, "possibly_abandoned": 17, "draft": 33},
     "series": [
      {"t": "2026-12-06T10:00:00Z", "reviewer": 322, "author": 34, "tsc": 101, "merge_ready": 3, "possibly_abandoned": 17, "draft": 33, "to_author": 0, "to_reviewer": 0},

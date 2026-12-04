@@ -132,6 +132,8 @@ setImmediate(function () { setImmediate(function () {
     rulesNote: hidden("rulesnote") ? null : text("rulesnote"),
     rulesWarn: getById("rulesnote").classList.contains("warn"),
     marksEmpty: getById("marks").classList.contains("empty"),
+    courtsTitle: (getById("courts").children.filter(function (c) {
+      return /^Whose turn/.test(c.textContent || ""); })[0] || {}).textContent || null,
     courtsSvg: getById("courts").children.length, burnSvg: getById("burn").children.length,
     xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
   }));

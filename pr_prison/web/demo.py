@@ -185,10 +185,11 @@ COURT_KEYS = ("reviewer", "author", "tsc", "merge_ready", "possibly_abandoned", 
 PRIMARY = "valkey-io/valkey"
 
 
-def build_demo_state(phase="during", victories=False, rules_error=False):
+def build_demo_state(phase="during", victories=False, rules_error=False, room_scope="all"):
     """Schema 4 demo state. Long series are generated here with fixed seeds,
     so the same phase always gives the same state. rules_error: the rules
-    file is invalid (the page shows a warning)."""
+    file is invalid (the page shows a warning). room_scope: the room courts
+    count "all" open PRs (the collector default) or only the "assigned" ones."""
     now = NOW[phase]
     rng = random.Random(7)
     series = _series(rng, now) if phase != "before" else []
@@ -220,7 +221,7 @@ def build_demo_state(phase="during", victories=False, rules_error=False):
                   {"before": None, "during": 7, "after": 15}[phase],
                   {"before": None, "during": 4, "after": 6}[phase],
                   {"before": None, "during": 9, "after": 21}[phase], 112 if started else None)
-    room["courts"] = {"scope": "assigned open PRs", "now": room_now, "series": series}
+    room["courts"] = {"scope": "assigned open PRs", "scope_id": "assigned", "now": room_now, "series": series}
     room["levels"] = _levels(points, ROOM_LEVELS, room_reached)
     if series:   # the first sample is taken at the room start: the assigned PRs open then
         room["assigned_open_at_start"] = sum(series[0][k] for k in COURT_KEYS)
@@ -242,7 +243,7 @@ def build_demo_state(phase="during", victories=False, rules_error=False):
                  "assigned_with_outcome": with_outcome or 0,
                  "open_at_start": sum(gseries[0][k] for k in COURT_KEYS)})
     glob["by_kind"] = {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3}
-    glob["courts"] = {"scope": "all open PRs in the primary repo",
+    glob["courts"] = {"scope": "all open PRs in the primary repo", "scope_id": "all",
                       # 17 PRs nudged with no author answer: the review found the world total 17 short
                       "now": {"reviewer": 310 - (with_outcome or 0) // 2, "author": 70, "tsc": 102, "merge_ready": 3,
                               "possibly_abandoned": 17, "draft": 33},
@@ -342,6 +343,12 @@ def build_demo_state(phase="during", victories=False, rules_error=False):
     glob["levels"]["series"] = _points_series(glob["levels"], GLOBAL_LEVELS, GLOBAL_START, now, srng)
     gnow = glob["courts"]["now"]
     g_open = sum(gnow.values())   # backlog and turns agree with the world-view courts
+    if room_scope == "all":
+        # All open PRs: the assigned burn-down plus the other open PRs, which
+        # stay at what they are now (gnow minus the assigned PRs now).
+        off = {k: gnow[k] - room_now[k] for k in COURT_KEYS}
+        room["courts"] = {"scope": "all open PRs in the primary repo", "scope_id": "all", "now": dict(gnow),
+                          "series": [dict(p, **{k: p[k] + off[k] for k in COURT_KEYS}) for p in series]}
     state = {
         "schema_version": 4,
         "demo": True,
@@ -418,10 +425,12 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8321, help="loopback port")
     ap.add_argument("--victories", action="store_true", help="add the three demo victories")
     ap.add_argument("--rules-error", action="store_true", help="the rules file is invalid (rules.file_error)")
+    ap.add_argument("--room-scope", choices=("all", "assigned"), default="all",
+                    help="room courts count all open PRs (default) or only the assigned ones")
 
     ap.add_argument("--write", metavar="PATH", help="write the demo state.json and exit")
     args = ap.parse_args(argv)
-    state = build_demo_state(args.phase, args.victories, args.rules_error)
+    state = build_demo_state(args.phase, args.victories, args.rules_error, args.room_scope)
     if args.write:
         Path(args.write).write_text(json.dumps(state, indent=1) + "\n")
         return 0

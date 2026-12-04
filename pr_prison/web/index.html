@@ -9,8 +9,9 @@
    resources are loaded. Sizes scale with the smaller of viewport width and
    height, so 1920x1080 (TV) and 1280x720 (Zoom share) both fit one screen.
    At 1920x1080 the root size is 22px; the smallest text is 0.85rem (about
-   19px). Two views: room (assigned PRs, room window) and world (all open
-   PRs, global window). */
+   19px). Two views: room (room window) and world (global window). Both count
+   all open PRs in the primary repo; with the collector option room_scope:
+   assigned, the room view counts only the assigned PRs. */
 :root{
   color-scheme:dark;
   --bg:#0b0f17; --panel:#151c28; --panel2:#1e2737; --line:#66738a;
@@ -401,17 +402,28 @@ function roomLabel(room) {
   return fmtWk.format(new Date(rs)) + " " + hm(rs) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
 }
 
+// Do the room courts count every open PR (room_scope: all, the default) or only
+// the assigned ones? A state without courts.scope_id comes from a collector
+// that always counted the assigned PRs.
+function roomCountsAll(s) {
+  return ((s.windows.room || {}).courts || {}).scope_id === "all";
+}
 // A view = which window and which numbers it shows.
 function viewModel(s, view) {
   var room = s.windows.room, g = s.windows.global || {};
-  if (view === "room") return {
-    key: "room", w: room, courts: room.courts || {}, levels: room.levels || {},
+  var repoWord = "open PRs in " + (s.primary_repo || "the repo");
+  if (view === "room") return roomCountsAll(s) ? {
+    key: "room", w: room, courts: room.courts || {}, levels: room.levels || {}, allOpen: true,
+    bigLabel: "Open PRs waiting on a reviewer", totalWord: repoWord,
+    startWord: "at " + hm(t(room.start)), levelTitle: "Room level"
+  } : {
+    key: "room", w: room, courts: room.courts || {}, levels: room.levels || {}, allOpen: false,
     bigLabel: "Assigned PRs waiting on a reviewer", totalWord: "assigned",
     startWord: "at " + hm(t(room.start)), levelTitle: "Room level"
   };
   return {
-    key: "world", w: g, courts: g.courts || {}, levels: g.levels || {},
-    bigLabel: "Open PRs waiting on a reviewer", totalWord: "open PRs in " + (s.primary_repo || "the repo"),
+    key: "world", w: g, courts: g.courts || {}, levels: g.levels || {}, allOpen: true,
+    bigLabel: "Open PRs waiting on a reviewer", totalWord: repoWord,
     startWord: "at the start of the week", levelTitle: "Worldwide level", band: room
   };
 }
@@ -528,6 +540,12 @@ function hasAssignments(s) {
   var a = s.assignments || {};
   return a.loaded !== false && (num(a.assigned_total) || 0) > 0;
 }
+// Assigned open PRs now and how many of them wait on a reviewer
+// (turns.assigned_open), or null when the state has no such block.
+function assignedWaiting(s) {
+  var a = (s.turns || {}).assigned_open;
+  return a ? {open: num(a.total), reviewer: num((a.by_turn || {}).reviewer)} : null;
+}
 function assignedTotal(s) {
   var atStart = num(s.windows.room.assigned_open_at_start);
   if (atStart !== null) return {n: atStart, atStart: true};
@@ -537,8 +555,8 @@ function renderMain(vm, ph) {
   var cn = vm.courts.now || {}, series = vm.courts.series || [], w = vm.w;
   var total = 0;
   COURTS.forEach(function (c) { total += num(cn[c[0]]) || 0; });
-  if (vm.key === "room") total = show(assignedTotal(state).n);
-  var big = $("big"), none = vm.key === "room" && !hasAssignments(state);
+  if (!vm.allOpen) total = show(assignedTotal(state).n);
+  var big = $("big"), none = !vm.allOpen && !hasAssignments(state);
   big.classList.toggle("bignote", none);
   $("biglabel").classList.toggle("hidden", none);
   if (none) {
@@ -730,7 +748,7 @@ function drawCourtsChart(vm, ph) {
   var maxV = Math.max.apply(null, [1, nowRow.reduce(function (a, b) { return a + b; }, 0)].concat(sums));
   var unit = maxV > 200 ? 50 : 10;
   maxV = Math.ceil(maxV / unit) * unit;
-  var c = chartFrame($("cchart"), s, vm, ph, maxV, "Whose turn, " + (vm.key === "room" ? "assigned open PRs" : "all open PRs"), true);
+  var c = chartFrame($("cchart"), s, vm, ph, maxV, "Whose turn, " + (vm.allOpen ? "all open PRs" : "assigned open PRs"), true);
   if (c.before || !pts.length) { c.nowLine(); return; }
   var tops = pts.map(function (p) { var acc = 0; return p[1].map(function (v) { acc += v; return acc; }); });
   function edge(i) {   // step edge on top of layer i; i = -1 is the x axis
@@ -892,6 +910,9 @@ function renderLevel(vm, s, ph) {
     if (!hasAssignments(s)) fact("-", "PRs with a clear next step: no assignments loaded yet (target 35%)");
     else fact(show(aw), ao === null ? "PRs with a clear next step, counted from " + hm(t(w.start)) + " (target 35%)"
       : "PRs with a clear next step, of " + ao + " assigned (" + pct + ", target 35%)");
+    // The main panel counts all open PRs; one line keeps the assigned ones in view.
+    var aw2 = assignedWaiting(s);
+    if (vm.allOpen && hasAssignments(s) && aw2) fact(show(aw2.reviewer), "of " + show(aw2.open) + " assigned open PRs still waiting on a reviewer");
     fact(show(num(dec.decided)), "TSC decisions recorded (target 25)");
     fact(show(num(w.rereviews)), "re-reviews after author replies");
     var pre = s.windows.pre_meeting;
@@ -1171,7 +1192,9 @@ function renderBottom(s, vm) {
     item(show(num((wc.now || {}).reviewer)), "open PRs waiting on a reviewer" + (gStart === null ? "" : " (" + gStart + " at start)"));
   } else {
     $("otherh").textContent = "PR Prison room, " + day(t(room.start)) + " " + hm(t(room.start)) + "-" + hm(t(room.end)) + " " + TZ_LABEL;
-    if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()) + "; " + show(num((wc.now || {}).reviewer)) + " assigned PRs waiting on a reviewer now");
+    var rw = assignedWaiting(s);
+    if (ph === "before") item("Starts", "in " + dur(t(room.start) - now()) +
+      (hasAssignments(s) && rw ? "; " + show(rw.reviewer) + " assigned PRs waiting on a reviewer now" : ""));
     else {
       item(ph === "during" ? "Live now" : "Finished", "");
       var roomPts = num(lv.points) === null ? null : Math.floor(lv.points);

@@ -432,12 +432,13 @@ def render(tmp_path, state, query):
     return json.loads(out.stdout)
 
 
-def collector_state(tmp_path, assignments=True):
+def collector_state(tmp_path, assignments=True, room_scope=None):
     """A state.json built by the collector's own code path: the poller test harness
     (fake GitHub, real Collector.poll and metrics), so page and collector cannot drift apart."""
     import test_poller as tp
     clock = tp.Clock(tp.m(60))
-    gql, _, collector = tp.make(tmp_path, clock, tp.ASSIGN if assignments else None)
+    gql, _, collector = tp.make(tmp_path, clock, tp.ASSIGN if assignments else None,
+                                extra={"room_scope": room_scope} if room_scope else None)
     tp.seed(gql)
     return collector.poll(force_full=True), tp.iso(tp.m(60))
 
@@ -467,7 +468,15 @@ def test_page_renders_a_state_built_by_the_collector(tmp_path):
     assert room["pageError"] is None and room["loadError"] is None and room["fetched"] == ["state.json"]
     courts = state["windows"]["room"]["courts"]["now"]
     assert room["big"] == str(courts["reviewer"]) and not room["bigNote"]
-    assert room["biglabel"] == "Assigned PRs waiting on a reviewer"
+    # room_scope all (default): the room view counts every open PR, like the world view
+    assert courts == state["windows"]["global"]["courts"]["now"]
+    assert room["biglabel"] == "Open PRs waiting on a reviewer"
+    assert room["bigsub"].startswith("of %d open PRs in o/core" % sum(courts.values()))
+    assert room["courtsTitle"] == "Whose turn, all open PRs"
+    # the assigned PRs stay as two facts: the 35% milestone and one waiting line
+    a = state["turns"]["assigned_open"]
+    assert "assigned (" in room["facts"] and "target 35%" in room["facts"]
+    assert "%dof %d assigned open PRs still waiting on a reviewer" % (a["by_turn"]["reviewer"], a["total"]) in room["facts"]
     assert room["lvl"] == "Level %d" % state["windows"]["room"]["levels"]["level"]
     for label in ("ready to merge", "reviewer", "author", "TSC", "possibly abandoned", "draft"):
         assert label in room["legend"]
@@ -560,13 +569,38 @@ def test_feed_shows_bounty_and_template_nudges(tmp_path):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_room_without_assignments_shows_no_big_zero(tmp_path):
-    state, now = collector_state(tmp_path, assignments=False)
+    # room_scope assigned: without assignments the room numbers mean nothing yet
+    state, now = collector_state(tmp_path, assignments=False, room_scope="assigned")
     assert state["assignments"]["loaded"] is False
     room = render(tmp_path, state, "now=" + now)
     assert room["pageError"] is None
     assert room["big"] == "No assignments loaded yet" and room["bigNote"] and room["biglabelHidden"]
     assert "no assignments loaded yet" in room["facts"]
     assert "of 0 assigned" not in room["facts"] + room["bigsub"]
+    # room_scope all: the big number counts every open PR, assignments or not
+    (tmp_path / "all").mkdir()
+    state, now = collector_state(tmp_path / "all", assignments=False)
+    room = render(tmp_path, state, "now=" + now)
+    assert room["big"] == str(state["windows"]["room"]["courts"]["now"]["reviewer"]) and not room["bigNote"]
+    assert room["biglabel"] == "Open PRs waiting on a reviewer"
+    assert "no assignments loaded yet" in room["facts"] and "still waiting" not in room["facts"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_room_scope_assigned_page_counts_assigned_prs(tmp_path):
+    state, now = collector_state(tmp_path, room_scope="assigned")
+    courts = state["windows"]["room"]["courts"]["now"]
+    assert state["windows"]["room"]["courts"]["scope_id"] == "assigned"
+    room = render(tmp_path, state, "now=" + now)
+    assert room["pageError"] is None
+    assert room["big"] == str(courts["reviewer"])
+    assert room["biglabel"] == "Assigned PRs waiting on a reviewer"
+    assert room["bigsub"].startswith("of %d assigned" % state["windows"]["room"]["assigned_open_at_start"])
+    assert room["courtsTitle"] == "Whose turn, assigned open PRs"
+    assert "still waiting" not in room["facts"]   # the main panel already shows them
+    # a state from an older collector (no scope_id) counted the assigned PRs
+    del state["windows"]["room"]["courts"]["scope_id"]
+    assert render(tmp_path, state, "now=" + now)["biglabel"] == "Assigned PRs waiting on a reviewer"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -600,15 +634,20 @@ def test_assigned_total_has_one_source():
 def test_demo_assigned_numbers_agree(make, phase):
     s = make()
     room = s["windows"]["room"]
-    open_now = sum(room["courts"]["now"].values())
-    assert s["assignments"]["assigned_open_now"] == open_now == s["turns"]["assigned_open"]["total"]
+    open_now = s["turns"]["assigned_open"]["total"]
+    assert s["assignments"]["assigned_open_now"] == open_now
+    if room["courts"]["scope_id"] == "assigned":
+        assert sum(room["courts"]["now"].values()) == open_now
+    else:   # room_scope all: the room courts are the world courts
+        assert room["courts"]["now"] == s["windows"]["global"]["courts"]["now"]
     if phase == "before":
         assert room["assigned_open_at_start"] is None
     else:
-        # the first sample is taken at the room start: it holds exactly the assigned PRs open then
         first = room["courts"]["series"][0]
         assert first["t"] == room["start"]
-        assert sum(first[k] for k in room["courts"]["now"]) == room["assigned_open_at_start"]
+        if room["courts"]["scope_id"] == "assigned":
+            # the first sample is taken at the room start: it holds exactly the assigned PRs open then
+            assert sum(first[k] for k in room["courts"]["now"]) == room["assigned_open_at_start"]
         assert open_now <= room["assigned_open_at_start"] <= s["assignments"]["assigned_total"]
     # world side: all open PRs agree between courts, backlog and turns
     g = s["windows"]["global"]
