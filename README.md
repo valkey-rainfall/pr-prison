@@ -378,6 +378,27 @@ plus the poll and the Pages build). A room screen that needs fresher data
 shows `pr-prison serve` on 127.0.0.1 instead (about 2 minutes old); see
 `docs/runbook.md`.
 
+## Page options
+
+URL parameters of the room screen (they can be combined with `&`):
+
+- `?view=room` or `?view=world`: fix the view (default: room during the
+  room window, world at other times).
+- `?theme=light`: light colours (default: dark).
+- `?theme=prison`: the opt-in prison theme. Labels only: the same data,
+  numbers and layout, for example "Visit" (reviewer) in the legend,
+  "Back with the author", "Cell Block C" for level 3 and "Release log
+  (recent outcomes)". Most labels keep the plain word in brackets. Chart
+  text stays plain, except "Level 3" -> "Block C". Data text (PR numbers
+  and titles, repo names, the commentary) never changes.
+- `?theme=plain`: force the plain labels.
+- `?theme=prison,light`: both.
+
+On the page, the T key switches plain/prison without a reload (not while
+typing in a field; no other key is used). The browser remembers that
+choice (localStorage `prp-theme`); a `?theme=prison` or `?theme=plain` in
+the URL wins over it. The default is plain.
+
 ## state.json
 
 See `docs/state-schema.md`.

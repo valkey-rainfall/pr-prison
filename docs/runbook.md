@@ -419,6 +419,19 @@ git push origin session-log-dec11
 gh pr create --repo valkey-rainfall/pr-prison --base main --fill
 ```
 
+### Prison theme on the day (optional)
+
+The plain page is the default. To use the prison theme on the room
+screen, add `theme=prison` to its URL, for example
+http://127.0.0.1:8321/?view=room&theme=prison (with light colours:
+`&theme=prison,light`). Or click the page and press T: it switches
+plain/prison at once and the browser keeps the choice after a reload.
+To go back, press T again, or open the URL with `theme=plain`. A theme
+in the URL always wins over the T choice, so a kiosk started with
+`theme=prison` comes back in the prison theme after a restart. The theme
+changes labels only; all numbers are the same. Check the header after
+the switch: on a 1280 px screen the window label may end in "...".
+
 ### Dec 25: quality check
 
 Goal: no PR merged during the meeting was reverted or needed a follow-up
