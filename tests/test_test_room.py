@@ -26,6 +26,8 @@ def test_config_test_room_is_optional_and_validated():
     assert iso(cfg.test_room_start) == "2026-12-08T16:00:00Z" and iso(cfg.test_room_end) == "2026-12-09T16:00:00Z"
     for bad, match in ((dict(start=TEST["start"]), "both start and end"),
                        (dict(TEST, extra=1), "start and end"),
+                       ("x", "must be a mapping"),
+                       ([TEST["start"], TEST["end"]], "must be a mapping"),
                        (dict(start=TEST["end"], end=TEST["start"]), "end must be after"),
                        (dict(start=TEST["start"], end="2026-12-11T12:00:00-08:00"), "before the room window")):
         with pytest.raises(ValueError, match=match):
@@ -143,3 +145,75 @@ def test_page_room_view_shows_the_test_run(tmp_path):
     # an older state without room_window keeps the meeting room
     del state["room_window"]
     assert render(tmp_path, state, "now=" + now + "&view=room")["win"].startswith("Fri Dec 11")
+
+
+def test_test_run_boundaries_are_half_open(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    assert collector(tmp_path / "a", m(0)).poll(force_full=True)["room_window"] == "test_room"
+    assert collector(tmp_path / "b", m(240)).poll(force_full=True)["room_window"] == "room"
+
+
+def restart(tmp_path, at, test_room):
+    """A new Collector on the same cache, as after a restart of serve or poll."""
+    overrides = {"room_start": iso(m(600)), "room_end": iso(m(840)),
+                 "global_start": iso(m(-60 * 24)), "global_end": iso(m(60 * 24))}
+    extra = {"windows": {"test_room": test_room}} if test_room else None
+    gql, rest, c = make(tmp_path, Clock(at), ASSIGN, overrides=overrides, extra=extra)
+    seed(gql)
+    return c
+
+
+def persisted(tmp_path):
+    return json.loads((tmp_path / "cache.json").read_text())["persisted"]
+
+
+def keep_parts(p):
+    """Everything in the cache that is not the test run's own."""
+    return {"backlog": p["series"]["backlog"], "courts_global": p["series"].get("courts_global"),
+            "courts_room_all": p["series"].get("courts_room_all"),
+            "levels": {k: v for k, v in p["levels"].items() if k != "test_room"},
+            "victories": p["victories"]}
+
+
+TEST_KEYS = ("courts_test_room_all", "courts_test_room")
+
+
+def test_turning_the_test_run_on_keeps_the_global_and_backlog_series(tmp_path):
+    restart(tmp_path, m(-120), None).poll(force_full=True)
+    restart(tmp_path, m(-60), None).poll(force_full=True)
+    before = keep_parts(persisted(tmp_path))
+    assert len(before["backlog"]) == 2 and len(before["courts_global"]["series"]) == 2
+    restart(tmp_path, m(-50), {"start": iso(m(0)), "end": iso(m(240))}).poll(force_full=True)
+    after = persisted(tmp_path)
+    assert after["series"]["backlog"][:2] == before["backlog"]
+    assert after["series"]["courts_global"]["series"][:2] == before["courts_global"]["series"]
+    assert len(after["series"]["courts_global"]["series"]) >= 2
+
+
+def test_a_restart_with_the_same_test_run_keeps_its_state(tmp_path):
+    test = {"start": iso(m(0)), "end": iso(m(240))}
+    restart(tmp_path, m(60), test).poll(force_full=True)
+    first = persisted(tmp_path)
+    state = restart(tmp_path, m(90), test).poll(force_full=True)
+    assert state["windows"]["test_room"]["levels"]["points"] == 2.0
+    after = persisted(tmp_path)
+    assert after["scored"]["test_room"] == first["scored"]["test_room"]
+    assert after["series"]["courts_test_room_all"]["series"][:1] == first["series"]["courts_test_room_all"]["series"]
+
+
+@pytest.mark.parametrize("new_test", [{"start": iso(m(30)), "end": iso(m(240))}, None])
+def test_moving_or_removing_the_test_run_resets_only_its_entries(tmp_path, new_test):
+    restart(tmp_path, m(60), {"start": iso(m(0)), "end": iso(m(240))}).poll(force_full=True)
+    before = persisted(tmp_path)
+    assert before["scored"]["test_room"] and before["series"]["courts_test_room_all"]
+    kept = keep_parts(before)
+    # load the cache only (no poll), so nothing new is sampled
+    c = restart(tmp_path, m(60), new_test)
+    p = c.cache["persisted"]
+    for part in ("levels", "counted", "scored", "points_series"):
+        assert "test_room" not in p[part]
+    assert not any(k in p["series"] for k in TEST_KEYS)
+    assert keep_parts(p) == kept
+    for part in ("counted", "scored", "points_series"):
+        assert {k for k in p[part]} == {k for k in before[part] if k != "test_room"}

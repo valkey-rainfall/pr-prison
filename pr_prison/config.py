@@ -145,21 +145,21 @@ def build_config(raw, now=None, overrides=None):
             raise ValueError(f"bad repo name {r!r}, expected owner/name")
 
     windows = _merge(DEFAULT_WINDOWS, raw.get("windows"), "windows")
+    test = windows.get("test_room")
+    if test is not None:
+        if not isinstance(test, dict) or set(test) - {"start", "end"}:
+            raise ValueError("windows.test_room must be a mapping with start and end")
+        if not (test.get("start") and test.get("end")):
+            raise ValueError("windows.test_room needs both start and end")
     times = {
         "room_start": (windows.get("room") or {}).get("start"),
         "room_end": (windows.get("room") or {}).get("end"),
         "global_start": (windows.get("global") or {}).get("start"),
         "global_end": (windows.get("global") or {}).get("end"),
         "assignments_sent": windows.get("assignments_sent"),
-        "test_room_start": (windows.get("test_room") or {}).get("start"),
-        "test_room_end": (windows.get("test_room") or {}).get("end"),
+        "test_room_start": (test or {}).get("start"),
+        "test_room_end": (test or {}).get("end"),
     }
-    if windows.get("test_room") is not None:
-        test = windows["test_room"]
-        if not isinstance(test, dict) or set(test) - {"start", "end"}:
-            raise ValueError("windows.test_room must be a mapping with start and end")
-        if not (test.get("start") and test.get("end")):
-            raise ValueError("windows.test_room needs both start and end")
     for key, value in (overrides or {}).items():
         if value is not None:
             times[key] = value
