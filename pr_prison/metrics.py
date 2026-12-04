@@ -13,7 +13,6 @@ import dataclasses
 from .outcomes import (
     COUNTED_KINDS,
     counted_outcome,
-    is_decision,
     outcome_events,
     outcomes_in_window,
     template_hashes,
@@ -29,7 +28,6 @@ from .rules import (
     has_human_review,
     in_window,
     iso,
-    labels_at,
     size_weight,
     ts,
     was_open_at,
@@ -84,12 +82,6 @@ def open_set_at(t, open_prs, details):
     return out
 
 
-def _labels_at(n, t, open_prs, details):
-    if n in details:
-        return labels_at(details[n], t)
-    return set(open_prs.get(n, {}).get("labels") or [])
-
-
 def pr_key(repo, number, primary):
     """Key of a PR in the persisted maps: the number for the primary repo
     (as before), "owner/name#number" for a secondary repo."""
@@ -103,8 +95,7 @@ def event_score(entry, o, pr, policy):
     """What one outcome event earned: its locked entry, or 0 points."""
     if entry:
         return {k: entry.get(k) for k in SCORE_KEYS}
-    weight = 1.0 if o["kind"] == "decision_recorded" else size_weight(pr, policy)
-    return {"points": 0.0, "round": None, "weight": weight, "base": 0.0, "bounty": 1.0, "effort": 0.0,
+    return {"points": 0.0, "round": None, "weight": size_weight(pr, policy), "base": 0.0, "bounty": 1.0, "effort": 0.0,
             "neglect": 0.0, "version": None}
 
 
@@ -182,7 +173,7 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
     """Metrics for one window. ctx: (cfg, book, index, template hashes). persisted
     (mutated): series, levels, counted, scored, points_series.
 
-    prs_with_outcome, by_kind and the assignment and decision numbers are
+    prs_with_outcome, by_kind and the assignment numbers are
     for the primary repo. Points and levels are summed over every
     configured repo (owner decision); by_repo splits them. Counted PRs and
     scored rounds are persisted, so neither ever drops.
@@ -193,8 +184,15 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
     t0 = min(start, now)
     open_at_start = open_set_at(t0, open_prs, details)
 
-    counted = {k: dict(o, at=ts(o["at"])) for k, o in (persisted["counted"].get(name) or {}).items()}
-    scored = dict(persisted["scored"].get(name) or {})
+    # A cache written before TSC decisions were dropped (2026-12-04) can hold
+    # decision_recorded outcomes and "decision" entries: drop them, so they
+    # neither count nor earn points (a PR with another outcome is counted again).
+    # Any other counted kind this code does not know (for example from a newer
+    # version) is dropped the same way, so an old or new cache never crashes it.
+    counted = {k: dict(o, at=ts(o["at"])) for k, o in (persisted["counted"].get(name) or {}).items()
+               if o["kind"] in COUNTED_KINDS}
+    scored = {k: kept for k, rs in (persisted["scored"].get(name) or {}).items()
+              if (kept := [e for e in rs if e.get("kind") != "decision"])}
     events, nudges, rereviews, all_outcomes = [], 0, 0, {}
     if now >= start:
         block_templates = templates_in(ctx[3], data_records(cfg, details, secondary), start, end)
@@ -215,9 +213,6 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
     assigned_set = set(assigned)
     assigned_scope = assigned_set & open_at_start
 
-    pending = {n for n in open_at_start if PENDING_LABEL in _labels_at(n, t0, open_prs, details)}
-    decided = {n for n in pending if any(is_decision(o) for o in all_outcomes.get(n, []))}
-
     block = {
         "start": iso(start),
         "end": iso(end),
@@ -232,7 +227,6 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
         "assigned_open_at_start": len(assigned_scope),
         "assigned_with_outcome": len(assigned_scope & set(primary)),
         "open_at_start": len(open_at_start) if now >= start else None,
-        "decisions": {"pending_at_start": len(pending), "decided": len(decided)},
     }
 
     if name in ROOM_LIKE + ("global",):

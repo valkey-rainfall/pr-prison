@@ -25,22 +25,22 @@ from .rules import (
 )
 
 OUTCOME_KINDS = ("merged_after_review", "review_given", "comment_given", "closed_with_reason",
-                 "decision_recorded", "nudged")
-# Kinds that count toward the main numbers and levels. "nudged" is shown
-# but never counted (owner decision).
-COUNTED_KINDS = OUTCOME_KINDS[:5]
-# Counted kinds that form review rounds. decision_recorded earns its own
-# point instead (owner decision).
+                 "blocked_with_reason", "sent_to_tsc", "nudged")
+# Kinds that count toward the main numbers (a clear next step). "nudged"
+# is shown but never counted (owner decision).
+COUNTED_KINDS = OUTCOME_KINDS[:6]
+# Counted kinds that form review rounds and earn points.
+# blocked_with_reason and sent_to_tsc count as a clear next step but earn
+# no points (owner decision, 2026-12-04): finding that a PR is blocked or
+# needs a TSC decision is a resolution, recording the TSC decision itself
+# (major-decision-approved / -deferred) is not tracked at all. The TSC
+# court in rules.classify_turn is separate and unchanged.
 ROUND_KINDS = {"merged_after_review", "review_given", "comment_given", "closed_with_reason"}
 
-DECISION_LABELS = {
-    "major-decision-approved",
-    "major-decision-deferred",
-}
 # Process labels. They record that the PR is blocked, which the owner
-# counts as a clear next step ("blocked" in KR kd82b0da0). Like the
-# pending label, they count only with a reason: a non-author human
-# comment within EXPLAIN_WINDOW, and a labeler who is not the author.
+# counts as a clear next step ("blocked" in KR kd82b0da0). They and the
+# pending label count only with a reason: a non-author human comment
+# within EXPLAIN_WINDOW, and a labeler who is not the author.
 PROCESS_LABELS = {
     "stalled",
     "needs-doc-pr",
@@ -48,8 +48,8 @@ PROCESS_LABELS = {
 }
 # Close reasons that explain themselves without a comment.
 SELF_EXPLAINING_CLOSE = {"DUPLICATE"}
-# The comment that explains a close (S5) or a pending decision (N4) must
-# be this close to the close / label event.
+# The comment that explains a close (S5), a process label or the pending
+# label (N4) must be this close to the close / label event.
 EXPLAIN_WINDOW = timedelta(hours=24)
 EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
@@ -151,23 +151,22 @@ def _closed_event(pr, policy):
     return {"kind": "closed_with_reason", "at": closed_at, "substantive": any(reasons)}
 
 
-def _decision_events(pr, start, end, policy):
-    """decision_recorded: a human adds a decision label; or adds the
-    pending label with a non-author human comment within EXPLAIN_WINDOW
-    of the label event (N4); or a human who is not the author adds a
-    process label with such a comment."""
+def _label_events(pr, start, end, policy):
+    """blocked_with_reason (a process label) and sent_to_tsc (the pending
+    label, N4): a human who is not the author adds the label, with a
+    non-author human comment within EXPLAIN_WINDOW of the label event."""
     author, bots, out = pr.get("author", ""), policy.bots, []
-    comments = [t for t, who, kind, _ in _comment_items(pr, policy) if is_human_other(who, kind, author, bots)]
+    comments = [t for t, who, who_type, _ in _comment_items(pr, policy) if is_human_other(who, who_type, author, bots)]
     for e in pr.get("events") or []:
-        if e["type"] != "labeled" or not in_window(e["at"], start, end):
+        label = e.get("label")
+        kind = "sent_to_tsc" if label == PENDING_LABEL else "blocked_with_reason" if label in PROCESS_LABELS else None
+        if e["type"] != "labeled" or not kind or not in_window(e["at"], start, end):
             continue
-        if is_bot(e.get("actor"), e.get("actor_type"), bots):
+        if is_bot(e.get("actor"), e.get("actor_type"), bots) or e.get("actor") == author:
             continue
-        label, t = e.get("label", ""), ts(e["at"])
-        explained = any(abs(c - t) <= EXPLAIN_WINDOW for c in comments)
-        process = label in PROCESS_LABELS and explained and e.get("actor") != author
-        if label in DECISION_LABELS or process or (label == PENDING_LABEL and explained):
-            out.append({"kind": "decision_recorded", "at": t, "label": label})
+        t = ts(e["at"])
+        if any(abs(c - t) <= EXPLAIN_WINDOW for c in comments):
+            out.append({"kind": kind, "at": t, "label": label})
     return out
 
 
@@ -211,7 +210,7 @@ def outcome_events(pr, start, end, policy, shown=True):
     closed_at = ts(pr.get("closed_at"))
     if pr.get("state") == "CLOSED" and not merged_at and closed_at and start <= closed_at < end:
         found.append(_closed_event(pr, policy))
-    found.extend(_decision_events(pr, start, end, policy))
+    found.extend(_label_events(pr, start, end, policy))
     return sorted((o for o in found if o), key=lambda o: (o["at"], OUTCOME_KINDS.index(o["kind"])))
 
 
@@ -252,10 +251,9 @@ def review_rounds(pr, start, end, policy):
     the window (a round event before start with no author response since)
     is not counted again inside the window (N3). Round k in the window is
     worth w * first_round * round_ratio**(k-1), w = rules.size_weight (1
-    when off). The first decision_recorded event earns decision_points on
-    its own, outside the rounds. A PR's total in a window is capped at
-    pr_cap * w (policy fields).
-    Returns [{kind: "round"|"decision", round, at, event, weight, points}]
+    when off). A PR's total in a window is capped at pr_cap * w (policy
+    fields). blocked_with_reason and sent_to_tsc events earn nothing.
+    Returns [{kind: "round", round, at, event, weight, points}]
     in time order; event is the outcome kind that earned the entry,
     points are already capped.
     """
@@ -264,10 +262,6 @@ def review_rounds(pr, start, end, policy):
                 "value": w * policy.first_round * policy.round_ratio ** k,
                 "substantive": bool(e.get("substantive")), "text_hash": e.get("text_hash") or ""}
                for k, e in enumerate(_round_starts(pr, start, end, policy))]
-    decisions = [o for o in outcome_events(pr, start, end, policy, shown=False) if o["kind"] == "decision_recorded"]
-    if decisions:
-        entries.append({"kind": "decision", "round": None, "at": decisions[0]["at"], "event": "decision_recorded",
-                        "weight": 1.0, "value": policy.decision_points})
     total, cap = 0.0, policy.pr_cap * w
     for e in sorted(entries, key=lambda e: e["at"]):
         e["points"] = max(0.0, min(e.pop("value"), cap - total))
@@ -282,10 +276,3 @@ def counted_outcome(outcomes):
         if o["kind"] in COUNTED_KINDS:
             return o
     return None
-
-
-def is_decision(outcome):
-    """Does this outcome record a core-team decision on a pending PR?"""
-    if outcome["kind"] in ("merged_after_review", "closed_with_reason"):
-        return True
-    return outcome["kind"] == "decision_recorded" and outcome.get("label") != PENDING_LABEL

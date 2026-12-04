@@ -213,8 +213,19 @@ server on 127.0.0.1; none binds to 0.0.0.0 or opens a port to the network.
 | (c) Pi runs the collector | The Pi runs `pr-prison serve` with a read-only token; its kiosk shows http://127.0.0.1:8321/?view=room | about 2 minutes | the Pi and its network, not Pages |
 
 The room view counts all open PRs in valkey-io/valkey by default
-(`room_scope: all` in `config.yaml`); the assigned PRs show as the 35%
-line and one "still waiting on a reviewer" line. To show only the
+(`room_scope: all` in `config.yaml`); the assigned PRs show as one
+"still waiting on a reviewer" line. The page shows no clear-next-step
+share or target; read it from `windows.room.assigned_with_outcome` and
+`assigned_open_at_start` in `state.json` if you need it. TSC decisions
+(major-decision-approved / -deferred) are not tracked; a PR sent to the
+TSC with a reason (major-decision-pending plus a comment) or labeled
+blocked with a reason counts as a clear next step with 0 points (README,
+"The clear-next-step rule"). An old `rules.yaml` that still sets
+`points.decision` loads fine; the value is ignored. Reverting PR #20
+needs the Actions collector cache dropped (delete the pr-prison-cache-*
+caches under Actions > Caches): older code crashes on the new
+`sent_to_tsc` and `blocked_with_reason` entries, and test-run points
+and levels then restart from zero. To show only the
 assigned PRs on the main panel, set `room_scope: assigned` before the
 first poll of the day (the burn-down then starts its own series).
 

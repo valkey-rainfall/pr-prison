@@ -21,7 +21,8 @@ class TestBuildRules:
     def test_defaults(self):
         r = build_rules({})
         p = r.policy
-        assert (p.first_round, p.round_ratio, p.decision_points, p.pr_cap) == (1.0, 0.5, 1.0, 2.0)
+        assert (p.first_round, p.round_ratio, p.pr_cap) == (1.0, 0.5, 2.0)
+        assert not hasattr(p, "decision_points")
         assert p.comment_accounts == frozenset({"rainsupreme"}) and p.comment_markers == ("robo-rain",)
         assert p.template_min_prs == 3
         assert "coderabbitai" in p.bots and p.stale_days == 14
@@ -30,6 +31,12 @@ class TestBuildRules:
         assert (b.enabled, b.k, b.neglect_cap, b.core_bonus, b.list_min) == (True, 352.0, 2.0, 0.2, 1.5)
         assert "src/commands.def" in b.effort_paths("valkey-io/valkey")["ignore"]
         assert b.effort_paths("valkey-io/valkey-doc") == {"ignore": [], "half": [], "core": []}
+
+    def test_old_decision_points_key_loads_and_is_ignored(self):
+        p = build_rules({"points": {"first_round": 2.0, "decision": 5.0}}).policy
+        assert (p.first_round, p.round_ratio, p.pr_cap) == (2.0, 0.5, 2.0)
+        with pytest.raises(ValueError):
+            build_rules({"points": {"bogus": 1.0}})
 
     def test_values(self):
         r = build_rules({"points": {"per_pr_cap": 3, "round_ratio": 1}, "bot_comment_accounts": ["Me"],
@@ -96,6 +103,13 @@ class TestRuleBook:
         assert store["versions"][1]["changed"] == ["author_stale_days", "points"]
         assert book.changed_at() == "2026-12-11T19:03:00Z"
         assert book.rules(1).policy.stale_days == 7
+
+    def test_old_file_with_decision_points_loads_without_error(self, tmp_path):
+        f = tmp_path / "rules.yaml"
+        write(f, "points:\n  first_round: 1.0\n  decision: 1.0\n  per_pr_cap: 3.0\n", 1000)
+        book = RuleBook({}, str(f), {}, m(0))
+        assert book.errors == [] and book.file_error is None
+        assert book.current.policy.pr_cap == 3.0
 
     def test_invalid_file_keeps_old_rules_and_records_an_error(self, tmp_path):
         f = tmp_path / "rules.yaml"

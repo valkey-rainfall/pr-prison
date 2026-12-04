@@ -35,7 +35,8 @@ during that window:
 | review_given | any submitted review by a human who is not the PR author: APPROVED, CHANGES_REQUESTED, DISMISSED, or COMMENTED with a body or a new inline thread. No length test |
 | comment_given | a substantial issue comment or review-thread reply (a COMMENTED review with no body whose inline comments are all replies) by a human non-author: at least `substantial_comment_min_chars` (80) characters without quoted (`>`) lines, or a ```` ```suggestion ```` block with at least one non-blank line |
 | closed_with_reason | closed unmerged by a human, with a comment or review by the closer or by a non-author human within 24 h before the close, or closed as DUPLICATE |
-| decision_recorded | a human adds major-decision-approved or major-decision-deferred; or adds major-decision-pending with a non-author human comment within 24 h of the label event; or a human who is not the PR author adds stalled, needs-doc-pr or client-changes-needed with a non-author human comment within 24 h of the label event |
+| blocked_with_reason | a human who is not the PR author adds stalled, needs-doc-pr or client-changes-needed, and a non-author human comments (or reviews with a body) within 24 h of the label event. Counted, 0 points |
+| sent_to_tsc | a human who is not the PR author adds major-decision-pending, and a non-author human comments (or reviews with a body) within 24 h of the label event. Counted, 0 points |
 | nudged | shown only, never counted: a short (not substantial) human comment or reply on an inactive PR (turn needs_nudge, or nothing happened on it for `author_stale_days`). Short comments on active PRs are ignored |
 
 Whose turn uses a narrower test than review_given: CHANGES_REQUESTED, or
@@ -46,6 +47,20 @@ never changes the turn. Whether a review is all replies, and how long
 the replies are, is looked up once per review by id (see
 `fetch.fetch_review_threads`; reply bodies are reduced to a length),
 because reading `replyTo` in the main query costs 14 times more.
+
+**TSC decisions are not tracked** (owner decision, 2026-12-04). The TSC
+recording its decision (major-decision-approved or
+major-decision-deferred) is no outcome, earns no points and is in no
+count. Finding that a PR is blocked or needs a TSC decision, with a
+reason, is a clear next step (blocked_with_reason, sent_to_tsc) but
+earns no points; the explaining comment scores through the normal
+review-round rules when it qualifies. The TSC court in the whose-turn
+chart and burn-down is unchanged.
+
+So a PR has a **clear next step** in a window (`prs_with_outcome`,
+`assigned_with_outcome`) when it got any of: merged_after_review,
+review_given, comment_given, closed_with_reason, blocked_with_reason or
+sent_to_tsc. nudged never counts.
 
 "Human" means not a bot: not in the `bots` list, not ending in `[bot]`,
 and not a GraphQL actor of type Bot. A PR counts once per window
@@ -85,13 +100,13 @@ with no author response in between. A new round starts after the
 author responds. A round that began before the window (such an event
 before the window start and no author response since) earns nothing
 again inside the window. Round k is worth `first_round` x
-`round_ratio`^(k-1) points (1, 0.5, 0.25, ...); the first
-decision_recorded on a PR earns `decision` (1.0) on its own; the total
-is capped at `per_pr_cap` (2.0) per PR per window (rules key `points`). With `size_weight: on` (PENDING an owner
+`round_ratio`^(k-1) points (1, 0.5, 0.25, ...); blocked_with_reason and
+sent_to_tsc earn nothing; the total is capped at `per_pr_cap` (2.0) per PR per window (rules key `points`). With `size_weight: on` (PENDING an owner
 decision, default off) rounds and the cap are multiplied by a size
 weight from additions + deletions (<50: 1, 50-299: 1.5, 300-999: 2,
-1000 and more: 3; `size_weight_bands`); the decision point is not
-weighted. Each scored round is locked in the cache when it is first
+1000 and more: 3; `size_weight_bands`). There is no decision point: a
+rules file that still sets `points.decision` loads fine and the value
+is ignored, with no warning. Each scored round is locked in the cache when it is first
 scored, so its points never change, with one exception: copies of a
 template comment (see above). Levels never end:
 step k costs `first_step * ratio^(k-1)` points (room 10, 15, 22.5, ...
@@ -120,7 +135,7 @@ moment of the review, and that number is locked into the round:
   distinct PRs reviewed in the last 8 weeks / 2); `neglect_cap` is 2, so
   multipliers stay in 1.0 - 4.0.
 - Only PRs in the reviewer's court get a bounty. needs_nudge PRs and PRs
-  in any other court get 1.0. Decision points are never multiplied.
+  in any other court get 1.0.
 - `bounty_requires_substance` (default false). When true, the bounty applies only to
   a review with at least one inline comment or a body of at least
   `substantial_comment_min_chars`, or to a substantial comment. An empty
@@ -166,9 +181,11 @@ assigned-PR numbers (`assigned_*`, `turns.assigned_open` and the
 **Room view scope** (`room_scope` in `config.yaml`). With `all` (the
 default), the room view's big number, whose-turn chart and reviewer-court
 burn-down count every open PR in the primary repo, like the world view.
-The assigned PRs stay as two facts: "N PRs with a clear next step, of M
-assigned (target 35%)" and "K of M assigned open PRs still waiting on a
-reviewer". No number on the screen is per person. With `assigned`, the
+The assigned PRs stay as one fact: "K of M assigned open PRs still
+waiting on a reviewer". The page shows no clear-next-step share and no
+target (the owner tracks that milestone privately from
+`assigned_with_outcome` in `state.json`). No number on the screen is per
+person. With `assigned`, the
 room courts count only the assigned open PRs, as before: the big number
 reads "Assigned PRs waiting on a reviewer", and without an
 `assignments.yaml` it reads "No assignments loaded yet". Points, levels,

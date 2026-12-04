@@ -11,6 +11,16 @@ not configured), and `test_room` (only when `windows.test_room` is
 configured: a test run before the meeting, with the same fields as
 `room`). Windows are half-open: start <= t < end.
 
+Changes within version 4 (2026-12-04, owner decision: TSC decisions are
+not tracked): outcome kind `decision_recorded` and the window block
+`decisions` are gone, and there is no decision point (rules key
+`points.decision` is ignored if set). New counted kinds
+`blocked_with_reason` and `sent_to_tsc` (see by_kind), which earn no
+points. The schema version stays 4: a reader that looks for `decisions`
+finds it missing, which an older state could already be, and unknown
+kinds keep their raw name. The TSC court (`tsc` in courts and turns)
+and `backlog.major_decision_pending` are unchanged.
+
 Changes from version 3: top-level `rules`, `rules_changed_at` and
 `bounties`; feed `score` / `breakdown` gain `base`, `bounty`, `effort`,
 `neglect` and `version`; new turn `abandoned_candidate` (reason
@@ -51,7 +61,7 @@ changed). A valid change appends a version effective at that poll; an
 invalid file keeps the current version and adds an error ("rules
 file"). Edge cases:
 
-- Every scored round or decision uses the version in force at the
+- Every scored round uses the version in force at the
   event's own time. Version 1 covers everything before version 2,
   including events older than the first poll.
 - An event that happened before a change but is first seen after it
@@ -74,7 +84,7 @@ file"). Edge cases:
 
 Bounty multiplier: `1 + effort x (1 + neglect)`, taken at the time of
 each round-opening event and locked into it; 1.0 for needs_nudge PRs,
-PRs not in the reviewer's court, decisions, and when `bounty.enabled`
+PRs not in the reviewer's court, and when `bounty.enabled`
 is off. With `bounty_requires_substance` (default false; when true) only a
 substantive event gets a bounty: a review with an inline comment or a
 body of at least substantial_comment_min_chars, a substantial comment,
@@ -112,13 +122,22 @@ windows.<room|test_room|global|pre_meeting>:
   status                "before" | "during" | "after"
   prs_with_outcome      distinct primary-repo PRs with a counted outcome,
                         any PR, assigned or not (monotonic). by_kind,
-                        assigned_*, open_at_start, decisions and courts
+                        assigned_*, open_at_start and courts
                         are primary-repo numbers too
   by_kind               {merged_after_review, review_given,
                          comment_given, closed_with_reason,
-                         decision_recorded}: the first counted outcome
-                         of each PR (sums to prs_with_outcome). Show
-                         closed_with_reason apart from reviews if wanted.
+                         blocked_with_reason, sent_to_tsc}: the first
+                         counted outcome of each PR (sums to
+                         prs_with_outcome). Show closed_with_reason
+                         apart from reviews if wanted.
+                         blocked_with_reason = a human who is not the
+                         author adds stalled, needs-doc-pr or
+                         client-changes-needed, and a human non-author
+                         comments within 24 h of the label event.
+                         sent_to_tsc = the same for
+                         major-decision-pending. Both earn no points.
+                         major-decision-approved / -deferred (the TSC
+                         recording its decision) are not an outcome.
                          review_given = any submitted review by a human
                          who is not the author (approve, request changes,
                          or a comment with a body or a new inline
@@ -150,12 +169,6 @@ windows.<room|test_room|global|pre_meeting>:
   assigned_open_at_start  assigned PRs open at window start (room denominator)
   assigned_with_outcome   of those, PRs with a counted outcome
   open_at_start         primary-repo PRs open at window start, or null
-  decisions             {pending_at_start: PRs labeled
-                         major-decision-pending at window start,
-                         decided: of those, PRs merged after review,
-                         closed with a reason, or given a decision label;
-                         a process label counts only with a reason, see
-                         README decision_recorded)}
   courts                (room and global only) reviewer-court burn-down
     scope               "all open PRs in the primary repo", or
                         "assigned open PRs" (room window with
@@ -186,10 +199,10 @@ windows.<room|test_room|global|pre_meeting>:
                         w / 2^(k-1) (rounds are review_given,
                         comment_given, merged_after_review and
                         closed_with_reason events between author
-                        responses); the first decision_recorded earns
-                        1.0 on its own; total capped at 2.0 * w
-                        (rules key points: first_round, round_ratio,
-                        decision, per_pr_cap). Each round is then
+                        responses); blocked_with_reason and
+                        sent_to_tsc earn nothing; total capped at
+                        2.0 * w (rules key points: first_round,
+                        round_ratio, per_pr_cap). Each round is then
                         multiplied by its locked bounty.
                         w = 1 unless size_weight is on (then by
                         additions + deletions: <50 -> 1, <300 -> 1.5,
@@ -271,14 +284,15 @@ feed                  last 20 outcome events of every configured repo,
                       event earned in that window (locked when first
                       scored). base = round points after the per-PR
                       cap; points = base x bounty; bounty = the
-                      multiplier at the event time (1.0 for a decision
-                      or a 0-point event); effort, neglect = its parts;
+                      multiplier at the event time (1.0 for a 0-point
+                      event); effort, neglect = its parts;
                       version = the rule version used (null when the
                       event earned no entry). round is the
                       review round it opened (1, 2, ...), null when it
                       opened none (it is part of an open round, or it is
-                      a decision or a nudge); weight is the size weight
-                      (1.0 while size_weight is off; 1.0 for decisions)
+                      a blocked_with_reason, sent_to_tsc or nudged
+                      event); weight is the size weight (1.0 while
+                      size_weight is off)
                       points, breakdown: the room window's score when
                       the event is in the room window, else the first
                       window's; breakdown = that score plus window

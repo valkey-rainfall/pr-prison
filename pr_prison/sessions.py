@@ -33,7 +33,6 @@ def make_session_log(state, session_number, window="room"):
         "by_kind": room["by_kind"],
         "assigned_with_outcome": room["assigned_with_outcome"],
         "assigned_open_at_start": room["assigned_open_at_start"],
-        "decisions": room["decisions"],
         "levels_reached": room.get("levels", {}).get("level", 0),
         "open_at_start": room["open_at_start"],
         "final_open": state["backlog"]["open"],

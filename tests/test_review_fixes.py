@@ -225,30 +225,77 @@ class TestRoundsBeforeWindow:
         assert points(p) == [1.0]
 
 
-class TestDecisionPoints:
-    def label(self, minutes, name="major-decision-approved"):
-        return event("labeled", minutes, actor="tsc1", label=name)
+TSC_DECISIONS = ("major-decision-approved", "major-decision-deferred")
 
-    def test_decision_earns_its_own_point_outside_rounds(self):
-        p = pr(reviews=[review("a", "COMMENTED", -1)], events=[self.label(30)], last_commit_days=-3)
-        rounds = review_rounds(p, S, E, P)
-        assert [(r["kind"], r["points"]) for r in rounds] == [("decision", 1.0)]
 
-    def test_decision_does_not_open_or_continue_a_round(self):
-        p = pr(reviews=[review("a", "COMMENTED", 10), review("b", "COMMENTED", 60)],
-               events=[self.label(30)], last_commit_days=-3)
-        assert [(r["kind"], r["points"]) for r in review_rounds(p, S, E, P)] == [("round", 1.0), ("decision", 1.0)]
+class TestTscDecisionsAreNotTracked:
+    """Owner decision 2026-12-04, case (a): the TSC recording its decision
+    (major-decision-approved / -deferred) gives no outcome and no points."""
 
-    def test_only_the_first_decision_scores_and_the_cap_holds(self):
-        evs = [self.label(5), self.label(6, "stalled")]
-        revs = []
-        for i in range(6):
-            revs.append(review("a", "COMMENTED", 10 + i * 10))
-            evs.append(event("push", 15 + i * 10, actor="auth"))
-        p = pr(reviews=revs, events=evs, last_commit_days=-3)
-        rounds = review_rounds(p, S, E, P)
-        assert sum(1 for r in rounds if r["kind"] == "decision") == 1
-        assert sum(r["points"] for r in rounds) == 2.0
+    @pytest.mark.parametrize("label", TSC_DECISIONS)
+    @pytest.mark.parametrize("actor", ("tsc1", "auth"))
+    def test_label_alone_is_nothing(self, label, actor):
+        p = pr(events=[event("labeled", 5, actor=actor, label=label)])
+        assert kinds(p) == [] and points(p) == []
+
+    @pytest.mark.parametrize("label", TSC_DECISIONS)
+    def test_label_with_a_reason_is_nothing(self, label):
+        p = pr(events=[event("labeled", 30, actor="tsc1", label=label), event("comment", 40, actor="tsc2")])
+        assert kinds(p) == [] and points(p) == []
+
+    @pytest.mark.parametrize("label", TSC_DECISIONS + ("major-decision-pending", "stalled"))
+    def test_label_adds_no_points_to_a_round(self, label):
+        # the review body (within 24 h) explains a pending or process label
+        p = pr(reviews=[review("a", "COMMENTED", 10)], events=[event("labeled", 30, actor="tsc1", label=label)],
+               last_commit_days=-3)
+        extra = {"major-decision-pending": ["sent_to_tsc"], "stalled": ["blocked_with_reason"]}.get(label, [])
+        assert kinds(p) == ["review_given"] + extra
+        assert [(r["kind"], r["points"]) for r in review_rounds(p, S, E, P)] == [("round", 1.0)]
+
+    @pytest.mark.parametrize("label", ("major-decision-pending", "major-decision-deferred"))
+    def test_tsc_court_still_counts(self, label):
+        p = pr(labels=[label], events=[event("labeled", 5, actor="tsc1", label=label)])
+        assert turn(p)["turn"] == "tsc"
+
+
+class TestSentToTsc:
+    """Case (b): a non-author adds major-decision-pending with a non-author
+    human comment within 24 h (N4). A clear next step, no points."""
+
+    def labeled(self, comment_min, actor="tsc2", labeler="tsc1"):
+        return pr(events=[event("labeled", 30, actor=labeler, label="major-decision-pending"),
+                          event("comment", comment_min, actor=actor)])
+
+    def test_comment_within_a_day_after(self):
+        assert kinds(self.labeled(30 + 24 * 60)) == ["sent_to_tsc"]
+
+    def test_comment_within_a_day_before(self):
+        assert kinds(self.labeled(30 - 24 * 60)) == ["sent_to_tsc"]
+
+    def test_labeler_may_give_the_reason(self):
+        assert kinds(self.labeled(40, actor="tsc1")) == ["sent_to_tsc"]
+
+    def test_comment_more_than_a_day_away(self):
+        assert "sent_to_tsc" not in kinds(self.labeled(30 + 24 * 60 + 1))
+
+    def test_author_comment_is_no_reason(self):
+        assert "sent_to_tsc" not in kinds(self.labeled(40, actor="auth"))
+
+    def test_author_as_labeler_is_nothing(self):
+        assert "sent_to_tsc" not in kinds(self.labeled(40, labeler="auth"))
+
+    def test_without_a_comment_is_nothing(self):
+        assert kinds(pr(events=[event("labeled", 30, actor="tsc1", label="major-decision-pending")])) == []
+
+    def test_review_body_counts_as_comment(self):
+        p = pr(reviews=[review("tsc2", "COMMENTED", 31)],
+               events=[event("labeled", 30, actor="tsc1", label="major-decision-pending")])
+        assert "sent_to_tsc" in kinds(p)
+
+    def test_counts_as_a_clear_next_step_with_no_points(self):
+        p = self.labeled(40)
+        assert counted_outcome(outcomes_in_window(p, S, E, P))["kind"] == "sent_to_tsc"
+        assert points(p) == []
 
 
 class TestSizeWeight:
@@ -278,36 +325,10 @@ class TestSizeWeight:
         assert pts[:3] == [2.0, 1.0, 0.5]
         assert sum(pts) <= 4.0 and abs(sum(pts) - (4.0 - 2.0 ** -10)) < 1e-9
 
-    def test_decision_is_not_weighted_but_fits_the_weighted_cap(self):
-        p = pr(events=[event("labeled", 5, actor="tsc1", label="major-decision-approved")], size=2000)
-        assert points(p, WEIGHTED) == [1.0]
-
-
-class TestPendingDecision:
-    def labeled(self, comment_min, actor="tsc2"):
-        return pr(events=[event("labeled", 30, actor="tsc1", label="major-decision-pending"),
-                          event("comment", comment_min, actor=actor)])
-
-    def test_comment_within_a_day_after(self):
-        assert "decision_recorded" in kinds(self.labeled(30 + 24 * 60))
-
-    def test_comment_within_a_day_before(self):
-        assert "decision_recorded" in kinds(self.labeled(30 - 24 * 60))
-
-    def test_comment_more_than_a_day_away(self):
-        assert "decision_recorded" not in kinds(self.labeled(30 + 24 * 60 + 1))
-
-    def test_review_body_counts_as_comment(self):
-        p = pr(reviews=[review("tsc2", "COMMENTED", 31)],
-               events=[event("labeled", 30, actor="tsc1", label="major-decision-pending")])
-        assert "decision_recorded" in kinds(p)
-
-    def test_decision_labels_need_no_comment(self):
-        for label in ("major-decision-approved", "major-decision-deferred"):
-            assert kinds(pr(events=[event("labeled", 5, actor="tsc1", label=label)])) == ["decision_recorded"]
-        # The author may record an approved decision (unchanged rule).
-        assert kinds(pr(events=[event("labeled", 5, actor="auth", label="major-decision-approved")])) == [
-            "decision_recorded"]
+    def test_blocked_with_reason_earns_nothing_when_weighted(self):
+        p = pr(events=[event("labeled", 5, actor="tsc1", label="stalled"), event("comment", 6, actor="tsc2")],
+               size=2000)
+        assert points(p, WEIGHTED) == []
 
 
 PROCESS = ("stalled", "needs-doc-pr", "client-changes-needed")
@@ -321,28 +342,51 @@ class TestProcessLabels:
         return pr(events=evs)
 
     @pytest.mark.parametrize("label", PROCESS)
-    def test_with_a_reason_is_a_decision(self, label):
-        assert kinds(self.labeled(label)) == ["decision_recorded"]
+    def test_with_a_reason_is_blocked_with_reason(self, label):
+        assert kinds(self.labeled(label)) == ["blocked_with_reason"]
+
+    @pytest.mark.parametrize("label", PROCESS)
+    def test_counts_as_a_clear_next_step_with_no_points(self, label):
+        p = self.labeled(label)
+        assert counted_outcome(outcomes_in_window(p, S, E, P))["kind"] == "blocked_with_reason"
+        assert points(p) == []
+
+    def test_comment_within_a_day_before_the_label(self):
+        assert kinds(self.labeled("stalled", comment_min=30 - 24 * 60)) == ["blocked_with_reason"]
+
+    def test_review_body_counts_as_the_reason(self):
+        p = pr(reviews=[review("tsc2", "COMMENTED", 31)], events=[event("labeled", 30, actor="tsc1", label="stalled")])
+        assert "blocked_with_reason" in kinds(p)
+
+    def test_does_not_use_up_the_cap(self):
+        evs = [event("labeled", 5, actor="tsc1", label="stalled"), event("comment", 6, actor="tsc2")]
+        revs = []
+        for i in range(6):
+            revs.append(review("a", "COMMENTED", 10 + i * 10))
+            evs.append(event("push", 15 + i * 10, actor="auth"))
+        rounds = review_rounds(pr(reviews=revs, events=evs, last_commit_days=-3), S, E, P)
+        assert {r["kind"] for r in rounds} == {"round"}
+        assert [r["points"] for r in rounds] == [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125]
 
     @pytest.mark.parametrize("label", PROCESS)
     def test_labeler_may_give_the_reason(self, label):
-        assert kinds(self.labeled(label, commenter="tsc1")) == ["decision_recorded"]
+        assert kinds(self.labeled(label, commenter="tsc1")) == ["blocked_with_reason"]
 
     @pytest.mark.parametrize("label", PROCESS)
     def test_without_a_comment_is_nothing(self, label):
-        assert "decision_recorded" not in kinds(self.labeled(label, commenter=None))
+        assert "blocked_with_reason" not in kinds(self.labeled(label, commenter=None))
 
     @pytest.mark.parametrize("label", PROCESS)
     def test_comment_more_than_a_day_away_is_nothing(self, label):
-        assert "decision_recorded" not in kinds(self.labeled(label, comment_min=30 + 24 * 60 + 1))
+        assert "blocked_with_reason" not in kinds(self.labeled(label, comment_min=30 + 24 * 60 + 1))
 
     @pytest.mark.parametrize("label", PROCESS)
     def test_author_comment_is_no_reason(self, label):
-        assert "decision_recorded" not in kinds(self.labeled(label, commenter="auth"))
+        assert "blocked_with_reason" not in kinds(self.labeled(label, commenter="auth"))
 
     @pytest.mark.parametrize("label", PROCESS)
     def test_author_as_labeler_is_nothing(self, label):
-        assert "decision_recorded" not in kinds(self.labeled(label, labeler="auth"))
+        assert "blocked_with_reason" not in kinds(self.labeled(label, labeler="auth"))
 
     def test_bot_comment_is_no_reason(self):
-        assert "decision_recorded" not in kinds(self.labeled("stalled", commenter="coderabbitai"))
+        assert "blocked_with_reason" not in kinds(self.labeled("stalled", commenter="coderabbitai"))

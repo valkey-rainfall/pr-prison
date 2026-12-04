@@ -20,7 +20,7 @@ even when the turn stays with the reviewers (owner decision, as in the
 calibration).
 
 Only a PR in the reviewer's court gets a multiplier; needs_nudge PRs and
-PRs in any other court get 1.0. Decision points are never multiplied.
+PRs in any other court get 1.0.
 The defaults (K = 352, cap 2: multipliers stay in 1.0 - 4.0) were
 calibrated on the Valkey backlog on 2026-11-30.
 """

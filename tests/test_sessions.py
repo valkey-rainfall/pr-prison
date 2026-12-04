@@ -9,7 +9,7 @@ from pr_prison.sessions import (
 
 def state(prs=5, open_now=90):
     room = {"start": "s", "end": "e", "prs_with_outcome": prs, "by_kind": {}, "assigned_with_outcome": 3,
-            "assigned_open_at_start": 10, "decisions": {"pending_at_start": 4, "decided": 1},
+            "assigned_open_at_start": 10,
             "levels": {"level": 1}, "open_at_start": 95}
     return {"primary_repo": "x/y", "generated_at": "end-time", "windows": {"room": room},
             "backlog": {"open": open_now}}

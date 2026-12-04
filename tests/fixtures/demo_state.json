@@ -19,11 +19,10 @@
   "room": {
    "start": "2026-12-11T19:00:00Z", "end": "2026-12-11T23:00:00Z", "status": "during",
    "prs_with_outcome": 31,
-   "by_kind": {"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "decision_recorded": 5},
+   "by_kind": {"merged_after_review": 6, "review_given": 13, "comment_given": 4, "closed_with_reason": 3, "blocked_with_reason": 2, "sent_to_tsc": 3},
    "rereviews": 7, "nudges": 4, "template_comments": 1,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
    "open_at_start": 515,
-   "decisions": {"pending_at_start": 112, "decided": 9},
    "by_repo": [
     {"repo": "valkey-io/valkey", "prs_with_outcome": 31, "points": 32.0},
     {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 2, "points": 1.5},
@@ -59,11 +58,10 @@
   "global": {
    "start": "2026-12-06T10:00:00Z", "end": "2026-12-14T12:00:00Z", "status": "during",
    "prs_with_outcome": 114,
-   "by_kind": {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "decision_recorded": 3},
+   "by_kind": {"merged_after_review": 24, "review_given": 36, "comment_given": 9, "closed_with_reason": 11, "blocked_with_reason": 2, "sent_to_tsc": 1},
    "rereviews": 30, "nudges": 10, "template_comments": 3,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 31,
    "open_at_start": 510,
-   "decisions": {"pending_at_start": 114, "decided": 3},
    "by_repo": [
     {"repo": "valkey-io/valkey", "prs_with_outcome": 114, "points": 121.125},
     {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 6, "points": 6.0},
@@ -97,11 +95,10 @@
   "pre_meeting": {
    "start": "2026-12-09T17:00:00Z", "end": "2026-12-11T19:00:00Z", "status": "after",
    "prs_with_outcome": 6,
-   "by_kind": {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "decision_recorded": 0},
+   "by_kind": {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "blocked_with_reason": 0, "sent_to_tsc": 0},
    "rereviews": 0, "nudges": 1, "template_comments": 0,
    "assigned_total": 120, "assigned_open_at_start": 118, "assigned_with_outcome": 6,
    "open_at_start": 515,
-   "decisions": {"pending_at_start": 113, "decided": 0},
    "by_repo": [
     {"repo": "valkey-io/valkey", "prs_with_outcome": 6, "points": 5.0},
     {"repo": "valkey-io/valkey-doc", "prs_with_outcome": 1, "points": 1.0},
@@ -158,10 +155,10 @@
    "at": "2026-12-11T20:40:00Z", "windows": ["room", "global"], "assigned": true,
    "score": {"room": {"points": 0.5, "round": 2, "weight": 1.0, "base": 0.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}, "global": {"points": 0.5, "round": 2, "weight": 1.0, "base": 0.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}},
    "points": 0.5, "breakdown": {"points": 0.5, "round": 2, "weight": 1.0, "base": 0.5, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1, "window": "room"}},
-  {"repo": "valkey-io/valkey", "number": 5539, "title": "Defrag: skip keys with active iterators", "kind": "decision_recorded",
+  {"repo": "valkey-io/valkey", "number": 5539, "title": "Defrag: skip keys with active iterators", "kind": "sent_to_tsc",
    "at": "2026-12-11T20:30:00Z", "windows": ["room", "global"], "assigned": true,
-   "score": {"room": {"points": 1.0, "round": null, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}, "global": {"points": 1.0, "round": null, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1}},
-   "points": 1.0, "breakdown": {"points": 1.0, "round": null, "weight": 1.0, "base": 1.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": 1, "window": "room"}},
+   "score": {"room": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null}, "global": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null}},
+   "points": 0.0, "breakdown": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null, "window": "room"}},
   {"repo": "valkey-io/valkey", "number": 5465, "title": "Free client query buffer after large pipeline", "kind": "nudged",
    "at": "2026-12-11T20:18:00Z", "windows": ["room", "global"], "assigned": false,
    "score": {"room": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null}, "global": {"points": 0.0, "round": null, "weight": 1.0, "base": 0.0, "bounty": 1.0, "effort": 0.0, "neglect": 0.0, "version": null}},

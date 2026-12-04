@@ -58,7 +58,11 @@ DEFAULT_LEVELS = {
     "global": {"first_step": 30, "ratio": 1.5},
 }
 
-DEFAULT_POINTS = {"first_round": 1.0, "round_ratio": 0.5, "decision": 1.0, "per_pr_cap": 2.0}
+DEFAULT_POINTS = {"first_round": 1.0, "round_ratio": 0.5, "per_pr_cap": 2.0}
+# points.decision was dropped with TSC decision tracking (owner decision,
+# 2026-12-04). An older rules file or a stored rule version that still
+# sets it loads fine; the value is ignored without a warning.
+RETIRED_POINTS = ("decision",)
 
 # Effort paths are fnmatch patterns on the file path ("*" also matches "/").
 VALKEY_EFFORT = {
@@ -164,8 +168,10 @@ def _size_bands(given):
 
 
 def _points(given):
+    if isinstance(given, dict):
+        given = {k: v for k, v in given.items() if k not in RETIRED_POINTS}
     p = {k: float(v) for k, v in merge_keys(DEFAULT_POINTS, given, "points").items()}
-    if p["first_round"] < 0 or p["decision"] < 0 or p["per_pr_cap"] < 0 or not 0 <= p["round_ratio"] <= 1:
+    if p["first_round"] < 0 or p["per_pr_cap"] < 0 or not 0 <= p["round_ratio"] <= 1:
         raise ValueError("points needs non-negative values and round_ratio in [0, 1]")
     return p
 
@@ -229,7 +235,7 @@ def build_rules(raw):
         size_weight=on_off(raw.get("size_weight", "off"), "size_weight"),
         size_bands=_size_bands(raw.get("size_weight_bands")),
         first_round=pts["first_round"], round_ratio=pts["round_ratio"],
-        decision_points=pts["decision"], pr_cap=pts["per_pr_cap"],
+        pr_cap=pts["per_pr_cap"],
         comment_accounts=_logins(raw.get("bot_comment_accounts", DEFAULT_BOT_COMMENT_ACCOUNTS),
                                  "bot_comment_accounts"),
         comment_markers=_markers(raw.get("bot_comment_markers", DEFAULT_BOT_COMMENT_MARKERS)),
