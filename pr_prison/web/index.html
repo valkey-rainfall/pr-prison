@@ -138,6 +138,9 @@ html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflo
 ul.list{list-style:none;margin:0 0 0.4rem;padding:0;font-size:0.95rem}
 ul.list li{display:flex;gap:0.5rem;align-items:baseline;padding:0.1rem 0;border-bottom:2px solid var(--panel2);min-width:0}
 ul.list li:last-child{border-bottom:0}
+/* The last list of a card has no bottom margin: it would push the card's
+   scrollHeight past its height, and the next render's fitCards would drop a row. */
+.card ul.list:last-child{margin-bottom:0}
 ul.list li.two{flex-wrap:wrap}
 .prn{font-weight:800;flex-shrink:0}
 .ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1428,6 +1431,7 @@ function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharC
 // group 1 (level 3 is Block C); a level past 26 keeps its plain text. A third
 // entry limits the rule to text directly in the element with that id.
 var SKIN_RULES = [
+  [/^Level 0$/, "-", "lvl"],          // no block yet: an empty sign ("No cell block yet" beside it)
   [/^Level (\d+)$/, "$B1", "lvl"],   // the block letter on the sign; the text beside it says the rest
   [/^Level (\d+)$/, "Cell Block $B1"],
   [/^Level (\d+) reached$/, "Cell Block $B1 unlocked"],

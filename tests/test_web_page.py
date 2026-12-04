@@ -1150,3 +1150,21 @@ def test_prison_contrast_wcag_aa():
             assert contrast(v[fg], v[bg]) >= 4.5, (theme, fg, bg, round(contrast(v[fg], v[bg]), 2))
         # the tape: yellow against black, as a graphic
         assert contrast(v["tape-a"], v["tape-b"]) >= 3, theme
+
+
+def test_last_card_list_has_no_bottom_margin():
+    # A bottom margin on a card's last list pushes the card's scrollHeight past
+    # its height (world view, 1280x720: 199 > 193 px), so the next render's
+    # fitCards drops a row. Base CSS, both themes; checked in headless Chromium.
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    assert re.search(r"^\.card ul\.list:last-child\{margin-bottom:0\}$", css, re.M)
+
+
+@node_only
+def test_prison_level_zero_has_an_empty_sign(tmp_path):
+    s = _fixture()
+    s["windows"]["room"]["levels"].update(level=0, points=4, prev_threshold=0, reached=[])
+    page = render(tmp_path, s, NOW_DURING + "&theme=prison&view=room")
+    assert page["pageError"] is None
+    assert page["lvl"] == "-" and page["pblock"] == "No cell block yetlevel 0, 4 points"
+    assert page["keys"] == ["next"]
