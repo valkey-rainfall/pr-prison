@@ -256,15 +256,15 @@ def test_big_subtitle_drops_an_unknown_start_count(tmp_path):
     # A collector started mid-week has no court sample near the week start:
     # the subtitle then ends after the total instead of reading ", - waiting".
     fn = re.search(r"^function bigSubText\(.*?\n\}", _script(), re.S | re.M).group(0)
-    cases = [[517, "open PRs in valkey-io/valkey", 322, "at the start of the week"],
-             [517, "open PRs in valkey-io/valkey", None, "at the start of the week"],
+    cases = [[517, "open", 322, "at the start of the week"],
+             [517, "open", None, "at the start of the week"],
              [118, "assigned", 0, "at 11:00"]]
     script = tmp_path / "sub.js"
     script.write_text(fn + "\nconsole.log(JSON.stringify(" + json.dumps(cases)
                       + ".map(function (c) { return bigSubText.apply(null, c); })));\n")
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
-    assert json.loads(out.stdout) == ["of 517 open PRs in valkey-io/valkey, 322 waiting at the start of the week",
-                                      "of 517 open PRs in valkey-io/valkey",
+    assert json.loads(out.stdout) == ["of 517 open, 322 waiting at the start of the week",
+                                      "of 517 open",
                                       "of 118 assigned, 0 waiting at 11:00"]
     assert '", " + show(atStart)' not in PAGE
     # The count is known only from a court sample within 30 min of the window
@@ -360,6 +360,48 @@ def test_ci_strip_words_fit_their_box(tmp_path):
     # the demo covers it, so the screenshots show cancelled and skipped runs
     conclusions = {r["conclusion"] for r in build_demo_state("during")["ci"]["runs"]}
     assert {"cancelled", "skipped"} <= conclusions
+
+
+def test_main_panel_charts_left_legend_right():
+    # Wide screen: the title line on top, both charts in the left column, the
+    # court legend as one column on the right. The subtitle (with the total)
+    # sits on the title line. A narrow or portrait screen stacks them again.
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    main = re.search(r"\n\.main\{([^}]*)\}", css).group(1)
+    assert "grid-template-columns:minmax(0,1fr) auto" in main
+    assert 'grid-template-areas:"top top" "cc leg" "ch leg" "bc leg"' in main
+    for sel, area in (("#clegend", "leg"), ("#cchart", "cc"), ("#chead", "ch"), ("#chart", "bc")):
+        assert re.search(r"\.main > %s\{grid-area:%s[;}]" % (sel, area), css), sel
+    leg = re.search(r"\.main > #clegend\{([^}]*)\}", css).group(1)
+    assert "flex-direction:column" in leg and "width:max-content" in leg and re.search(r"max-width:[0-9.]+rem", leg)
+    stack = re.search(r"@media \(max-width:1000px\), \(orientation:portrait\)\{(.*?)\n\}", css, re.S).group(1)
+    assert 'grid-template-areas:"top" "leg" "cc" "ch" "bc"' in stack
+    assert re.search(r"\.main > #clegend\{flex-direction:row;flex-wrap:wrap;width:auto", stack)
+    line = re.search(r'<div class="bigline">(.*?)</div>', PAGE, re.S).group(1)
+    assert all('id="%s"' % i in line for i in ("big", "biglabel", "bigsub"))
+    assert PAGE.count('id="bigsub"') == 1 and 'totalWord: "open"' in PAGE
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_axis_labels_do_not_touch_on_a_narrow_chart(tmp_path):
+    # In the left column a chart can be narrow (1280x720): a day label that
+    # would touch the one before it is left out; the kept ones stay in order.
+    s = _fixture()
+    g = s["windows"]["global"]
+    days = pt_midnight_days(g["start"], g["end"])
+    harness = tmp_path / "narrow_harness.js"
+    text = HARNESS.read_text()
+    assert "this.clientWidth = 1200;" in text
+    harness.write_text(text.replace("this.clientWidth = 1200;", "this.clientWidth = 330;"))
+    page_js, state_json = tmp_path / "page.js", tmp_path / "state.json"
+    page_js.write_text(_script())
+    state_json.write_text(json.dumps(s))
+    out = subprocess.run(["node", str(harness), str(page_js), str(state_json), "now=2026-12-11T21:05:00Z&view=world"],
+                         capture_output=True, text=True, timeout=60, cwd=tmp_path)
+    assert out.returncode == 0, out.stderr
+    shown = [x for x in json.loads(out.stdout)["xLabels"] if re.match(r"^\d+ [A-Z][a-z]{2}$", x)]
+    assert shown and len(shown) < len(days)
+    assert shown == [d for d in days if d in shown] and shown[0] == days[0]
 
 
 def test_header_stays_on_one_line():
@@ -474,7 +516,7 @@ def test_page_renders_a_state_built_by_the_collector(tmp_path):
     # room_scope all (default): the room view counts every open PR, like the world view
     assert courts == state["windows"]["global"]["courts"]["now"]
     assert room["biglabel"] == "Open PRs waiting on a reviewer"
-    assert room["bigsub"].startswith("of %d open PRs in o/core" % sum(courts.values()))
+    assert re.match(r"of %d open(,|$)" % sum(courts.values()), room["bigsub"])
     assert room["courtsTitle"] == "Whose turn, all open PRs"
     # the assigned PRs stay as two facts: the 35% milestone and one waiting line
     a = state["turns"]["assigned_open"]
@@ -510,7 +552,7 @@ def test_possibly_abandoned_court_counts_in_the_totals(tmp_path):
     g_now = s["windows"]["global"]["courts"]["now"]
     assert g_now["possibly_abandoned"] == 17
     assert sum(g_now.values()) == s["backlog"]["open"] == s["turns"]["all_open"]["total"]
-    assert world["bigsub"].startswith("of %d open PRs" % s["backlog"]["open"])
+    assert re.match(r"of %d open(,|$)" % s["backlog"]["open"], world["bigsub"])
     assert "possibly abandoned17" in world["legend"]
     room = render(tmp_path, s, "now=2026-12-11T21:05:00Z")
     assert "possibly abandoned1" in room["legend"]
@@ -518,7 +560,7 @@ def test_possibly_abandoned_court_counts_in_the_totals(tmp_path):
     state, now = collector_state(tmp_path)
     w = render(tmp_path, state, "now=" + now + "&view=world")
     total = sum(state["windows"]["global"]["courts"]["now"].values())
-    assert "possibly abandoned" in w["legend"] and w["bigsub"].startswith("of %d open PRs" % total)
+    assert "possibly abandoned" in w["legend"] and re.match(r"of %d open(,|$)" % total, w["bigsub"])
     assert total == state["backlog"]["open"]
 
 
