@@ -364,10 +364,10 @@ html.prison .stamp.k-blocked_with_reason, html.prison .stamp.k-sent_to_tsc{color
   <div class="cards">
     <section class="panel card">
       <h2>Ready for re-review (author replied)</h2>
-      <ul class="list fade" id="rereview"></ul>
+      <ul class="list fade" id="rereview" data-keep="3"></ul>
       <h2>Finished your batch? Shared pool</h2>
       <div class="bountynote hidden" id="bountynote"></div>
-      <ul class="list fade" id="pool" data-keep="3"></ul>
+      <ul class="list fade" id="pool" data-keep="2"></ul>
     </section>
     <section class="panel card">
       <h2>Recent outcomes</h2>
@@ -1265,8 +1265,10 @@ function renderCI(ci) {
 }
 
 // Drop whole rows from the end of a card until it fits, so no line is cut in half.
-// A list keeps data-keep rows (default 1) until every other list in its card
-// is down to its own floor; then it too goes down to 1 row.
+// Rows go from the card's last list first. Each list first goes down to its
+// data-keep floor (default 1), last list first; then each goes down to 1 row,
+// last list first. So an earlier list gets any room above the floors first,
+// and a short list leaves its room to the others.
 function fitCards() {
   Array.prototype.forEach.call(document.querySelectorAll(".card"), function (card) {
     var lists = Array.prototype.slice.call(card.querySelectorAll("ul.list")).reverse();

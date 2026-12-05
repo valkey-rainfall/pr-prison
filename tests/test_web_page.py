@@ -223,21 +223,26 @@ def test_points_word_is_singular_only_for_one(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_fit_cards_keeps_three_pool_rows(tmp_path):
-    # The re-review list gives up rows before the shared pool goes below its
-    # data-keep floor of 3; only then does the pool go below 3.
+def test_fit_cards_keeps_rereview_rows_first(tmp_path):
+    # Owner decision: in the re-review / shared pool card, re-reviews come
+    # first. The pool goes down to its data-keep floor of 2, then re-review
+    # down to 3; any room above the floors goes to re-review first. A short
+    # re-review list leaves its room to the pool. Below the floors each list
+    # goes down to 1 row, the pool first; then the loop stops (the card's
+    # overflow is hidden, so nothing spills).
     fn = re.search(r"^function fitCards\(\) \{.*?\n\}", _script(), re.S | re.M).group(0)
-    assert 'id="pool" data-keep="3"' in PAGE
+    assert 'id="rereview" data-keep="3"' in PAGE
+    assert 'id="pool" data-keep="2"' in PAGE
     fake = """
 function list(n, keep) {
-  var ul = {children: [], dataset: keep ? {keep: String(keep)} : {},
+  var ul = {children: [], dataset: {keep: String(keep)},
     removeChild: function (c) { this.children.splice(this.children.indexOf(c), 1); }};
   for (var i = 0; i < n; i++) ul.children.push({classList: {contains: function () { return false; }}});
   Object.defineProperty(ul, "lastElementChild", {get: function () { return this.children[this.children.length - 1]; }});
   return ul;
 }
-function run(rows) {
-  var rr = list(3), pool = list(5, 3);
+function run(nrr, rows) {
+  var rr = list(nrr, 3), pool = list(5, 2);
   var card = {clientHeight: rows * 10, querySelector: function () { return null; },
     querySelectorAll: function () { return [rr, pool]; }};
   Object.defineProperty(card, "scrollHeight", {get: function () { return (rr.children.length + pool.children.length) * 10; }});   // rows of 10px
@@ -245,12 +250,14 @@ function run(rows) {
   fitCards();
   return [rr.children.length, pool.children.length];
 }
-console.log(JSON.stringify([run(8), run(6), run(4), run(3)]));
+console.log(JSON.stringify([10, 8, 7, 6, 5, 4, 3, 2, 1].map(function (r) { return run(5, r); })
+  .concat([run(2, 5), run(1, 5), run(0, 5)])));
 """
     script = tmp_path / "fit.js"
     script.write_text(fn + "\n" + fake)
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
-    assert json.loads(out.stdout) == [[3, 5], [3, 3], [1, 3], [1, 2]]
+    assert json.loads(out.stdout) == [[5, 5], [5, 3], [5, 2], [4, 2], [3, 2], [3, 1], [2, 1], [1, 1], [1, 1],
+                                      [2, 3], [1, 4], [0, 5]]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
