@@ -90,7 +90,8 @@ substantive event gets a bounty: a review with an inline comment or a
 body of at least substantial_comment_min_chars, a substantial comment,
 or a merge or close made to count by one; others use 1.0. effort = clamp((log10(effective_lines) - 1) / 2, 0, 1) +
 core_bonus (0.2) if a changed file is in a core path, clamp 1; neglect =
-min(passed_over / k, neglect_cap) with k 352 and cap 2. passed_over =
+min(passed_over / k, neglect_cap) with k 352 (default; the committed
+rules.yaml sets 484) and cap 2. passed_over =
 other PRs (all in-scope repos) with a submitted human non-author review
 since the neglect start: the latest of the PR entering the reviewer's
 court (its creation, or the last author response after the last
