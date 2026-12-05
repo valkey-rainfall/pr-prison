@@ -132,8 +132,9 @@ moment of the review, and that number is locked into the round:
   response after the last feedback) and the last such review on the PR
   itself. Any human review restarts the clock, even when the turn stays
   with the reviewers. `k` defaults to 352 (`pr-prison measure-k` measures it:
-  distinct PRs reviewed in the last 8 weeks / 2); `neglect_cap` is 2, so
-  multipliers stay in 1.0 - 4.0.
+  distinct PRs reviewed in the last 8 weeks / 2); the committed
+  `rules.yaml` sets 484, measured on 2026-12-05 over the 7 repos.
+  `neglect_cap` is 2, so multipliers stay in 1.0 - 4.0.
 - Only PRs in the reviewer's court get a bounty. needs_nudge PRs and PRs
   in any other court get 1.0.
 - `bounty_requires_substance` (default false). When true, the bounty applies only to
@@ -266,8 +267,8 @@ pr-prison serve
 pr-prison measure-k
 ```
 
-Copy `rules.example.yaml` to `rules.yaml` to change scoring rules while
-the collector runs.
+Edit `rules.yaml` to change scoring rules while the collector runs;
+`rules.example.yaml` lists every key with its default.
 
 `serve` binds to 127.0.0.1 only. There is no authentication, which is
 acceptable only because of the loopback bind; do not change it without

@@ -1,11 +1,13 @@
+import dataclasses
 import os
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from helpers import T0
 
 from pr_prison.config import build_config
-from pr_prison.rulebook import RuleBook, build_rules, changed_keys, rules_hash, single_book
+from pr_prison.rulebook import RuleBook, build_rules, changed_keys, read_rules_file, rules_hash, single_book
 
 
 def m(minutes):
@@ -155,6 +157,27 @@ class TestRuleBook:
         book = RuleBook({"author_stale_days": 5}, str(tmp_path / "none.yaml"), {}, m(0))
         assert book.current.policy.stale_days == 5 and book.reload(m(1)) is False
         assert single_book({}).current_version == 1
+
+
+def test_committed_rules_file_is_a_new_k_version_and_keeps_the_old_k_before_it(tmp_path):
+    """The repo's rules.yaml (the deployment's rules) only re-measures K.
+    Added to a deployment that ran without it, it is version 2 from the
+    poll that reads it; events before that keep version 1 and K = 352."""
+    committed = Path(__file__).resolve().parent.parent / "rules.yaml"
+    raw = read_rules_file(committed)
+    assert raw == {"bounty": {"k": 484}}
+    new = build_rules(raw)
+    assert new.bounty.k == 484.0
+    assert dataclasses.replace(new.bounty, k=352.0) == build_rules({}).bounty   # nothing else changed
+
+    f = tmp_path / "rules.yaml"
+    store = {}
+    book = RuleBook({}, str(f), store, m(0))                  # no rules file yet
+    write(f, committed.read_text(), 1000)
+    assert book.reload(m(30)) is True
+    assert store["versions"][1]["changed"] == ["bounty"]
+    assert book.rules(book.version_at(m(29))).bounty.k == 352.0
+    assert book.rules(book.version_at(m(30))).bounty.k == 484.0
 
 
 def test_config_reads_rule_keys_and_rules_file():
