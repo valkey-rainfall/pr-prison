@@ -225,7 +225,14 @@ blocked with a reason counts as a clear next step with 0 points (README,
 needs the Actions collector cache dropped (delete the pr-prison-cache-*
 caches under Actions > Caches): older code crashes on the new
 `sent_to_tsc` and `blocked_with_reason` entries, and test-run points
-and levels then restart from zero. To show only the
+and levels then restart from zero. The bounty settings in the committed
+`rules.yaml` (`k`, `default_ignore`) work the same way: to undo a
+pattern or a K change, edit `rules.yaml` (a new rule version), never
+revert the code (PR #27, #28). Once a publish run has stored a version
+with `default_ignore`, older code fails every poll with "unknown bounty
+keys: default_ignore" until the Actions cache is deleted. The room
+computer needs the code and `rules.yaml` from the same `git pull`.
+To show only the
 assigned PRs on the main panel, set `room_scope: assigned` before the
 first poll of the day (the burn-down then starts its own series).
 
