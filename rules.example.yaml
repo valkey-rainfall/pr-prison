@@ -1,4 +1,5 @@
-# PR Prison scoring rules. Copy to rules.yaml (config rules_file).
+# PR Prison scoring rules: every key with its built-in default (reference
+# only). The live file is the committed rules.yaml; edit that one.
 #
 # The collector re-reads this file on every poll when it changed. A
 # valid change becomes a new rule version, effective from that poll;
@@ -90,7 +91,7 @@ bounty_requires_substance: false
 
 bounty:
   enabled: true
-  k: 484                 # measure-k, 2026-12-05, 7 repos (the built-in default stays 352)
+  k: 352                 # default; the live rules.yaml sets 484 (measure-k, 2026-12-05, 7 repos)
   neglect_cap: 2
   core_bonus: 0.2
   list_min: 1.5          # state.json bounties: PRs at or above this
