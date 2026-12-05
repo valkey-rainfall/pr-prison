@@ -538,7 +538,7 @@ def test_page_renders_a_state_built_by_the_collector(tmp_path):
     assert "clear next step" not in room["facts"] and "35%" not in room["facts"] and "target" not in room["facts"]
     assert "TSC decision" not in room["facts"]
     assert "%dof %d assigned open PRs still waiting on a reviewer" % (a["by_turn"]["reviewer"], a["total"]) in room["facts"]
-    assert room["lvl"] == "Level %d" % state["windows"]["room"]["levels"]["level"]
+    assert room["lvl"] == "Level %d" % (state["windows"]["room"]["levels"]["level"] + 1)
     for label in ("ready to merge", "reviewer", "author", "TSC", "possibly abandoned", "draft"):
         assert label in room["legend"]
     room_events = [e for e in state["feed"] if "room" in e["windows"]]
@@ -831,7 +831,7 @@ def test_room_card_shows_week_next_steps_not_the_big_number(tmp_path):
     page = render(tmp_path, s, "now=2026-12-11T21:05:00Z&view=room")
     assert page["pageError"] is None
     assert page["otherh"] == "Worldwide, Mon Dec 7 to Sun Dec 13"
-    assert page["other"].startswith("Level %d " % g["levels"]["level"])
+    assert page["other"].startswith("Level %d " % (g["levels"]["level"] + 1))
     assert "%d PRs with a clear next step this week" % g["prs_with_outcome"] in page["other"]
     # room_scope all: the big number already is this count, so the card does not repeat it
     assert page["big"] == str(s["windows"]["room"]["courts"]["now"]["reviewer"])
@@ -881,7 +881,7 @@ def test_world_card_shows_room_facts_and_never_assignments(tmp_path, now, starts
     else:
         room = s["windows"]["room"]
         assert page["other"].startswith("Live now" if now < "2026-12-11T23" else "Finished")
-        assert "Level %d " % room["levels"]["level"] in page["other"]
+        assert "Level %d " % (room["levels"]["level"] + 1) in page["other"]
         assert "%d PRs with a clear next step in the room" % room["prs_with_outcome"] in page["other"]
 
 
@@ -1021,9 +1021,12 @@ def test_prison_theme_room_and_world_labels(tmp_path):
     plain = render(tmp_path, _fixture(), NOW_DURING + "&view=room")
     assert room["pageError"] is None
     assert room["clock"] == "Lights out in " + plain["clock"][:-len(" left")]
-    # level 2: the sign shows the block letter, the text beside it says the rest
-    assert plain["lvl"] == "Level 2" and room["lvl"] == "B" and room["biglabel"] == "Assigned PRs waiting for a visit"
-    assert room["pblock"] == "Cell Block B unlockedlevel 2, 34 points"
+    # level 2: the sign looks forward, to the block being unlocked; the text beside it says the rest
+    assert plain["lvl"] == "Level 3" and room["lvl"] == "C" and room["biglabel"] == "Assigned PRs waiting for a visit"
+    assert room["pblock"] == "Unlocking Block Clevel 3, 34 points"
+    # the bar: where it starts, and the goal at its right end
+    assert plain["lfrom"].startswith("Level 3 at ") and room["lfrom"] == "from " + plain["lfrom"][len("Level 3 at "):]
+    assert plain["lto"].startswith("Level 4 at ") and room["lto"] == "Block C at " + plain["lto"][len("Level 4 at "):]
     assert room["keys"] == ["key", "key", "next"]
     assert room["ptally"] == "31 next steps on the wall" and room["tallyMarks"] == 31
     assert room["big"] == plain["big"]   # same numbers
@@ -1085,7 +1088,11 @@ def test_prison_facts_and_points_text(tmp_path):
     assert any("template nudge, not counted" in f for f in room["feed"])
     before = render(tmp_path, s, "now=2026-12-11T17:30:00Z&theme=prison&view=room")
     assert before["clock"] == "Visiting hours start at 11:00, in 1 h 30 min", before["clock"]
-    assert world["pblock"] == "Cell Block B unlockedlevel 2, 131 points"
+    assert world["pblock"] == "Unlocking Block Clevel 3, 131 points"
+    # the worldwide card in the room view looks forward too
+    assert s["windows"]["global"]["levels"]["next_threshold"] == 142.5
+    assert room["other"].startswith("Unlocking Block C, 131 points, at 142.5"), room["other"]
+    assert "Cell Block" not in room["other"] and "next cell block" not in room["other"]
     assert world["ptally"] == "114 next steps on the wall" and world["tallyMarks"] == 40   # capped
     assert len(world["otherh"]) == len(plain_world["otherh"])   # same width, so the heading does not wrap
     # chart text keeps its plain width: only "Level N" -> "Block X" there
@@ -1176,7 +1183,7 @@ def test_plain_page_has_no_prison_parts(tmp_path, view):
     page = render(tmp_path, _fixture(), NOW_DURING + "&view=" + view)
     assert page["pageError"] is None and not page["prison"]
     assert page["pblock"] == page["ptally"] == "" and page["keys"] == [] and page["stamps"] == []
-    assert page["lvl"] == "Level 2"
+    assert page["lvl"] == "Level 3"
     # switching to prison with T and back leaves the plain parts as they were
     back = render(tmp_path, _fixture(), NOW_DURING + "&view=" + view, keys=[{"key": "t"}, {"key": "t"}])
     for k in ("pblock", "ptally", "keys", "stamps", "feed", "lvl", "legend", "allText"):
@@ -1224,11 +1231,84 @@ def test_cards_are_fitted_after_the_header():
     assert re.search(r"drawCourtsChart\(vm, ph\); drawLevelChart\(vm, ph\); skinPage\(\); fitCards\(\);", ro)
 
 
-@node_only
-def test_prison_level_zero_has_an_empty_sign(tmp_path):
+# Room levels by index (state.json levels.level): the page shows the level
+# being worked on, index + 1, and the prison page the block being unlocked.
+_LEVELS = {
+    0: dict(level=0, points=4, prev_threshold=0, next_threshold=10, reached=[]),
+    1: dict(level=1, points=12, prev_threshold=10, next_threshold=25,
+            reached=[{"level": 1, "at": "2026-12-11T19:35:00Z", "threshold": 10.0}]),
+    2: None,   # the fixture as it is: 34.5 points, 25 to 47.5, two levels reached
+}
+
+
+def _room_at(index):
     s = _fixture()
-    s["windows"]["room"]["levels"].update(level=0, points=4, prev_threshold=0, reached=[])
+    lv = s["windows"]["room"]["levels"]
+    if _LEVELS[index]:
+        lv.update(_LEVELS[index])
+        lv["series"] = [p for p in lv["series"] if p["points"] <= lv["points"]]
+    return s
+
+
+@node_only
+@pytest.mark.parametrize("index,plain_want,prison_want", [
+    (0, dict(lvl="Level 1", lfrom="Level 1", lto="Level 2 at 10", lvlnext="next level at 10 points",
+             chead="4 of 10 toward level 2", marks=[]),
+        dict(lvl="A", pblock="Unlocking Block Alevel 1, 4 points", lfrom="from 0", lto="Block A at 10",
+             chead="4 of 10 toward Block A", marks=[])),
+    (1, dict(lvl="Level 2", lfrom="Level 2 at 10", lto="Level 3 at 25", lvlnext="next level at 25 points",
+             chead="2 of 15 toward level 3", marks=["Level 2"]),
+        dict(lvl="B", pblock="Unlocking Block Blevel 2, 12 points", lfrom="from 10", lto="Block B at 25",
+             chead="2 of 15 toward Block B", marks=["Block A"])),
+    (2, dict(lvl="Level 3", lfrom="Level 3 at 25", lto="Level 4 at 47.5", lvlnext="next level at 47.5 points",
+             chead="9 of 22.5 toward level 4", marks=["Level 2", "Level 3"]),
+        dict(lvl="C", pblock="Unlocking Block Clevel 3, 34 points", lfrom="from 25", lto="Block C at 47.5",
+             chead="9 of 22.5 toward Block C", marks=["Block A", "Block B"])),
+])
+def test_level_shown_by_index_in_both_themes(tmp_path, index, plain_want, prison_want):
+    # index 0 is "Level 1" / "Unlocking Block A"; a chart marker sits where a
+    # level was reached: plain names the level that starts there, prison the
+    # block unlocked there (history)
+    s = _room_at(index)
+    for theme, want in (("", plain_want), ("&theme=prison", prison_want)):
+        page = render(tmp_path, s, NOW_DURING + "&view=room" + theme)
+        assert page["pageError"] is None
+        for k in ("lvl", "pblock", "lfrom", "lto", "lvlnext"):
+            if k in want:
+                assert page[k] == want[k], (theme, k, page[k])
+        assert want["chead"] in page["chead"], (theme, page["chead"])
+        assert page["burnMarks"] == want["marks"], (theme, page["burnMarks"])
+    assert page["keys"] == ["key"] * index + ["next"]
+
+
+@node_only
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_other_card_level_by_index(tmp_path, index):
+    # the worldwide card (room view) and the room card (world view)
+    s = _room_at(index)
+    g = s["windows"]["global"]["levels"]
+    g.update(level=index, points=131.625, prev_threshold=75.0, next_threshold=142.5)
+    room_plain = render(tmp_path, s, NOW_DURING + "&view=room")
+    room_prison = render(tmp_path, s, NOW_DURING + "&view=room&theme=prison")
+    letter = "ABC"[index]
+    assert room_plain["other"].startswith("Level %d 131 points, next level at 142.5" % (index + 1)), room_plain["other"]
+    assert room_prison["other"].startswith("Unlocking Block %s, 131 points, at 142.5" % letter), room_prison["other"]
+    world_plain = render(tmp_path, s, NOW_DURING + "&view=world")
+    world_prison = render(tmp_path, s, NOW_DURING + "&view=world&theme=prison")
+    assert "Level %d %d points" % (index + 1, int(s["windows"]["room"]["levels"]["points"])) in world_plain["other"]
+    assert "Unlocking Block %s, %d points" % (letter, int(s["windows"]["room"]["levels"]["points"])) in world_prison["other"]
+
+
+@node_only
+@pytest.mark.parametrize("index,sign,pblock", [
+    (25, "Z", "Unlocking Block Zlevel 26, "),    # the last block with a letter
+    (26, "Level 27", "Level 27level 27, "),      # past Z: the plain level
+])
+def test_prison_top_levels(tmp_path, index, sign, pblock):
+    s = _fixture()
+    s["windows"]["room"]["levels"].update(level=index, points=9000, prev_threshold=8900, next_threshold=9100)
     page = render(tmp_path, s, NOW_DURING + "&theme=prison&view=room")
     assert page["pageError"] is None
-    assert page["lvl"] == "-" and page["pblock"] == "No cell block yetlevel 0, 4 points"
-    assert page["keys"] == ["next"]
+    assert page["lvl"] == sign and page["pblock"].startswith(pblock), page["pblock"]
+    assert page["lfrom"] == "from 8900"
+    assert page["lto"] == ("Block Z at 9100" if index == 25 else "Level 28 at 9100")
