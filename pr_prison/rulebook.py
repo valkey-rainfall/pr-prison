@@ -73,12 +73,19 @@ VALKEY_EFFORT = {
 }
 EFFORT_KEYS = ("ignore", "half", "core")
 
+# bounty.default_ignore: patterns ignored in EVERY repo, added to each
+# repo's own ignore list. The default is empty on purpose: a rule version
+# stores only the raw rules and is rebuilt with the current code, so a
+# non-empty code default would change the effort of every old version.
+# The list lives in the rules file instead (rules.yaml), where a change
+# is a new rule version.
 DEFAULT_BOUNTY = {
     "enabled": True,
     "k": 352,            # pr-prison measure-k: distinct PRs reviewed in 8 weeks / 2
     "neglect_cap": 2.0,
     "core_bonus": 0.2,
     "list_min": 1.5,     # state.json bounties: reviewer's-court PRs at or above this
+    "default_ignore": [],
     "repos": {"valkey-io/valkey": VALKEY_EFFORT},
 }
 
@@ -97,11 +104,14 @@ class Bounty:
     list_min: float = 1.5
     repos: tuple = ()     # ((repo, {ignore, half, core}), ...)
     requires_substance: bool = False  # rule key bounty_requires_substance
+    default_ignore: tuple = ()        # patterns ignored in every repo
 
     def effort_paths(self, repo):
-        """{ignore, half, core} pattern lists for one repo (empty when
-        the repo is not configured: every file counts in full)."""
-        return dict(self.repos).get(repo) or {k: [] for k in EFFORT_KEYS}
+        """{ignore, half, core} pattern lists for one repo: its own lists
+        (empty when the repo is not configured) with default_ignore added
+        to ignore."""
+        paths = dict(self.repos).get(repo) or {k: [] for k in EFFORT_KEYS}
+        return dict(paths, ignore=list(self.default_ignore) + list(paths["ignore"]))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -207,7 +217,11 @@ def _bounty(given, requires_substance=False):
     nums = {k: float(b[k]) for k in ("k", "neglect_cap", "core_bonus", "list_min")}
     if nums["k"] <= 0 or nums["neglect_cap"] < 0 or not 0 <= nums["core_bonus"] <= 1:
         raise ValueError("bounty needs k > 0, neglect_cap >= 0 and core_bonus in [0, 1]")
+    ignore = b["default_ignore"]
+    if not isinstance(ignore, list) or not all(isinstance(x, str) for x in ignore):
+        raise ValueError("bounty.default_ignore must be a list of path patterns")
     return Bounty(enabled=on_off(b["enabled"], "bounty.enabled"), repos=_effort_repos(b["repos"]),
+                  default_ignore=tuple(ignore),
                   requires_substance=on_off(requires_substance, "bounty_requires_substance"), **nums)
 
 

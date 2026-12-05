@@ -89,6 +89,20 @@ class TestBountyIsLocked:
         later = ReviewIndex({str(n): [m(-100)] for n in range(2, 50)})
         assert score_pr(self.big(), "1", "o/x", START, END, b, got, later) == got
 
+    def test_default_ignore_change_keeps_old_effort(self):
+        """A lock-file PR: locked rounds and rounds before the change keep
+        full effort; a round after the default_ignore version gets less."""
+        p = dict(two_rounds(), size=1021, files=[["Cargo.lock", 991], ["src/lib.rs", 30]])
+        old = {"bounty": {"k": 484}}
+        new = {"bounty": {"k": 484, "default_ignore": ["*.lock"]}}
+        idx = ReviewIndex({"2": [m(-100)]})
+        locked = score_pr(dict(p, reviews=p["reviews"][:1]), "1", "o/x", START, END, book((0, old)), None, idx)
+        got = score_pr(p, "1", "o/x", START, END, book((0, old), (25, new)), locked, idx)
+        assert got[0] == locked[0] and got[0]["effort"] == 1.0 and got[0]["version"] == 1
+        assert got[1]["version"] == 2 and got[1]["effort"] == pytest.approx(0.2386, abs=1e-4)
+        late = score_pr(p, "1", "o/x", START, END, book((0, old), (15, new)), None, idx)
+        assert late[0]["effort"] == 1.0 and late[0]["version"] == 1   # first seen after the change
+
     def test_tsc_decision_label_scores_nothing(self):
         p = dict(self.big(), reviews=[], events=[event("labeled", 10, actor="core", label="major-decision-approved")])
         got = score_pr(p, "1", "o/x", START, END, book((0, V1)), None, ReviewIndex({"2": [m(-100)]}))
