@@ -2,7 +2,8 @@
 # 5 attendees, 192 PRs. Format: PR number -> attendee login (pr_prison/assignments.py).
 # The Triage / Review split is kept as comments only: the collector schema has
 # no field for it. Public in the repo (owner OK, Dec 4); the site never serves it.
-# The reserve batch is not here yet (it goes in 'pool' when it arrives).
+# The reserve batch (33 PRs, from the owner, Dec 5) is the shared 'pool' at the
+# end. Its difficulty, area, best fit and notes are comments only.
 assignments:
   # rainsupreme - Triage (14)
   663: rainsupreme
@@ -206,4 +207,40 @@ assignments:
   1455: lucasyonge
   4057: lucasyonge
   4858: lucasyonge
-pool: []
+pool:
+  # easy (13)
+  - 3739  # build; best fit JimB123, madolson
+  - 4294  # unit-tests-c; best fit JimB123, madolson
+  - 4810  # data-types; best fit rainsupreme, lucasyonge
+  - 5172  # module-api; best fit rainsupreme, madolson
+  - 5225  # data-types; best fit rainsupreme, lucasyonge
+  - 5241  # docs; best fit madolson, murphyjacob4; approved by xdk-amz
+  - 5415  # memory-defrag; best fit rainsupreme, JimB123
+  - 5525  # ci; best fit rainsupreme, JimB123
+  - 5579  # memory-defrag; best fit rainsupreme, JimB123; approved by Baraa-Hasheesh
+  - 5723  # unit-tests-c; best fit JimB123, rainsupreme
+  - 5725  # data-types; best fit rainsupreme, lucasyonge
+  - 5741  # build; best fit JimB123, madolson
+  - 5742  # build; best fit JimB123, madolson
+  # medium (1)
+  - 4771  # module-api; best fit rainsupreme, madolson; moved from rainsupreme's batch to make room for #4959
+  # hard (19)
+  - 5700  # forkless-bgsave; best fit JimB123, murphyjacob4; 2 open human threads
+  - 5721  # forkless-bgsave; best fit JimB123, murphyjacob4
+  - 4677  # core; best fit lucasyonge, murphyjacob4
+  - 4735  # cluster; best fit murphyjacob4, madolson
+  - 4864  # data-types; best fit rainsupreme, JimB123
+  - 4987  # module-api; best fit rainsupreme, madolson
+  - 5100  # cluster; best fit murphyjacob4, madolson; approved by xdk-amz; 2 open human threads
+  - 5203  # networking-io; best fit madolson, murphyjacob4; requested: dvkashapov
+  - 5226  # data-types; best fit rainsupreme, lucasyonge; approved by xdk-amz; 2 open human threads
+  - 5319  # module-api; best fit JimB123, lucasyonge
+  - 5372  # data-types; best fit rainsupreme, JimB123; 1 open human thread
+  - 5405  # module-api; best fit rainsupreme, madolson; 2 open human threads
+  - 5407  # networking-io; best fit madolson, murphyjacob4
+  - 5412  # module-api; best fit rainsupreme, madolson; 1 open human thread
+  - 5555  # data-types; best fit rainsupreme, lucasyonge; approved by Baraa-Hasheesh; requested: ranshid
+  - 5662  # cluster; best fit murphyjacob4, madolson
+  - 5674  # module-api; best fit JimB123, lucasyonge
+  - 5711  # module-api; best fit JimB123, lucasyonge
+  - 5719  # acl-security; best fit JimB123, madolson
