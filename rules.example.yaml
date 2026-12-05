@@ -95,6 +95,12 @@ bounty:
   neglect_cap: 2
   core_bonus: 0.2
   list_min: 1.5          # state.json bounties: PRs at or above this
+  # Patterns ignored in every repo, added to each repo's own ignore list
+  # (also repos with no entry below). The live rules.yaml sets lock,
+  # vendored and minified files: ["*.lock", "*package-lock.json",
+  # "*pnpm-lock.yaml", "*yarn.lock", "*go.sum", "vendor/*", "*/vendor/*",
+  # "*.min.js", "*.min.css"]. fnmatch on the full path, "*" matches "/".
+  default_ignore: []
   repos:
     valkey-io/valkey:
       ignore: ["*.md", "deps/*", "src/commands.def"]

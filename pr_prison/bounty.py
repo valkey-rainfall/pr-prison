@@ -7,8 +7,9 @@
 
 effective_lines counts each changed file's additions + deletions, except
 files matching the repo's `ignore` patterns (0) and `half` patterns (x
-0.5). Patterns are fnmatch patterns ("*" also matches "/"). A repo with
-no entry in bounty.repos counts every file in full.
+0.5). Patterns are fnmatch patterns ("*" also matches "/").
+bounty.default_ignore patterns are ignored in every repo; apart from
+those, a repo with no entry in bounty.repos counts every file in full.
 
 passed_over: the number of OTHER distinct PRs, over every in-scope repo,
 that got a qualifying review (a submitted review by a human who is not

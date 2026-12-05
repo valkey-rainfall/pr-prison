@@ -123,8 +123,18 @@ moment of the review, and that number is locked into the round:
   ignored and `tests/` and `src/unit/` count at half; core paths are
   `src/cluster*`, `src/replication.c`, `src/rdb*`, `src/aof*`,
   `src/networking.c`, `src/zmalloc*`, `src/defrag*`, `src/server.c`,
-  `src/module*`. Doc and website repos count every file
-  (`bounty.repos` in the rules).
+  `src/module*`. Doc and website repos count every file, Markdown
+  included (`bounty.repos` in the rules). `bounty.default_ignore`
+  (default empty) adds patterns that are ignored in every repo, also
+  repos with no `bounty.repos` entry. The committed `rules.yaml` sets it
+  to lock, vendored and minified files: `*.lock`, `*package-lock.json`,
+  `*pnpm-lock.yaml`, `*yarn.lock`, `*go.sum`, `vendor/*`, `*/vendor/*`,
+  `*.min.js`, `*.min.css`. Patterns are fnmatch patterns on the full
+  path and `*` also matches `/`: `*.lock` also matches `a/Cargo.lock`,
+  but a bare `go.sum` would match only the repo root. `third_party/` is
+  not ignored: changes to vendored code there are reviewed. The list is
+  in the rules file, not a code default, so a change to it is a new rule
+  version and older versions keep their effort.
 - `neglect` = min(passed_over / `k`, `neglect_cap`). passed_over is the
   number of OTHER PRs, over every in-scope repo, that got a submitted
   human non-author review since the neglect start: the latest of the
