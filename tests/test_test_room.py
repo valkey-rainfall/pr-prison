@@ -137,7 +137,7 @@ def test_page_room_view_shows_the_test_run(tmp_path):
     assert room["pageError"] is None
     assert room["win"] == "Tue Dec 8, 08:00-Wed 08:00 PT"
     assert room["clock"].endswith("left")
-    assert room["lvl"] == "Level %d" % state["windows"]["test_room"]["levels"]["level"]
+    assert room["lvl"] == "Level %d" % (state["windows"]["test_room"]["levels"]["level"] + 1)   # shown: index + 1
     assert "PRs moved before" not in room["facts"]   # the pre-meeting period belongs to the meeting
     assert "11:00" in room["xLabels"] and "09:00" not in room["xLabels"]   # 3-hour ticks from 08:00
     world = render(tmp_path, state, "now=" + now + "&view=world")

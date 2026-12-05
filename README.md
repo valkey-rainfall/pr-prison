@@ -421,15 +421,20 @@ a doubled leading `?` is accepted too):
 - `?theme=prison`: the opt-in prison theme. The same data, numbers and
   layout, with a prison look (yellow sign title, warning tape under the
   header, cell bars, sign-style headings) and themed labels, for example
-  "Visit" (reviewer) in the legend, "Back with the author", "Cell Block C
-  unlocked" for level 3 with one key per level and tally marks for the
-  next steps, and "Release log" with stamps (RELEASED, VISIT, DISMISSED).
-  No themed label carries the plain word in brackets: the plain page is
-  one key press (T) away. Chart text stays plain, except "Level 3" ->
-  "Block C". Data text (PR numbers and titles, repo names, the
+  "Visit" (reviewer) in the legend, "Back with the author", "Unlocking
+  Block C" for level 3 with one key per level reached and tally marks for
+  the next steps, and "Release log" with stamps (RELEASED, VISIT,
+  DISMISSED). No themed label carries the plain word in brackets: the
+  plain page is one key press (T) away. Chart text stays plain, except a
+  level marker: "Level 3", where level 3 starts, reads "Block B", the
+  block unlocked there. Data text (PR numbers and titles, repo names, the
   commentary) never changes.
 - `?theme=plain`: force the plain labels.
 - `?theme=prison,light`: both.
+
+The page shows the level the group is working on, starting at "Level 1"
+(prison: "Unlocking Block A"). That is state.json's `levels.level`, which
+counts the levels reached, plus one.
 
 On the page, the T key switches plain/prison without a reload (not while
 typing in a field; no other key is used). The browser remembers that

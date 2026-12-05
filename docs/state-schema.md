@@ -192,7 +192,9 @@ windows.<room|test_room|global|pre_meeting>:
                         levels.<window>; defaults room 10 / 1.5, global
                         30 / 1.5); level n needs the sum of n steps
                         (room: 10, 25, 47.5, 81.25, ...)
-    level               highest level reached (int, monotonic)
+    level               highest level reached (int, monotonic); 0 at
+                        the start. The page shows level + 1, the level
+                        being worked on ("Level 1" at 0)
     points              points in the window from every PR (assigned or
                         not), summed over every
                         configured repo (float; persisted, so it

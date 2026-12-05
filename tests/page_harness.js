@@ -151,7 +151,7 @@ setImmediate(function () { setImmediate(function () {
     big: text("big"), bigNote: getById("big").classList.contains("bignote"), biglabel: text("biglabel"),
     biglabelHidden: hidden("biglabel"), bigsub: text("bigsub"),
     stale: hidden("stale") ? null : text("stale"), clock: text("clock"), win: text("win"),
-    lvl: text("lvl"), lvlnext: text("lvlnext"), facts: text("facts"), legend: text("clegend"),
+    lvl: text("lvl"), lvlnext: text("lvlnext"), lfrom: text("lfrom"), lto: text("lto"), facts: text("facts"), legend: text("clegend"),
     feed: getById("feed").children.map(function (li) { return li.textContent; }),
     cistrip: getById("cistrip").children.map(function (d) { return d.textContent; }),
     repos: text("repos"), repoCells: getById("repos").children.map(function (d) { return (d.children || []).length; }),
@@ -176,6 +176,9 @@ setImmediate(function () { setImmediate(function () {
       return c.children.length; })[0] || 0,
     stamps: getById("feed").querySelectorAll(".stamp").map(function (c) { return c.className + ":" + c.textContent; }),
     viewHref: {room: getById("v-room").getAttribute("href"), world: getById("v-world").getAttribute("href")},
+    chead: text("chead"),
+    burnMarks: getById("burn").children.filter(function (n) { return n.tagName === "g"; }).map(function (n) { return n.textContent; })
+      .filter(function (t) { return /^(Level|Block) /.test(t); }),
     xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
   }));
 }); });
