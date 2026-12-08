@@ -158,7 +158,9 @@ windows.<room|test_room|global|pre_meeting>:
                         comments before an author response are 1 round,
                         each new round after an author response is +1,
                         a template comment is 0, a round that began
-                        before the window is not counted. Never drops.
+                        before the window is not counted. It drops only
+                        when a scored comment later becomes a template
+                        copy (zeroed, as its points are).
                         Absent in a state written before 2026-12-08
   template_comments     distinct template texts in the window: a human
                         non-author issue comment (any length) whose

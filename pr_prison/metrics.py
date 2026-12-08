@@ -164,7 +164,9 @@ def review_round_count(scored):
     entries (outcomes.review_rounds) that are not zeroed. Several reviews
     before an author response are one round; a template comment is 0; a
     round that began before the window has no entry. Read from the
-    locked map, the same source as points, so it never drops."""
+    locked map, the same source as points: a PR missing from one poll
+    keeps its rounds, and the count drops only when a scored comment
+    later becomes a template copy (zeroed, as its points are)."""
     return sum(1 for rs in scored.values() for e in rs if e.get("kind") == "round" and not e.get("zeroed"))
 
 
