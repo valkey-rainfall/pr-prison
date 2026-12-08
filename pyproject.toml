@@ -13,6 +13,7 @@ authors = [{ name = "Rain Valentine", email = "rsg000@gmail.com" }]
 dependencies = [
     "requests>=2.28",
     "PyYAML>=6.0",
+    "Pillow>=10.1",   # og.png link-preview card (site.build_site)
 ]
 
 [project.optional-dependencies]

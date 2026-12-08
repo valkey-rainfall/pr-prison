@@ -330,10 +330,17 @@ the screen can show that `data_as_of` is old.
 
 ## Public page
 
-The public page is a static site with exactly two files: `index.html`
-(the page) and `state.json`. Both are public GitHub data with no
-per-person numbers, so the page has no login. `build-site` writes only
-those two files (an allowlist): never the cache, a rules, config or
+The public page is a static site with three files: `index.html`
+(the page), `state.json` and `og.png`, the link-preview card. All are
+public GitHub data with no per-person numbers, so the page has no login.
+`og.png` (1200x630, drawn with Pillow from `state.json` only) shows the
+open PRs waiting for a reviewer, their step chart over the window the
+page shows by default, and the review rounds given in it; `build-site`
+adds og/twitter meta tags for it to the page head, with absolute URLs
+from `site_url` in the config. When the card cannot be drawn, the build
+leaves it and its image tags out and adds the error to `errors` in
+`state.json`; the page is published as before. `build-site` writes only
+those files (an allowlist): never the cache, a rules, config or
 assignments file, a session log or a token. It refuses an `--out`
 directory that holds any other file, refuses a page with a URL that
 starts at the host root (the site must work from a sub-path such as
@@ -395,7 +402,7 @@ while sleep 360; do pr-prison publish --from-state state.json --stale-after 900;
 ```
 
 `publish` (without `--from-state` it takes one snapshot first) commits
-only `index.html` and `state.json` to the `gh-pages` branch of
+only `index.html`, `state.json` and `og.png` to the `gh-pages` branch of
 `--remote` (default `origin`), creating it as an orphan branch when it
 does not exist. It writes to no other branch (`--pages-branch` accepts
 only `gh-pages`), and it refuses a `gh-pages` branch that holds any

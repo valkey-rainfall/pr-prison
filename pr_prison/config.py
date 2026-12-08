@@ -46,6 +46,8 @@ DEFAULT_SERIES = {
     "global_points_seconds": 600,  # at most one points sample per bucket, global window
 }
 
+DEFAULT_SITE_URL = "https://valkey-rainfall.github.io/pr-prison/"
+
 DEFAULT_CI = {"workflow": "ci.yml", "branch": "unstable", "runs": 10, "commits_per_run": 30}
 
 
@@ -73,6 +75,7 @@ class Config:
     history_weeks: int = 8
     session_log_dir: str = "sessions"
     cache_file: str = "cache.json"
+    site_url: str = DEFAULT_SITE_URL   # public page, for og:url and og:image
 
     @property
     def all_repos(self):
@@ -102,7 +105,7 @@ class Config:
 
 ROOM_SCOPES = ("all", "assigned")
 TOP_KEYS = {"title", "repos", "windows", "assignments_file", "poll", "series", "ci", "pool_size", "room_scope",
-            "history_weeks", "session_log_dir", "cache_file", "rules_file"} | set(RULE_KEYS)
+            "history_weeks", "session_log_dir", "cache_file", "rules_file", "site_url"} | set(RULE_KEYS)
 
 _REL = re.compile(r"^now(?:([+-])(\d+)([mhd]))?$")
 
@@ -189,6 +192,12 @@ def build_config(raw, now=None, overrides=None):
     if room_scope not in ROOM_SCOPES:
         raise ValueError(f"room_scope must be one of {', '.join(ROOM_SCOPES)}, got {room_scope!r}")
 
+    site_url = str(raw.get("site_url") or DEFAULT_SITE_URL)
+    if not re.fullmatch(r"https://[\w.-]+(?::\d+)?(?:/[\w./~-]*)?", site_url):
+        raise ValueError(f"site_url must be an https:// URL, got {site_url!r}")
+    if not site_url.endswith("/"):
+        site_url += "/"
+
     return Config(
         primary_repo=repos["primary"],
         secondary_repos=list(repos.get("secondary") or []),
@@ -205,6 +214,7 @@ def build_config(raw, now=None, overrides=None):
         history_weeks=int(raw.get("history_weeks", 8)),
         session_log_dir=raw.get("session_log_dir", "sessions"),
         cache_file=raw.get("cache_file", "cache.json"),
+        site_url=site_url,
         **parsed,
     )
 
