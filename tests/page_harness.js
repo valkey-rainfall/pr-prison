@@ -168,7 +168,9 @@ setImmediate(function () { setImmediate(function () {
     marksEmpty: getById("marks").classList.contains("empty"),
     courtsTitle: (getById("courts").children.filter(function (c) {
       return /^Whose turn/.test(c.textContent || ""); })[0] || {}).textContent || null,
-    courtsSvg: getById("courts").children.length, burnSvg: getById("burn").children.length,
+    courtsSvg: getById("courts").children.length,
+    courtsPaths: getById("courts").children.filter(function (n) { return n.tagName === "path"; }).map(function (n) { return n.getAttribute("d"); }),
+    burnSvg: getById("burn").children.length,
     pblock: text("pblock"), ptally: text("ptally"),
     keys: getById("pkeys").children.filter(function (c) { return c.tagName === "svg"; }).map(function (c) {
       return c.children[0].getAttribute("stroke-dasharray") ? "next" : "key"; }),

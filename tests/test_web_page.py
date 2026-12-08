@@ -1550,3 +1550,109 @@ def test_final_banner_wraps_on_narrow_screens():
     assert ".fkinds{grid-template-columns:auto 1fr}" in narrow and ".fhead{grid-column:1/-1}" in narrow
     # after the wide rules, so it wins
     assert css.index(narrow) > css.index(".fbanner{display:grid")
+
+
+# Whose-turn spikes: one poll where GitHub answered mergeable UNKNOWN moved every
+# merge-conflict PR author -> reviewer and back (fixed in the collector by PR #35).
+# The page hides such a sample; state.json keeps it. Each shape is the live
+# global series around a spike: [reviewer, author, to_reviewer, to_author] for
+# the sample before, the spike, and the sample after.
+REAL_SPIKES = [
+    [[241, 122, 0, 0], [270, 94, 28, 1], [237, 122, 0, 28]],  # 2026-12-07T06:08:56Z
+    [[231, 121, 1, 0], [248, 103, 19, 3], [228, 123, 0, 19]],  # 2026-12-07T21:39:10Z
+    [[233, 123, 1, 0], [264, 96, 27, 1], [233, 120, 1, 25]],  # 2026-12-07T23:38:57Z
+    [[232, 121, 0, 1], [246, 106, 14, 1], [230, 119, 1, 14]],  # 2026-12-08T00:39:11Z
+    [[239, 125, 0, 0], [267, 98, 22, 0], [236, 121, 0, 24]],  # 2026-12-08T19:19:00Z
+    [[250, 119, 6, 0], [267, 98, 16, 0], [236, 121, 0, 24]],  # test_room 2026-12-08T19:19:00Z
+]
+
+
+def _samples(rows, start=0):
+    return [{"t": "2026-12-07T%02d:%02d:00Z" % divmod(start + 20 * i, 60), "reviewer": r, "author": a,
+             "tsc": 100, "to_reviewer": tr, "to_author": ta} for i, (r, a, tr, ta) in enumerate(rows)]
+
+
+def _drop_spikes(tmp_path, cases):
+    js = _script()
+    fns = "\n".join([re.search(r"^function num\(.*$", js, re.M).group(0),
+                     re.search(r"^var SPIKE_MIN = .*$", js, re.M).group(0),
+                     re.search(r"^function dropSpikes\(.*?\n\}", js, re.S | re.M).group(0)])
+    script = tmp_path / "spikes.js"
+    script.write_text(fns + "\nvar cases = " + json.dumps(cases) + ";\n"
+                      "var before = JSON.stringify(cases);\n"
+                      "var out = cases.map(dropSpikes);\n"
+                      "if (JSON.stringify(cases) !== before) throw new Error('input changed');\n"
+                      "console.log(JSON.stringify(out));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    return json.loads(out.stdout)
+
+
+def _rows(series):
+    return [[p["reviewer"], p["author"], p["to_reviewer"], p["to_author"]] for p in series]
+
+
+@node_only
+def test_drop_spikes_removes_the_real_spike_shapes(tmp_path):
+    # with a quiet sample before and after, so the spike is not next to an end
+    cases = [_samples([[s[0][0], s[0][1], 0, 0]] + s + [[s[2][0], s[2][1], 0, 0]]) for s in REAL_SPIKES]
+    for case, out in zip(cases, _drop_spikes(tmp_path, cases)):
+        assert [p["t"] for p in out] == [p["t"] for p in case[:2] + case[3:]]
+        # the next sample takes the dropped one's hand-offs minus the round trip
+        (_, _, tr0, ta0), (_, _, tr1, ta1) = _rows(case[2:4])
+        trip = min(tr0, ta1)
+        assert _rows(out)[2] == [case[3]["reviewer"], case[3]["author"], tr0 + tr1 - trip, ta0 + ta1 - trip]
+        assert out[0] == case[0] and out[1] == case[1] and out[3] == case[4]
+    # the reverse spike (reviewer down, author up) goes too
+    down = _samples([[240, 120, 0, 0], [215, 145, 0, 25], [238, 122, 23, 0], [238, 122, 0, 0]])
+    # a real move of 22 next to a spike of 22-34 looks like a smaller spike
+    # itself; only the larger one goes (never two neighbours)
+    near = _samples([[92, 9, 0, 0], [70, 29, 1, 3], [92, 7, 22, 0], [58, 37, 0, 24], [49, 42, 1, 2]])
+    out_down, out_near = _drop_spikes(tmp_path, [down, near])
+    assert _rows(out_down) == [[240, 120, 0, 0], [238, 122, 0, 2], [238, 122, 0, 0]]
+    assert _rows(out_near) == [[92, 9, 0, 0], [70, 29, 1, 3], [58, 37, 0, 2], [49, 42, 1, 2]]
+
+
+@node_only
+def test_drop_spikes_keeps_real_moves_and_the_ends(tmp_path):
+    cases = [
+        # the largest real moves in the live series are 7 PRs per sample
+        _samples([[240, 120, 0, 0], [233, 127, 0, 7], [226, 134, 0, 7], [226, 134, 0, 0]]),   # 2-step move
+        _samples([[240, 120, 0, 0], [247, 113, 7, 0], [240, 120, 0, 7], [240, 120, 0, 0]]),   # out and back, 7
+        _samples([[240, 120, 0, 0], [249, 111, 9, 0], [240, 120, 0, 9], [240, 120, 0, 0]]),   # out and back, 9
+        _samples([[241, 122, 0, 0], [270, 94, 28, 0], [265, 99, 0, 5], [265, 99, 0, 0]]),     # a jump that stays
+        _samples([[241, 122, 0, 0], [270, 122, 28, 0], [237, 122, 0, 28], [237, 122, 0, 0]]),  # author court flat
+        _samples([[241, 122, 0, 0], [270, 150, 28, 0], [237, 122, 0, 28], [237, 122, 0, 0]]),  # same direction
+        # two spike-shaped neighbours of the same size: neither is dropped
+        _samples([[240, 120, 0, 0], [220, 140, 0, 20], [240, 120, 20, 0], [220, 140, 0, 20], [220, 140, 0, 0]]),
+        # a spike shape on the first or the last (live) sample is kept
+        _samples([[270, 94, 28, 1], [237, 122, 0, 28], [237, 122, 0, 0]]),
+        _samples([[241, 122, 0, 0], [241, 122, 0, 0], [270, 94, 28, 1]]),
+        # shorter than 3: unchanged
+        [], _samples([[270, 94, 28, 1]]), _samples([[241, 122, 0, 0], [270, 94, 28, 1]]),
+    ]
+    assert _drop_spikes(tmp_path, cases) == cases
+
+
+@node_only
+def test_spike_is_hidden_on_the_charts_and_hand_offs(tmp_path):
+    # The rendered world chart with a spike sample equals the one without it.
+    spike = {"t": "2026-12-08T10:00:00Z", "reviewer": 350, "author": 6, "tsc": 101, "merge_ready": 3,
+             "possibly_abandoned": 17, "draft": 33, "to_author": 0, "to_reviewer": 28}
+    clean, spiky = _fixture(), _fixture()
+    series = spiky["windows"]["global"]["courts"]["series"]
+    series.insert(1, spike)
+    series[2] = dict(series[2], to_author=28)
+    q = "now=2026-12-11T21:05:00Z&view=world"
+    a, b = render(tmp_path, clean, q), render(tmp_path, spiky, q)
+    assert a["pageError"] is None and a["courtsPaths"] and a["courtsPaths"] == b["courtsPaths"]
+    # and the room's final hand-off totals do not count the round trip (7 and 2, as without it)
+    s = _after()
+    rs = s["windows"]["room"]["courts"]["series"]
+    rs.insert(2, {"t": "2026-12-11T20:20:00Z", "reviewer": 92, "author": 7, "tsc": 14, "merge_ready": 2,
+                  "possibly_abandoned": 1, "draft": 2, "to_author": 0, "to_reviewer": 22})
+    rs[3] = dict(rs[3], to_author=rs[3]["to_author"] + 22)
+    page = render(tmp_path, s, "now=2026-12-11T23:20:00Z")
+    assert "7hand-offs to authors, feedback given" in page["facts"]
+    assert "2hand-offs back to reviewers, author replied" in page["facts"]
+    clean_page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z")
+    assert page["courtsPaths"] == clean_page["courtsPaths"]
