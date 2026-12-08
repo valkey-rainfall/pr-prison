@@ -2,6 +2,9 @@
 # Copy to config.yaml and edit. Unknown keys are rejected.
 
 title: "PR PRISON"
+# Public page URL (https, ends in /). build-site writes og:url and the
+# absolute og:image URL (<site_url>og.png) of the link-preview card from it.
+site_url: https://valkey-rainfall.github.io/pr-prison/
 
 repos:
   primary: valkey-io/valkey          # full PR detail, outcomes, backlog, CI

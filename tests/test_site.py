@@ -24,6 +24,11 @@ def state_text(**extra):
     return json.dumps(state)
 
 
+def strip_card_tags(html):
+    return "".join(line + "\n" for line in html.split("\n")
+                   if not line.startswith(('<meta property="og:', '<meta name="twitter:')))[:-1]
+
+
 def git(*args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -34,7 +39,8 @@ def test_build_site_writes_exactly_the_allowlist(tmp_path):
     out = tmp_path / "site"
     build_site(out, state_text(), environ={})
     assert sorted(p.name for p in out.iterdir()) == sorted(SITE_FILES)
-    assert (out / "index.html").read_text() == page_html()
+    # the page is unchanged except the card's meta tags before </head>
+    assert strip_card_tags((out / "index.html").read_text()) == page_html()
     assert json.loads((out / "state.json").read_text()) == dict(json.loads(state_text()), stale_after_s=1800)
 
 
@@ -401,7 +407,7 @@ class FakeCollector:
 @pytest.fixture
 def fake_snapshot(monkeypatch):
     written = {}
-    monkeypatch.setattr(cli, "load_config", lambda path, overrides=None: type("C", (), {"session_log_dir": "x"})())
+    monkeypatch.setattr(cli, "load_config", lambda path, overrides=None: type("C", (), {"session_log_dir": "x", "site_url": "https://example.test/site/"})())
     monkeypatch.setattr(cli, "GraphQL", lambda: type("G", (), {"token_source": "GITHUB_TOKEN"})())
     monkeypatch.setattr(cli, "GitHub", lambda: None)
     monkeypatch.setattr(cli, "Collector", FakeCollector)

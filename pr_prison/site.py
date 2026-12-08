@@ -1,8 +1,8 @@
-"""Static public site: the page plus state.json, and nothing else.
+"""Static public site: the page, state.json and the og.png card, nothing else.
 
 build_site() writes exactly SITE_FILES into a directory. The list is an
 allowlist: no cache, no rules or config file, no session logs, no token.
-Both files are checked before they are written:
+index.html and state.json are checked before they are written:
 
 - state.json must be a JSON object, and neither file may contain a
   GitHub token (the values of the token environment variables, or any
@@ -14,6 +14,11 @@ build_site() adds "stale_after_s" to the state (default 1800): the Action
 publishes every 10 minutes, so the page must not mark it stale after the
 room screen's 5 minutes. Push publishing (every 6 minutes, inside the
 Pages limit of 10 builds per hour) uses --stale-after 900.
+
+build_site() also draws the link-preview card og.png (pr_prison/ogcard.py)
+and adds og/twitter meta tags to the head of index.html, with absolute
+URLs from site_url. Drawing the card never stops a build: on any error the
+image and its tags are left out and the error is added to state "errors".
 
 publish_pages() commits the built site to the gh-pages branch of a git
 remote, one fast-forward commit per call, never a force push. It writes
@@ -29,14 +34,19 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import ogcard
+from .config import DEFAULT_SITE_URL
 from .gh import TOKEN_ENV_VARS
 
-SITE_FILES = ("index.html", "state.json")
+SITE_FILES = ("index.html", "state.json", "og.png")
+REQUIRED_FILES = ("index.html", "state.json")   # og.png is skipped when it cannot be drawn
+CARD_FILE = "og.png"
 PAGES_BRANCH = "gh-pages"
 STALE_AFTER_S = 1800   # page marks the public data stale after 30 minutes
 STALE_AFTER_RANGE = (60, 86400)   # allowed stale_after_s: 1 minute to 1 day
@@ -101,11 +111,47 @@ def check_stale_after(value):
     return value
 
 
-def build_site(out_dir, state_text, html=None, environ=None, stale_after_s=STALE_AFTER_S):
+def card_parts(state, site_url, render=None):
+    """(PNG bytes or None, head tags) for the link-preview card. Any error
+    is added to state["errors"] and drops the image (and, if the numbers
+    themselves fail, the tags); it never raises."""
+    def log(e):
+        if not isinstance(state.get("errors"), list):
+            state["errors"] = []
+        state["errors"].append({"at": state.get("generated_at"), "what": "og card",
+                                "error": f"{type(e).__name__}: {e}"[:200]})
+
+    try:
+        view = ogcard.card_view(state)
+        version = ogcard.version_tag(state)
+        image_url = site_url + CARD_FILE + (f"?v={version}" if version else "")
+        with_image, without_image = ogcard.head_tags(view, site_url, image_url), ogcard.head_tags(view, site_url)
+    except Exception as e:   # noqa: BLE001 - the card must never break the build
+        log(e)
+        return None, ""
+    try:
+        png = (render or ogcard.render_png)(view)
+        if render is None:   # the first publish log shows which font the runner had
+            print(f"pr-prison: og card font: {ogcard.font_source()}", file=sys.stderr)
+    except Exception as e:   # noqa: BLE001
+        log(e)
+        return None, without_image
+    return (png, with_image) if png else (None, without_image)
+
+
+def with_head_tags(html, tags):
+    """html with tags inserted just before the first </head>."""
+    i = html.find("</head>")
+    return html if not tags or i < 0 else html[:i] + tags + html[i:]
+
+
+def build_site(out_dir, state_text, html=None, environ=None, stale_after_s=STALE_AFTER_S,
+               site_url=DEFAULT_SITE_URL, render=None):
     """Write SITE_FILES into out_dir. out_dir must be missing, empty, or
     hold only SITE_FILES (an earlier build); anything else is refused so
     a wrong --out never mixes private files into the site. The state is
-    written with "stale_after_s" set. Returns the written paths."""
+    written with "stale_after_s" set. og.png is written when it could be
+    drawn and removed otherwise (no stale card). Returns the written paths."""
     html = page_html() if html is None else html
     try:
         state = json.loads(state_text)
@@ -117,6 +163,8 @@ def build_site(out_dir, state_text, html=None, environ=None, stale_after_s=STALE
         state["stale_after_s"] = check_stale_after(stale_after_s)
     except ValueError as e:
         raise SiteError(str(e)) from None
+    png, tags = card_parts(state, site_url, render)
+    html = with_head_tags(html, tags)
     state_text = json.dumps(state, indent=1)
     bad = root_relative_urls(html)
     if bad:
@@ -139,6 +187,14 @@ def build_site(out_dir, state_text, html=None, environ=None, stale_after_s=STALE
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
         written.append(path)
+    card = out / CARD_FILE
+    if png:
+        tmp = out / f".{CARD_FILE}.tmp"
+        tmp.write_bytes(png)
+        os.replace(tmp, card)
+        written.append(card)
+    elif card.exists():
+        card.unlink()
     return written
 
 
@@ -201,9 +257,10 @@ def publish_pages(site_dir, remote_url, message="pr-prison snapshot", environ=No
         raise SiteError("the remote URL must not hold credentials; use $" + PUSH_TOKEN_ENV)
     env = _git_env(remote_url, environ)
     branch = PAGES_BRANCH
-    for name in SITE_FILES:
+    for name in REQUIRED_FILES:
         if not (Path(site_dir) / name).is_file():
             raise SiteError(f"{site_dir} has no {name}; run build-site first")
+    present = [name for name in SITE_FILES if (Path(site_dir) / name).is_file()]
     ref = f"refs/heads/{branch}"
     with tempfile.TemporaryDirectory(prefix="pr-prison-pages-") as work:
         _git(["init", "-q"], work, env)
@@ -227,9 +284,9 @@ def publish_pages(site_dir, remote_url, message="pr-prison snapshot", environ=No
             for p in Path(work).iterdir():
                 if p.name != ".git":
                     shutil.rmtree(p) if p.is_dir() else p.unlink()
-            for name in SITE_FILES:
+            for name in present:
                 shutil.copyfile(Path(site_dir) / name, Path(work) / name)
-            _git(["add", "--", *SITE_FILES], work, env)
+            _git(["add", "--", *present], work, env)
             _git(["commit", "-q", "--allow-empty", "-m", message], work, env)
             push = _git(["push", "-q", "origin", f"HEAD:{ref}"], work, env, check=False)
             if push.returncode == 0:

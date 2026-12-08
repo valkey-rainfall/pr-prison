@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from .bounty import measure_k
-from .config import load_config
+from .config import DEFAULT_SITE_URL, load_config
 from .gh import GitHub, GitHubError, TOKEN_ENV_VARS
 from .gql import GraphQL, GraphQLError
 from .poller import Collector, write_state_atomic
@@ -136,9 +136,12 @@ def measure_k_command(collector):
     return 0
 
 
-def site_command(args, take_snapshot):
+def site_command(args, take_snapshot, site_url=None):
     """build-site and publish. The state comes from --from-state, or
-    from one snapshot (take_snapshot() returns the state dict)."""
+    from one snapshot (take_snapshot() returns the state dict). site_url:
+    the config's (None: read it from --config when that file exists)."""
+    if site_url is None:
+        site_url = _site_url(args.config)
     try:
         if args.from_state:
             state_text = Path(args.from_state).read_text(encoding="utf-8")
@@ -151,19 +154,31 @@ def site_command(args, take_snapshot):
             if not args.out:
                 print("pr-prison: build-site needs --out DIR", file=sys.stderr)
                 return 2
-            build_site(args.out, state_text, stale_after_s=args.stale_after)
+            build_site(args.out, state_text, stale_after_s=args.stale_after, site_url=site_url)
             print(f"pr-prison: site written to {args.out}", file=sys.stderr)
             return 0
         when = (json.loads(state_text) or {}).get("generated_at") or "unknown time"
         remote = resolve_remote(args.remote)
         with tempfile.TemporaryDirectory(prefix="pr-prison-site-") as site:
-            build_site(site, state_text, stale_after_s=args.stale_after)
+            build_site(site, state_text, stale_after_s=args.stale_after, site_url=site_url)
             sha = publish_pages(site, remote, f"pr-prison snapshot {when}")
         print(f"pr-prison: published {when} to {PAGES_BRANCH} ({sha[:12]})", file=sys.stderr)
         return 0
     except (OSError, SiteError) as e:
         print(f"pr-prison: {args.command} failed: {e}", file=sys.stderr)
         return 1
+
+
+def _site_url(path):
+    """site_url of the config file at path; the default when the file is
+    missing or cannot be read (a --from-state build needs no config)."""
+    if not Path(path).is_file():
+        return DEFAULT_SITE_URL
+    try:
+        return load_config(path).site_url
+    except (OSError, ValueError) as e:
+        print(f"pr-prison: {path}: {e}; using site_url {DEFAULT_SITE_URL}", file=sys.stderr)
+        return DEFAULT_SITE_URL
 
 
 def resolve_remote(remote):
@@ -245,7 +260,7 @@ def main(argv=None):
         return state
 
     if site_mode:
-        return site_command(args, take_snapshot)
+        return site_command(args, take_snapshot, cfg.site_url)
 
     if args.command == "snapshot":
         state = take_snapshot()
