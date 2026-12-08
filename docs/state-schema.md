@@ -152,6 +152,16 @@ windows.<room|test_room|global|pre_meeting>:
                         (repos.secondary) earn points by the same rules
                         (owner decision); levels.points is the sum
   rereviews             primary-repo review rounds after the first
+  review_rounds         review rounds given in the window, all repos
+                        (the same scope as points): the scored round
+                        entries that are not zeroed. Several reviews or
+                        comments before an author response are 1 round,
+                        each new round after an author response is +1,
+                        a template comment is 0, a round that began
+                        before the window is not counted. It drops only
+                        when a scored comment later becomes a template
+                        copy (zeroed, as its points are).
+                        Absent in a state written before 2026-12-08
   template_comments     distinct template texts in the window: a human
                         non-author issue comment (any length) whose
                         normalized text hash (quoted and marker lines,
