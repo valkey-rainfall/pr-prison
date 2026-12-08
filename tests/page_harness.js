@@ -177,6 +177,11 @@ setImmediate(function () { setImmediate(function () {
     stamps: getById("feed").querySelectorAll(".stamp").map(function (c) { return c.className + ":" + c.textContent; }),
     viewHref: {room: getById("v-room").getAttribute("href"), world: getById("v-world").getAttribute("href")},
     chead: text("chead"),
+    final: document.documentElement.classList.contains("final"), finalHidden: hidden("final"),
+    preview: !hidden("preview"), ftitle: text("ftitle"), fwin: text("fwin"), fthanks: text("fthanks"),
+    fprs: text("fprs"), fkinds: text("fkinds"), fpts: text("fpts") + " " + text("fptsl"), flvl: text("flvl"),
+    fwait: text("fwait"), fwaitl: text("fwaitl"), levelh: text("levelh"),
+    burnTitle: (getById("burn").children.filter(function (c) { return c.tagName === "text" && /^(Points|Review points)/.test(c.textContent || ""); })[0] || {}).textContent || null,
     burnMarks: getById("burn").children.filter(function (n) { return n.tagName === "g"; }).map(function (n) { return n.textContent; })
       .filter(function (t) { return /^(Level|Block) /.test(t); }),
     xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })

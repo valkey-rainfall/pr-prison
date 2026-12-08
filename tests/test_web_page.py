@@ -290,7 +290,8 @@ def test_big_subtitle_drops_an_unknown_start_count(tmp_path):
                       + ".map(function (c) { return reviewerAtStart(c[0], c[1]); })));\n")
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
     assert json.loads(out.stdout) == [322, None, None, None]
-    assert js.count("reviewerAtStart(") == 3 and "gs.reviewer" not in js
+    # definition, big subtitle, bottom card, final banner
+    assert js.count("reviewerAtStart(") == 4 and "gs.reviewer" not in js
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -1319,3 +1320,233 @@ def test_prison_top_levels(tmp_path, index, sign, pblock):
     assert page["lvl"] == sign and page["pblock"].startswith(pblock), page["pblock"]
     assert page["lfrom"] == "from 8900"
     assert page["lto"] == ("Block Z at 9100" if index == 25 else "Level 28 at 9100")
+
+
+# ---------- final results (after the room window) ----------
+
+ROOM_END = "2026-12-11T23:00:00Z"
+
+
+def _after(data_as_of="2026-12-11T23:10:00Z"):
+    """The fixture after the room: the latest poll is past the end, and the
+    collector's courts.now has moved on from the end-of-window counts."""
+    s = _fixture()
+    s["data_as_of"] = s["generated_at"] = data_as_of
+    s["windows"]["room"]["status"] = "after"
+    s["windows"]["room"]["courts"]["now"] = dict(s["windows"]["room"]["courts"]["now"], reviewer=99)
+    return s
+
+
+def _with_test_room(s, start="2026-12-04T19:00:00Z", end="2026-12-05T19:00:00Z"):
+    test = json.loads(json.dumps(s["windows"]["room"]))
+    test.update(start=start, end=end)
+    s["windows"]["test_room"] = test
+    return s
+
+
+@node_only
+def test_final_screen_after_the_room_end(tmp_path):
+    # No ?view: the room view stays up after the end and shows the final screen.
+    page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z")
+    assert page["pageError"] is None
+    assert page["final"] and not page["finalHidden"] and not page["preview"]
+    assert page["clock"] == "Ended at 15:00" and page["stale"] is None
+    assert page["fwin"] == "Fri Dec 11, 11:00-15:00 PT"
+    assert page["ftitle"] == "Final results" and page["fthanks"] == "Thank you, reviewers."
+    assert page["fprs"] == "31"
+    assert page["fkinds"] == ("6merged after review13review given4comment given3closed with reason"
+                              "2blocked with a reason3sent to TSC with a reason")
+    assert page["fpts"] == "34 review points" and page["flvl"] == "Level 3 reached"
+    # waiting on a reviewer: the first sample (11:00) to the last one at or before the end
+    assert page["fwait"] == "92 -> 49" and page["fwaitl"] == "PRs waiting on a reviewer, start to end (-43)"
+    # end-of-window counts, not courts.now (99), for the big number and the legend
+    assert page["big"] == "49" and "99" not in page["legend"] and "reviewer49" in page["legend"]
+    assert page["biglabel"] == "Assigned PRs waiting on a reviewer at the end"
+    assert page["levelh"] == "Room level, final" and page["lvl"] == "Level 3 reached"
+    assert "11:35Level 2 reached" in page["facts"] and "12:28Level 3 reached" in page["facts"]
+    assert "7hand-offs to authors, feedback given" in page["facts"]
+    assert "2hand-offs back to reviewers, author replied" in page["facts"]
+    assert page["burnTitle"] == "Review points over the room window"
+    assert page["burnMarks"] == ["Level 2", "Level 3"]
+    assert page["chead"] == "34 review points in this room window"
+
+
+@node_only
+@pytest.mark.parametrize("theme", ["", "&theme=prison"])
+@pytest.mark.parametrize("query", ["now=2026-12-11T23:20:00Z", "now=2026-12-11T21:06:00Z&final=now"])
+def test_final_screen_has_nothing_left_to_do(tmp_path, theme, query):
+    # A line in the sand: totals, charts and levels reached, no PR lists, pool,
+    # CI, waiting times, next-level target or "to go".
+    s = _after() if "final" not in query else _fixture()
+    page = render(tmp_path, s, query + theme)
+    assert page["pageError"] is None and page["final"]
+    assert page["rereview"] == [] and page["pool"] == [] and page["feed"] == []
+    assert page["cistrip"] == [] and page["bountyNote"] is None
+    text = page["allText"]
+    for bad in ("next level", "next cell block", "to go", "toward", "Unlocking", "Pool", "pool",
+                "Lights out in", " left", "PASSING", "CLEAR", "Shared", "Open cells"):
+        assert bad not in text, bad
+    assert not re.search(r"waiting \d", text), text
+    assert page["lvlnext"] == "" and page["lfrom"] == "" and page["lto"] == ""
+    assert "next level" not in page["other"] and ", at " not in page["other"]
+    assert re.match(r"^(Level 3 reached|Cell Block B unlocked) with 131 points", page["other"]), page["other"]
+
+
+def test_final_screen_css_hides_the_cards_and_live_parts():
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    assert "html.final .cards{display:none}" in css
+    assert re.search(r"html\.final #levelp \.lvlnext, html\.final #levelp \.lbar, html\.final #levelp \.lends\{display:none\}", css)
+    # the banner never takes the class name the root gets
+    assert not re.search(r"^\.final\{", css, re.M)
+
+
+@node_only
+def test_final_screen_prison_wording(tmp_path):
+    page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z&theme=prison")
+    assert page["pageError"] is None and page["prison"] and page["final"]
+    assert page["ftitle"] == "Lights out - final count" and page["fthanks"] == "Thank you, visitors."
+    assert page["clock"] == "Lights out at 15:00"
+    assert page["flvl"] == "Cell Block B unlocked" and page["lvl"] == "B"
+    assert page["pblock"].startswith("Cell Block B unlocked") and page["keys"] == ["key", "key"]
+    assert page["fwaitl"] == "PRs in holding, start to lights out, -43"
+    assert page["biglabel"] == "Assigned PRs in holding at lights out"
+    assert page["levelh"] == "Room cell block, final count"
+    assert "11:35Cell Block A unlocked" in page["facts"] and "12:28Cell Block B unlocked" in page["facts"]
+    assert page["burnMarks"] == ["Block A", "Block B"]
+    assert _bracketed(page) == [], _bracketed(page)
+
+
+@node_only
+def test_final_screen_with_no_level_reached(tmp_path):
+    s = _after()
+    s["windows"]["room"]["levels"].update(level=0, points=4, prev_threshold=0, next_threshold=10, reached=[])
+    s["windows"]["room"]["levels"]["series"] = [{"t": "2026-12-11T20:00:00Z", "points": 4.0}]
+    plain = render(tmp_path, s, "now=2026-12-11T23:20:00Z")
+    prison = render(tmp_path, s, "now=2026-12-11T23:20:00Z&theme=prison")
+    assert plain["flvl"] == "No level reached" and plain["lvl"] == "No level reached"
+    assert prison["flvl"] == "No cell block unlocked" and prison["lvl"] == "No cell block unlocked"
+    assert "Cell Block" not in prison["pblock"] and prison["keys"] == []
+    assert plain["burnMarks"] == []
+
+
+@node_only
+@pytest.mark.parametrize("now, view, final", [
+    ("2026-12-11T21:06:00Z", "room", False),    # during: the live room screen
+    ("2026-12-11T23:00:00Z", "room", True),     # the end
+    ("2026-12-12T01:59:00Z", "room", True),     # end + 2 h 59 min: still the final screen
+    ("2026-12-12T02:00:00Z", "world", False),   # end + 3 h: the world view
+    ("2026-12-11T18:20:00Z", "world", False),   # before the room
+])
+def test_room_view_is_held_for_three_hours_after_the_end(tmp_path, now, view, final):
+    page = render(tmp_path, _after() if final or view == "world" else _fixture(), "now=" + now)
+    assert page["pageError"] is None
+    assert page["final"] is final and page["finalHidden"] is (not final)
+    want = "Assigned PRs waiting on a reviewer" if view == "room" else "Open PRs waiting on a reviewer"
+    assert page["biglabel"].startswith(want), page["biglabel"]
+    assert page["viewHref"]["room"].endswith("view=room")
+
+
+@node_only
+def test_final_now_preview_from_the_latest_data(tmp_path):
+    # ?final=now: the window ends at data_as_of (13:05), client side only.
+    page = render(tmp_path, _fixture(), "now=2026-12-11T21:06:00Z&final=now&window=room&theme=plain")
+    assert page["pageError"] is None and page["final"] and page["preview"]
+    assert page["fwin"] == "Fri Dec 11, 11:00-13:05 PT" and page["clock"] == "Ended at 13:05"
+    assert page["big"] == "49" and page["fwait"] == "92 -> 49" and page["stale"] is None
+    assert page["store"] == {}   # never stored
+    assert page["viewHref"] == {"room": "?now=2026-12-11T21%3A06%3A00Z&theme=plain&view=room",
+                                "world": "?now=2026-12-11T21%3A06%3A00Z&theme=plain&view=world"}
+
+
+@node_only
+@pytest.mark.parametrize("query", ["final=NOW", "final=1", "final=now2", "final="])
+def test_final_needs_the_exact_value(tmp_path, query):
+    page = render(tmp_path, _fixture(), NOW_DURING + "&" + query)
+    assert page["pageError"] is None
+    assert not page["final"] and not page["preview"] and page["clock"].endswith(" left")
+
+
+@node_only
+def test_final_now_outside_the_window_changes_nothing(tmp_path):
+    # data before the room start: the room is "before", not final; the tag still says preview
+    s = _fixture()
+    s["data_as_of"] = "2026-12-11T18:10:00Z"
+    page = render(tmp_path, s, "now=2026-12-11T18:20:00Z&final=now")
+    assert page["pageError"] is None and not page["final"] and page["preview"]
+    assert page["clock"].startswith("Starts at 11:00")
+
+
+@node_only
+def test_window_param_shows_an_ended_test_run(tmp_path):
+    # The collector names room_window "room" again once the test run ended;
+    # &window=test_room still shows the test run's final screen.
+    s = _with_test_room(_fixture())
+    s["room_window"] = "room"
+    s["data_as_of"] = "2026-12-05T19:05:00Z"
+    q = "now=2026-12-05T20:00:00Z"
+    plain = render(tmp_path, s, q)
+    assert not plain["final"] and plain["biglabel"].startswith("Open PRs")   # the room is "before": world view
+    test = render(tmp_path, s, q + "&window=test_room")
+    assert test["pageError"] is None and test["final"]
+    assert test["fwin"] == "Fri Dec 4, 11:00-Sat 11:00 PT" and test["clock"] == "Ended at 11:00"
+
+
+@node_only
+def test_final_now_on_a_running_test_room(tmp_path):
+    s = _with_test_room(_fixture(), start="2026-12-11T16:00:00Z", end="2026-12-12T16:00:00Z")
+    s["windows"]["room"].update(start="2026-12-14T19:00:00Z", end="2026-12-14T23:00:00Z")
+    s["room_window"] = "test_room"
+    page = render(tmp_path, s, NOW_DURING + "&final=now&window=test_room")
+    assert page["pageError"] is None and page["final"] and page["preview"]
+    assert page["fwin"] == "Fri Dec 11, 08:00-13:05 PT"
+
+
+@node_only
+@pytest.mark.parametrize("theme", ["", "&theme=prison"])
+def test_live_window_shows_no_final_parts(tmp_path, theme):
+    page = render(tmp_path, _fixture(), NOW_DURING + "&view=room" + theme)
+    assert page["pageError"] is None
+    assert not page["final"] and page["finalHidden"] and not page["preview"]
+    assert page["rereview"] and page["pool"] and page["feed"] and page["cistrip"]
+    assert "reached" not in page["lvl"] and page["lvlnext"]
+
+
+@node_only
+def test_final_without_court_samples_shows_no_live_count(tmp_path):
+    # No whose-turn sample in the window: no end count, so "-", never the
+    # collector's latest courts.now (99 here) as if it were the end.
+    s = _after()
+    s["windows"]["room"]["courts"]["series"] = []
+    page = render(tmp_path, s, "now=2026-12-11T23:20:00Z")
+    assert page["pageError"] is None and page["final"]
+    assert page["big"] == "-" and page["fwait"] == "- -> -"
+    assert "99" not in page["legend"] and "42" not in page["legend"]
+    assert page["fwaitl"] == "PRs waiting on a reviewer, start to end"
+
+
+@node_only
+@pytest.mark.parametrize("query, data_as_of, stale", [
+    # ?final=now: the usual rule, the data is old at the page clock
+    ("now=2026-12-11T21:06:00Z&final=now", "2026-12-11T21:05:00Z", False),
+    ("now=2026-12-11T22:30:00Z&final=now", "2026-12-11T21:05:00Z", True),
+    # the real end: stale only when the last poll was old at the end
+    ("now=2026-12-12T01:00:00Z", "2026-12-11T22:58:00Z", False),
+    ("now=2026-12-12T01:00:00Z", "2026-12-11T21:05:00Z", True),
+])
+def test_final_screen_staleness(tmp_path, query, data_as_of, stale):
+    s = _after(data_as_of)
+    if "final=now" in query:
+        s["windows"]["room"]["status"] = "during"
+    page = render(tmp_path, s, query)
+    assert page["pageError"] is None and page["final"]
+    assert (page["stale"] is not None) is stale, page["stale"]
+
+
+def test_final_banner_wraps_on_narrow_screens():
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    blocks = [m.group(1) for m in re.finditer(r"@media \(max-width:1000px\)\{(.*?)\n\}", css, re.S)]
+    narrow = next(b for b in blocks if ".fbanner" in b)
+    assert ".fbanner{grid-template-columns:1fr 1fr;white-space:normal}" in narrow
+    assert ".fkinds{grid-template-columns:auto 1fr}" in narrow and ".fhead{grid-column:1/-1}" in narrow
+    # after the wide rules, so it wins
+    assert css.index(narrow) > css.index(".fbanner{display:grid")

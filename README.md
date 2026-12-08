@@ -416,7 +416,15 @@ URL parameters of the room screen (they can be combined with `&` or `;`;
 a doubled leading `?` is accepted too):
 
 - `?view=room` or `?view=world`: fix the view (default: room during the
-  room window, world at other times).
+  room window and for 3 hours after it ends, world at other times).
+- `?final=now`: preview the final results screen. The page treats the time
+  of its latest data (`data_as_of`) as the end of the room window and shows
+  the final screen from the data it has now, client side only. Only the
+  exact value `now` turns it on; a PREVIEW tag shows in the header, nothing
+  is stored, and the Room/World links drop it. For tests and as a backup.
+- `?window=room` or `?window=test_room`: pick the room window by name
+  instead of the collector's `room_window` (which goes back to `room` once a
+  test run has ended). Example: `?final=now&window=test_room`.
 - `?theme=light`: light colours (default: dark).
 - `?theme=prison`: the opt-in prison theme. The same data, numbers and
   layout, with a prison look (yellow sign title, warning tape under the
@@ -431,6 +439,15 @@ a doubled leading `?` is accepted too):
   commentary) never changes.
 - `?theme=plain`: force the plain labels.
 - `?theme=prison,light`: both.
+
+After the room window ends, the room view shows its final results: the
+window's totals (PRs with a clear next step, each outcome kind, points,
+"Level N reached" or prison "Cell Block X unlocked", PRs waiting on a
+reviewer from start to end), the two charts over the whole window (points
+as a running total, no next-level target) and the times each level was
+reached. It shows only what was done: no PR lists, shared pool, CI or
+waiting times. Counts at the end are the last whose-turn sample at or
+before the end, not the collector's latest counts.
 
 The page shows the level the group is working on, starting at "Level 1"
 (prison: "Unlocking Block A"). That is state.json's `levels.level`, which

@@ -299,6 +299,45 @@ html.prison .stamp.k-blocked_with_reason, html.prison .stamp.k-sent_to_tsc{color
   .main > #clegend{flex-direction:row;flex-wrap:wrap;width:auto;max-width:none;gap:0.25rem 1rem;font-size:0.95rem;line-height:1.2}
   .main > #clegend li{display:flex;align-items:center;gap:0.4rem}
 }
+/* ---------- final results ---------- */
+/* html.final: the shown room window has ended. The screen shows what was
+   done: one banner row with the final totals, the two charts (taller: the
+   cards row is gone) and the levels reached. Nothing on it asks for more
+   work: no PR lists, shared pool, CI, waiting times or next-level target. */
+html.final .page{grid-template-rows:auto auto auto minmax(0,1fr) auto auto}
+.fbanner{display:grid;grid-template-columns:auto auto auto auto auto;justify-content:space-between;gap:0.4rem 1.2rem;align-items:center;white-space:nowrap;padding:0.5rem 0.9rem;
+  border-color:var(--win-line);border-left:0.5rem solid var(--win-line)}
+.fhead{display:flex;flex-direction:column;gap:0.15rem;min-width:0}
+.fhead .ftitle{font-size:1.6rem;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;line-height:1}
+.fhead .fwin{font-size:1rem;font-weight:700}
+.fhead .fthanks{font-size:0.95rem;color:var(--muted)}
+.ftile{display:flex;flex-direction:column;gap:0.1rem;border-left:2px solid var(--panel2);padding-left:1.2rem;min-width:0}
+.ftile .fbig{font-size:2.2rem;font-weight:800;line-height:1}
+.ftile .flab{font-size:0.95rem;color:var(--muted);white-space:normal;max-width:12rem}
+.ftile.fpr .fbig{color:var(--win-line)}
+.ftile.flv .fbig{color:var(--lvl)}
+.ftile .flvl{color:var(--lvl);font-weight:700;font-size:1.05rem}
+.ftile.fwait .fbig{color:var(--c-rev)}
+.fkinds{display:grid;grid-template-columns:auto auto auto auto;gap:0.05rem 0.5rem;font-size:0.85rem;align-items:baseline}
+.fkinds b{text-align:right;font-size:1rem}
+.fkinds span{color:var(--muted)}
+.fkinds .zero{opacity:0.75}
+html.final #levelp .lvlnum{font-size:2.4rem}
+html.final #levelp{gap:0.35rem}
+html.final #levelp .facts{gap:0.15rem 0.8rem;margin-top:0.1rem}
+html.final #levelp .lvlnext, html.final #levelp .lbar, html.final #levelp .lends{display:none}
+html.final .cards{display:none}
+.preview{background:var(--stale-bg);color:var(--stale-text);font-weight:800;padding:0.1rem 0.5rem;border-radius:0.25rem}
+html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparent 0 2.4rem,var(--panel2) 2.4rem 2.6rem)}
+/* narrow screens (phones, small laptops): the page scrolls, and the banner
+   wraps into two columns, the title on its own row, one kind per line */
+@media (max-width:1000px){
+  html.final .page{grid-template-rows:none}
+  .fbanner{grid-template-columns:1fr 1fr;white-space:normal}
+  .fhead{grid-column:1/-1}
+  .fkinds{grid-template-columns:auto 1fr}
+  .ftile .flab{max-width:none}
+}
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
 }
@@ -310,6 +349,7 @@ html.prison .stamp.k-blocked_with_reason, html.prison .stamp.k-sent_to_tsc{color
     <span class="brand">PR PRISON</span>
     <span class="repo" id="repo"></span>
     <span class="tag hidden" id="demo">DEMO DATA</span>
+    <span class="preview hidden" id="preview">PREVIEW</span>
     <span class="hmid">
       <span class="win" id="win"></span>
       <span class="marks" id="marks">
@@ -326,6 +366,18 @@ html.prison .stamp.k-blocked_with_reason, html.prison .stamp.k-sent_to_tsc{color
   </header>
 
   <div class="wins" id="wins"></div>
+
+  <section class="panel fbanner hidden" id="final" aria-label="Final results">
+    <div class="fhead">
+      <span class="ftitle" id="ftitle">Final results</span>
+      <span class="fwin" id="fwin"></span>
+      <span class="fthanks" id="fthanks">Thank you, reviewers.</span>
+    </div>
+    <div class="ftile fpr"><span class="fbig" id="fprs">-</span><span class="flab">PRs with a clear next step</span></div>
+    <div class="ftile"><div class="fkinds" id="fkinds"></div></div>
+    <div class="ftile flv"><span class="fbig" id="fpts">-</span><span class="flab" id="fptsl">review points</span><span class="flab flvl" id="flvl"></span></div>
+    <div class="ftile fwait"><span class="fbig" id="fwait">-</span><span class="flab" id="fwaitl">PRs waiting on a reviewer, start to end</span></div>
+  </section>
 
   <div class="row2">
     <section class="panel main" aria-label="Open PRs">
@@ -422,6 +474,35 @@ var clockOffset = 0;
   if (n && !isNaN(Date.parse(n))) clockOffset = Date.parse(n) - Date.now();
 })();
 function now() { return Date.now() + clockOffset; }
+// Final results preview (test and backup), client only. ?final=now (that
+// exact value) treats the time of the latest data (data_as_of) as the end of
+// the shown room window, so the page shows its final screen from the data it
+// has now. ?window=room|test_room picks the room window by name (the
+// collector names one in room_window, and it flips back to "room" once a
+// test run has ended). Neither is ever stored; the header links drop both.
+var finalNow = params.get("final") === "now";
+var windowParam = ["room", "test_room"].indexOf(params.get("window")) >= 0 ? params.get("window") : null;
+// After the room window ends, the room view stays up this long (then world).
+var FINAL_HOLD_MS = 3 * 3600000;
+function prepState(s) {
+  if (windowParam && s.windows[windowParam]) s.room_window = windowParam;
+  if (finalNow) {
+    var w = s.windows[roomName(s)], d = t(s.data_as_of);
+    if (w && d !== null && d > t(w.start) && d < t(w.end)) w.end = s.data_as_of;
+  }
+  return s;
+}
+function isFinal(vm) { return vm.key === "room" && phaseOf(vm.w) === "after"; }
+// Court counts at the window end: the last sample at or before the end, plus
+// courts.now when the latest poll is inside the window. courts.now itself
+// keeps changing after the end, so it is not the end count.
+function endCounts(vm) {
+  var pts = courtSamples(vm);
+  if (!pts.length) return null;
+  var row = pts[pts.length - 1][1], out = {};
+  COURTS.forEach(function (c, i) { out[c[0]] = row[i]; });
+  return out;
+}
 function reduced() { return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); }
 
 var state = null, loadError = null, pageError = null;
@@ -522,7 +603,9 @@ function roomOf(s) { return s.windows[roomName(s)]; }
 // Room view during the room window, world view at any other time.
 function currentView() {
   if (forcedView) return forcedView;
-  return phaseOf(roomOf(state)) === "during" ? "room" : "world";
+  if (finalNow) return "room";
+  var r = roomOf(state), ph = phaseOf(r);
+  return ph === "during" || (ph === "after" && now() < t(r.end) + FINAL_HOLD_MS) ? "room" : "world";
 }
 // The global window is one calendar week anywhere on Earth: its first day is
 // the start seen at UTC+14, its last day the end seen at UTC-12.
@@ -572,6 +655,10 @@ function renderHeader() {
   var s = state, stale = $("stale"), msg = null;
   if (pageError) msg = "PAGE ERROR: " + pageError;
   else if (loadError) msg = "STALE: no new data" + (s ? ", showing " + hm(dataAt(s)) : "");
+  // final screen: the numbers are frozen at the end, so old data is stale only
+  // when the last poll came too long before the end
+  // (not with ?final=now: there the end is the data time, so the usual rule applies)
+  else if (s && dataAt(s) !== null && !finalNow && finalShown(s) && t(roomOf(s).end) - dataAt(s) <= staleMs(s)) msg = null;
   else if (s && dataAt(s) !== null && now() - dataAt(s) > staleMs(s))
     msg = "STALE: " + hm(dataAt(s)) + ", " + dur(now() - dataAt(s)) + " ago";
   stale.textContent = msg || "";
@@ -581,9 +668,11 @@ function renderHeader() {
   document.documentElement.setAttribute("data-view", view);   // the world header is two lines (CSS)
   $("repo").textContent = s.primary_repo || "";
   $("demo").classList.toggle("hidden", !s.demo);
+  $("preview").classList.toggle("hidden", !finalNow);
   ["room", "world"].forEach(function (v) {
     var a = $("v-" + v), p = query();
     p.set("view", v);
+    p.delete("final"); p.delete("window");   // a click leaves the preview
     a.setAttribute("href", "?" + p.toString());
     if (v === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
@@ -592,7 +681,7 @@ function renderHeader() {
     $("win").textContent = day(ws) + ", " + hm(ws) + "-" + hmEnd(ws, we) + " " + TZ_LABEL;
     if (ph === "before") c = "Starts at " + hm(ws) + (ws - now() < 86400000 ? " (in " + dur(ws - now()) + ")" : " on " + day(ws));
     else if (ph === "during") c = dur(we - now()) + " left";
-    else c = "Finished at " + hm(we) + " - final numbers";
+    else c = "Ended at " + hm(we);
   } else {
     $("win").textContent = "Worldwide, " + weekLabel(g);
     if (ph === "before") c = "Week starts in " + dur(ws - now());
@@ -695,6 +784,7 @@ function renderMain(vm, ph) {
   var cn = vm.courts.now || {}, series = vm.courts.series || [], w = vm.w;
   var total = 0;
   COURTS.forEach(function (c) { total += num(cn[c[0]]) || 0; });
+  if (vm.endMissing) total = "-";
   if (!vm.allOpen) total = show(assignedTotal(state).n);
   var big = $("big"), none = !vm.allOpen && !hasAssignments(state);
   big.classList.toggle("bignote", none);
@@ -709,7 +799,7 @@ function renderMain(vm, ph) {
     drawLevelChart(vm, ph);
     return;
   }
-  $("biglabel").textContent = vm.bigLabel;
+  $("biglabel").textContent = vm.final ? vm.bigLabel + " at the end" : vm.bigLabel;
   setNum(big, num(cn.reviewer));
   var atStart = reviewerAtStart(series, w);
   $("bigsub").textContent = ph === "before"
@@ -719,6 +809,93 @@ function renderMain(vm, ph) {
   renderCourtLegend(vm);
   drawCourtsChart(vm, ph);
   drawLevelChart(vm, ph);
+}
+
+// Hand-offs over the window: the courts series counts, per sample, the PRs
+// that moved reviewer -> author and author -> reviewer since the sample
+// before. A PR that moves twice counts twice.
+function handOffs(vm) {
+  var out = {toAuthor: 0, toReviewer: 0}, a = t(vm.w.start), b = t(vm.w.end);
+  (vm.courts.series || []).forEach(function (p) {
+    var x = t(p.t);
+    if (x !== null && x >= a && x <= b) { out.toAuthor += num(p.to_author) || 0; out.toReviewer += num(p.to_reviewer) || 0; }
+  });
+  return out;
+}
+function finalShown(s) { return currentView() === "room" && phaseOf(roomOf(s)) === "after"; }
+// The final view model: the room window, its court counts at the end.
+function finalModel(vm) {
+  vm.final = true;
+  // no sample in the window: no end counts ("-"), never the live courts.now
+  var ec = endCounts(vm);
+  vm.endMissing = !ec;
+  vm.courts = Object.assign({}, vm.courts, {now: ec || {}});
+  return vm;
+}
+
+// Final banner: totals for the whole window, group numbers only.
+function renderFinal(s, vm) {
+  var w = vm.w, lv = vm.levels, ws = t(w.start), we = t(w.end);
+  $("ftitle").textContent = "Final results";
+  $("fthanks").textContent = "Thank you, reviewers.";
+  $("fwin").textContent = day(ws) + ", " + hm(ws) + "-" + hmEnd(ws, we) + " " + TZ_LABEL;
+  $("fprs").textContent = show(num(w.prs_with_outcome));
+  var k = $("fkinds"); clear(k);
+  ["merged_after_review", "review_given", "comment_given", "closed_with_reason", "blocked_with_reason", "sent_to_tsc"].forEach(function (key) {
+    var v = num((w.by_kind || {})[key]);
+    var b = el("b", v ? null : "zero", show(v)), sp = el("span", v ? null : "zero", KIND[key]);
+    k.appendChild(b); k.appendChild(sp);
+  });
+  $("flvl").textContent = reachedText(lv.level);
+  var pf = num(lv.points) === null ? null : Math.floor(lv.points);
+  $("fpts").textContent = show(pf);
+  $("fptsl").textContent = "review " + pointsWord(pf);
+  var a = reviewerAtStart(vm.courts.series, w), e = num((vm.courts.now || {}).reviewer);
+  $("fwait").textContent = show(a) + " -> " + show(e);
+  var d = a === null || e === null ? "" : " (" + (e - a > 0 ? "+" : "") + (e - a) + ")";
+  $("fwaitl").textContent = "PRs waiting on a reviewer, start to end" + d;
+}
+
+// Final points chart: the running total over the window (a step line of
+// measured values), a dashed line at each level reached, and the level-up
+// markers. No next-level target, no "to go".
+function drawPointsFinal(vm) {
+  var s = $("burn"), lv = vm.levels, pts = pointSamples(vm), reached = lv.reached || [];
+  var head = $("chead"); clear(head);
+  var p = num(lv.points), pf = p === null ? null : Math.floor(p);
+  var sp = el("span"); sp.appendChild(el("b", null, show(pf)));
+  sp.appendChild(document.createTextNode(" review " + pointsWord(pf) + " in this room window"));
+  head.appendChild(sp);
+  var maxV = 1;
+  pts.forEach(function (q) { if (q[1] > maxV) maxV = q[1]; });
+  maxV = Math.ceil(maxV * 1.15);
+  var c = chartFrame($("chart"), s, vm, "after", maxV, "Review points over the room window");
+  var X = c.X, Y = c.Y, fs = c.fs;
+  reached.forEach(function (r) {
+    var v = num(r.threshold);
+    if (v === null) return;
+    s.appendChild(svg("line", {x1: c.padL, x2: c.W - c.padR, y1: Y(v), y2: Y(v), stroke: cssVar("--lvl"), "stroke-width": 2, "stroke-dasharray": "6 6", opacity: 0.7}));
+  });
+  if (pts.length) {
+    var d = "M" + X(pts[0][0]) + " " + Y(pts[0][1]);
+    for (var i = 1; i < pts.length; i++) d += " L" + X(pts[i][0]) + " " + Y(pts[i - 1][1]) + " L" + X(pts[i][0]) + " " + Y(pts[i][1]);
+    var lastX = X(pts[pts.length - 1][0]);
+    s.appendChild(svg("path", {d: d + " L" + lastX + " " + Y(0) + " L" + X(pts[0][0]) + " " + Y(0) + " Z", fill: cssVar("--lvl-area"), stroke: "none"}));
+    s.appendChild(svg("path", {d: d, fill: "none", stroke: cssVar("--lvl"), "stroke-width": 4, "stroke-linejoin": "round"}));
+    // the last measured total at the line's end, unless a level marker sits there
+    var lastV = pts[pts.length - 1][1], crowded = reached.some(function (r) { return Math.abs(X(t(r.at)) - lastX) < fs * 4; });
+    if (!crowded) {
+      var at = c.labelAt(lastX, fs * 5);
+      padText(s, {x: at.x, y: Math.max(c.padT + fs * 0.4, Y(lastV) - fs * 0.45), "text-anchor": at.anchor,
+        fill: c.text, "font-size": fs * 0.85, "font-weight": 700}, String(Math.floor(lastV)));
+    }
+  }
+  reached.forEach(function (r) {
+    var x = X(t(r.at)), y = Y(num(r.threshold));
+    s.appendChild(svg("circle", {cx: x, cy: y, r: fs * 0.33, fill: cssVar("--lvl"), stroke: c.text, "stroke-width": 2}));
+    padText(s, {x: x, y: y - fs * 0.65, "text-anchor": "middle", fill: c.text, "font-size": fs * 0.85, "font-weight": 700},
+      "Level " + shownLevel(r.level));
+  });
 }
 
 // Reviewer's-court count at the window start: the first court sample, only
@@ -984,6 +1161,7 @@ function thresholdsOf(lv) {
 function nextAbove(list, p) { for (var i = 0; i < list.length; i++) if (list[i] > p + 1e-9) return list[i]; return null; }
 
 function drawLevelChart(vm, ph) {
+  if (vm.final) { drawPointsFinal(vm); return; }   // after the room window: no next-level target
   var s = $("burn"), lv = vm.levels;
   var th = thresholdsOf(lv), samples = pointSamples(vm);
 
@@ -1051,6 +1229,9 @@ function drawLevelChart(vm, ph) {
 // page shows the level the group is working on, one more: index 0 is
 // "Level 1", and the chart marker where index 1 was reached reads "Level 2".
 function shownLevel(i) { i = num(i); return i === null ? "-" : String(i + 1); }
+// The level reached at the end of a window: "Level 3 reached" for index 2,
+// as the level-up note says; at index 0 nothing was reached.
+function reachedText(i) { i = num(i); return i === null ? "-" : i === 0 ? "No level reached" : "Level " + (i + 1) + " reached"; }
 var lvlTimer = null;
 function renderLevel(vm, s, ph) {
   var lv = vm.levels, w = vm.w;
@@ -1071,6 +1252,19 @@ function renderLevel(vm, s, ph) {
 
   var dl = $("facts"); clear(dl);
   function fact(v, label) { dl.appendChild(el("dt", null, v)); dl.appendChild(el("dd", null, label)); }
+  if (vm.final) {
+    // the level reached and when each level was reached; no next-level target
+    $("levelh").textContent = vm.levelTitle + ", final";
+    $("lvl").textContent = reachedText(level);
+    (lv.reached || []).forEach(function (r) { fact(hm(t(r.at)), "Level " + shownLevel(r.level) + " reached"); });
+    var ho = handOffs(vm);
+    fact(String(ho.toAuthor), "hand-offs to authors, feedback given");
+    fact(String(ho.toReviewer), "hand-offs back to reviewers, author replied");
+    fact(show(num(w.rereviews)), "re-reviews after author replies");
+    $("lvlnext").textContent = ""; $("lfrom").textContent = ""; $("lto").textContent = "";
+    renderPrisonLevel(vm, level, ptsf);
+    return;
+  }
   if (vm.key === "room") {
     // No clear-next-step share or target here: the owner tracks that milestone
     // privately (state.json keeps the numbers). The main panel
@@ -1180,6 +1374,7 @@ function prRow(number, title, meta, two, repo, pts) {
   return li;
 }
 function renderCards(s, vm) {
+  if (vm.final) { clearCards(); return; }   // the final screen has no cards row
   var room = roomOf(s), rph = phaseOf(room);
   var rr = (s.turns || {}).ready_for_rereview || [];
   fillList($("rereview"), rr, function (p) {
@@ -1292,6 +1487,12 @@ function fitCards() {
     }
   });
 }
+// Final screen: empty the cards (the CSS hides their row), so no PR list,
+// pool or CI text is left in the page; a later live render fills them again.
+function clearCards() {
+  ["rereview", "pool", "feed", "cistrip", "cistate", "cidetail"].forEach(function (id) { var n = $(id); clear(n); n._key = undefined; });
+  $("bountynote").classList.add("hidden");
+}
 function resetLists() { Array.prototype.forEach.call(document.querySelectorAll("ul.list, #cidetail"), function (n) { n._key = undefined; }); }
 
 // ---------- small line charts ----------
@@ -1357,7 +1558,9 @@ function renderBottom(s, vm) {
     if (ph === "before") item("Starts", "in " + dur(t(w.start) - now()));
     else {
       var gp = num(lv.points) === null ? null : Math.floor(lv.points);
-      item("Level " + shownLevel(lv.level), show(gp) + " " + pointsWord(gp) +
+      // final screen: what the week has reached so far, no next-level target
+      if (vm.final) item(reachedText(lv.level), (num(lv.level) > 0 ? "with " : "") + show(gp) + " " + pointsWord(gp), true);
+      else item("Level " + shownLevel(lv.level), show(gp) + " " + pointsWord(gp) +
         (num(lv.next_threshold) !== null ? ", next level at " + trimNum(lv.next_threshold) : ""), true);
       // With room_scope all the big number is this same count, so show the
       // week's next steps instead; with assigned scope the count is new here.
@@ -1391,6 +1594,10 @@ function render() {
     pageError = null;
     if (state) {
       var view = currentView(), vm = viewModel(state, view), ph = phaseOf(vm.w);
+      if (isFinal(vm)) finalModel(vm);
+      document.documentElement.classList.toggle("final", !!vm.final);
+      $("final").classList.toggle("hidden", !vm.final);
+      if (vm.final) renderFinal(state, vm);
       document.body.setAttribute("data-view", view);
       renderVictories(state, view);
       renderBottom(state, vm);
@@ -1414,6 +1621,7 @@ async function refresh() {
     var r = await fetch("state.json", {cache: "no-store"});
     if (!r.ok) throw new Error("HTTP " + r.status);
     var s = await r.json();
+    if (s && s.windows) prepState(s);
     if (!s || (s.schema_version !== 3 && s.schema_version !== 4) || !s.windows || !s.windows.room) throw new Error("unexpected state.json");
     state = s; loadError = null;
   } catch (e) {
@@ -1468,7 +1676,17 @@ var SKIN_WORDS = {
   "blocked with a reason": "On hold",
   "sent to TSC with a reason": "Parole board",
   " (approval on an older commit)": ", approval on an older commit",
-  "nudged (template), not counted": "template nudge, not counted"
+  "nudged (template), not counted": "template nudge, not counted",
+  // final results
+  "Final results": "Lights out - final count",
+  "Thank you, reviewers.": "Thank you, visitors.",
+  "PRs with a clear next step": "next steps on the wall",
+  "Open PRs waiting on a reviewer at the end": "PRs in holding at lights out",
+  "Assigned PRs waiting on a reviewer at the end": "Assigned PRs in holding at lights out",
+  "Room level, final": "Room cell block, final count",
+  "hand-offs to authors, feedback given": "back with the author, after a visit or letter",
+  "hand-offs back to reviewers, author replied": "back in holding, waiting for a visit",
+  "No level reached": "No cell block unlocked"
   // the TSC recording its decision is not tracked: no themed text for it
 };
 function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : null; }
@@ -1479,6 +1697,9 @@ function blockOf(n) { n = Number(n); return n >= 1 && n <= 26 ? String.fromCharC
 // does not exist (past Z) is skipped, so a level past 26 keeps its plain text.
 // A third entry limits the rule to text directly in the element with that id.
 var SKIN_RULES = [
+  [/^Level (\d+) reached$/, "$P1", "lvl"],   // final sign: the last block unlocked
+  [/^PRs waiting on a reviewer, start to end \((.*)\)$/, "PRs in holding, start to lights out, $1"],
+  [/^PRs waiting on a reviewer, start to end$/, "PRs in holding, start to lights out"],
   [/^Level (\d+)$/, "$B1", "lvl"],   // the sign: the block being unlocked ("Unlocking Block C" beside it)
   [/^Level (\d+) at (.+)$/, "from $2", "lfrom"],   // the bar's start, not a goal
   [/^Level (\d+)$/, "from 0", "lfrom"],
@@ -1490,7 +1711,7 @@ var SKIN_RULES = [
   [/^ toward level (\d+)$/, " toward Block $P1"],
   [/^next level at (.*)$/, "next cell block at $1"],
   [/^(.*) left$/, "Lights out in $1", "clock"],
-  [/^Finished at (.*)$/, "Lights out at $1", "clock"],
+  [/^Ended at (.*)$/, "Lights out at $1", "clock"],
   [/^Starts at (.*) \(in (.*)\)$/, "Visiting hours start at $1, in $2", "clock"],
   [/^Starts at (.*)$/, "Visiting hours start at $1", "clock"],
   [/^PR Prison room, (.*)$/, "Visiting hours, $1"],   // same width: the heading must not wrap
@@ -1513,7 +1734,10 @@ function renderPrisonLevel(vm, level, ptsf) {
   // forward: the block being worked on (index 0, level 1, is unlocking Block A);
   // past Z there is no block letter, so it keeps the plain level
   var shown = shownLevel(level), b = blockOf(level + 1);
-  pb.appendChild(el("b", null, b ? "Unlocking Block " + b : "Level " + shown));
+  // final: the last block unlocked, as the skin pass themes reachedText()
+  // ("Level 3 reached" is "Cell Block B unlocked"); no block at index 0
+  if (vm.final) { if (level > 0) pb.appendChild(el("b", null, reachedText(level))); }
+  else pb.appendChild(el("b", null, b ? "Unlocking Block " + b : "Level " + shown));
   pb.appendChild(el("span", null, "level " + shown + ", " + show(ptsf) + " " + pointsWord(ptsf)));
   var lvl = cssVar("--lvl"), muted = cssVar("--muted");
   function key(color, dashed) {
@@ -1524,7 +1748,7 @@ function renderPrisonLevel(vm, level, ptsf) {
   }
   for (var i = 0; i < Math.min(level, MAX_KEYS); i++) keys.appendChild(key(lvl));
   if (level > MAX_KEYS) keys.appendChild(el("span", null, "+" + (level - MAX_KEYS)));
-  keys.appendChild(key(muted, true));
+  if (!vm.final) keys.appendChild(key(muted, true));   // the next key is a live target only
   keys.setAttribute("aria-label", level + " " + (level === 1 ? "key" : "keys") + " earned");
   var n = num(vm.w.prs_with_outcome);
   if (n === null) return;
@@ -1623,6 +1847,7 @@ if (window.ResizeObserver) {
     if (k !== lastBox && state) {
       lastBox = k;
       var vm = viewModel(state, currentView()), ph = phaseOf(vm.w);
+      if (isFinal(vm)) finalModel(vm);
       drawCourtsChart(vm, ph); drawLevelChart(vm, ph); skinPage(); fitCards();
     }
   });
