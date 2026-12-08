@@ -635,16 +635,16 @@ function roomCountsAll(s) {
 function viewModel(s, view) {
   var room = roomOf(s), g = s.windows.global || {};
   if (view === "room") return roomCountsAll(s) ? {
-    key: "room", w: room, courts: room.courts || {}, levels: room.levels || {}, allOpen: true,
+    key: "room", w: room, courts: shownCourts(room), levels: room.levels || {}, allOpen: true,
     bigLabel: "Open PRs waiting on a reviewer", totalWord: "open",
     startWord: "at " + hm(t(room.start)), levelTitle: "Room level"
   } : {
-    key: "room", w: room, courts: room.courts || {}, levels: room.levels || {}, allOpen: false,
+    key: "room", w: room, courts: shownCourts(room), levels: room.levels || {}, allOpen: false,
     bigLabel: "Assigned PRs waiting on a reviewer", totalWord: "assigned",
     startWord: "at " + hm(t(room.start)), levelTitle: "Room level"
   };
   return {
-    key: "world", w: g, courts: g.courts || {}, levels: g.levels || {}, allOpen: true,
+    key: "world", w: g, courts: shownCourts(g), levels: g.levels || {}, allOpen: true,
     bigLabel: "Open PRs waiting on a reviewer", totalWord: "open",
     startWord: "at the start of the week", levelTitle: "Worldwide level", band: room
   };
@@ -1056,6 +1056,63 @@ function chartFrame(box, s, vm, ph, maxV, title, bandLabel) {
     if (label) padText(s, {x: xn - fs * 0.4, y: H - c.padB - fs * 0.45, "text-anchor": "end", fill: c.muted, "font-size": fs * 0.85}, "now");
   };
   return c;
+}
+
+// Display rule only: hide one-sample whose-turn spikes. Before PR #35 the
+// collector read GitHub's transient mergeable UNKNOWN (for a few minutes after
+// a push to the base branch) as "no conflict", so for one poll every
+// merge-conflict PR moved author -> reviewer and back (5 spikes of 14-28 PRs
+// on Dec 7-8). The collector now keeps the last known value, so new data has
+// no such sample and this is a no-op for it; state.json is not changed.
+// Sample i is dropped when, against BOTH neighbours, the reviewer court moves
+// by at least SPIKE_MIN one way and the author court by at least SPIKE_MIN the
+// other way, and the neighbours are closer to each other (in both courts)
+// than i is to either. Real moves are at most 7 PRs per sample in the live
+// series; the smallest known spike is 13. The first and last samples are
+// never dropped (the last one is live), and of two spike-shaped neighbours
+// only a strictly larger one is. The next sample gets the dropped one's
+// hand-offs, minus the round trip, so the totals do not count it twice.
+var SPIKE_MIN = 10;
+function dropSpikes(series) {
+  series = series || [];
+  if (series.length < 3) return series;
+  function c(p, k) { return num(p[k]) || 0; }
+  // how far p sticks out above (+) or below (-) both neighbours; 0 if it does not
+  function out(a, p, b, k) {
+    var d1 = c(p, k) - c(a, k), d2 = c(p, k) - c(b, k);
+    return d1 * d2 > 0 ? (d1 > 0 ? 1 : -1) * Math.min(Math.abs(d1), Math.abs(d2)) : 0;
+  }
+  // size[i]: the spike's size (+ reviewer up, - reviewer down), 0 if i is no spike
+  var size = series.map(function (p, i) {
+    if (i === 0 || i === series.length - 1) return 0;
+    var a = series[i - 1], b = series[i + 1], r = out(a, p, b, "reviewer"), u = out(a, p, b, "author");
+    var ex = Math.min(Math.abs(r), Math.abs(u));
+    var gap = Math.max(Math.abs(c(b, "reviewer") - c(a, "reviewer")), Math.abs(c(b, "author") - c(a, "author")));
+    return r * u < 0 && ex >= SPIKE_MIN && gap < ex ? (r > 0 ? ex : -ex) : 0;
+  });
+  // of two spike-shaped neighbours, only a strictly larger one is dropped
+  function drop(i) {
+    var m = Math.abs(size[i]);
+    return m > 0 && Math.abs(size[i - 1]) < m && Math.abs(size[i + 1]) < m;
+  }
+  var res = [], carry = null;
+  series.forEach(function (p, i) {
+    if (carry) {
+      p = Object.assign({}, p, {to_author: carry.a + c(p, "to_author") - carry.r,
+                                to_reviewer: carry.v + c(p, "to_reviewer") - carry.r});
+      carry = null;
+    }
+    if (!drop(i)) { res.push(p); return; }
+    // round trip: the PRs that moved into the sample and back out of it
+    var b = series[i + 1], up = size[i] > 0;
+    carry = {a: c(p, "to_author"), v: c(p, "to_reviewer"),
+             r: up ? Math.min(c(p, "to_reviewer"), c(b, "to_author")) : Math.min(c(p, "to_author"), c(b, "to_reviewer"))};
+  });
+  return res;
+}
+function shownCourts(w) {
+  var cs = w.courts || {};
+  return Object.assign({}, cs, {series: dropSpikes(cs.series)});
 }
 
 // Whose turn over time, from recorded samples only: courts.series plus
