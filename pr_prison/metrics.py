@@ -159,6 +159,15 @@ def score_repo(repo, details, start, end, ctx, counted, scored, events):
     return outcomes, nudges, rereviews
 
 
+def review_round_count(scored):
+    """Review rounds given in a window, all repos: the locked "round"
+    entries (outcomes.review_rounds) that are not zeroed. Several reviews
+    before an author response are one round; a template comment is 0; a
+    round that began before the window has no entry. Read from the
+    locked map, the same source as points, so it never drops."""
+    return sum(1 for rs in scored.values() for e in rs if e.get("kind") == "round" and not e.get("zeroed"))
+
+
 def _repo_totals(cfg, counted, scored):
     """[{repo, prs_with_outcome, points}] for every configured repo."""
     out = []
@@ -221,6 +230,7 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
         "by_kind": by_kind,
         "by_repo": _repo_totals(cfg, counted, persisted["scored"][name]),
         "rereviews": rereviews,
+        "review_rounds": review_round_count(persisted["scored"][name]),
         "nudges": nudges,
         "template_comments": block_templates,
         "assigned_total": len(assigned_set),
