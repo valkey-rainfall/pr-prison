@@ -553,3 +553,117 @@ def test_old_cache_decisions_are_dropped(tmp_path):
     assert room["levels"]["points"] == 2.0
     assert "3" not in c.cache["persisted"]["counted"]["room"] and "3" not in c.cache["persisted"]["scored"]["room"]
     assert "99" not in c.cache["persisted"]["counted"]["room"] and "kind_from_a_newer_version" not in room["by_kind"]
+
+
+# -- mergeable UNKNOWN after a push to the base branch ----------------------
+
+def reasons(state):
+    return state["turns"]["all_open"]["by_reason"]
+
+
+def conflicting(number, mergeable="CONFLICTING", state="OPEN"):
+    # created an hour ago, so the conflict keeps it in the author's court
+    node = raw_pr(number, created=-60, state=state, closed=50 if state != "OPEN" else None)
+    node["mergeable"] = mergeable
+    return node
+
+
+def test_unknown_mergeable_keeps_the_last_known_value_in_the_snapshot(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    gql.open[6] = conflicting(6)
+    state = c.poll(force_full=True)
+    assert reasons(state)["merge_conflict"] == 1
+    assert c.cache["mergeable"]["6"] == "CONFLICTING" and c.cache["mergeable"]["3"] == "MERGEABLE"
+    author = state["windows"]["room"]["courts"]["now"]["author"]
+
+    clock.t = m(70)
+    gql.open[6] = conflicting(6, "UNKNOWN")      # GitHub recomputes after a base push
+    state = c.poll(force_full=True)
+    assert reasons(state)["merge_conflict"] == 1
+    room = state["windows"]["room"]["courts"]
+    assert room["now"]["author"] == author
+    assert room["series"][-1]["to_reviewer"] == 0
+    assert c.cache["mergeable"]["6"] == "CONFLICTING"
+
+    clock.t = m(80)
+    gql.open[6] = conflicting(6, "MERGEABLE")    # the conflict is really gone
+    state = c.poll(force_full=True)
+    assert "merge_conflict" not in reasons(state)
+    assert c.cache["mergeable"]["6"] == "MERGEABLE"
+
+
+def test_unknown_mergeable_without_history_is_not_a_conflict(tmp_path):
+    gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+    seed(gql)
+    gql.open[6] = conflicting(6, "UNKNOWN")
+    gql.open[7] = conflicting(7)
+    gql.open[7]["mergeable"] = None             # no value at all
+    state = c.poll(force_full=True)
+    assert "merge_conflict" not in reasons(state)
+    assert c.open_prs[6]["mergeable"] == "UNKNOWN" and c.open_prs[7]["mergeable"] == ""
+    assert "6" not in c.cache["mergeable"] and "7" not in c.cache["mergeable"]
+
+
+def test_unknown_mergeable_in_the_delta_keeps_the_last_known_value(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    gql.open[6] = conflicting(6)
+    c.poll(force_full=True)
+    clock.t = m(62)
+    gql.updated = {6: conflicting(6, "UNKNOWN")}
+    state = c.poll()                             # delta only: no snapshot due yet
+    assert c.last_snapshot == m(60)
+    assert reasons(state)["merge_conflict"] == 1
+    assert c.open_prs[6]["mergeable"] == "CONFLICTING"
+
+    clock.t = m(64)
+    gql.updated = {6: conflicting(6, "MERGEABLE")}
+    state = c.poll()
+    assert "merge_conflict" not in reasons(state)
+    assert c.cache["mergeable"]["6"] == "MERGEABLE"
+
+
+def test_mergeable_entries_of_closed_prs_are_dropped(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    gql.open[6] = conflicting(6)
+    gql.open[7] = conflicting(7)
+    c.poll(force_full=True)
+    assert {"6", "7"} <= set(c.cache["mergeable"])
+    # PR 6 closes: the delta drops it
+    clock.t = m(62)
+    gql.updated = {6: conflicting(6, state="CLOSED")}
+    gql.open.pop(6)
+    c.poll()
+    assert "6" not in c.cache["mergeable"] and "7" in c.cache["mergeable"]
+    # PR 7 is gone from the next snapshot (closed outside the delta window)
+    clock.t = m(80)
+    gql.updated = {}
+    gql.open.pop(7)
+    c.poll(force_full=True)
+    assert set(c.cache["mergeable"]) == {str(n) for n in gql.open}
+    saved = json.loads((tmp_path / "cache.json").read_text())
+    assert saved["mergeable"] == c.cache["mergeable"]
+
+
+def test_cache_without_mergeable_map_loads_and_keeps_everything_else(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    c.poll(force_full=True)
+    old = json.loads((tmp_path / "cache.json").read_text())
+    del old["mergeable"]                         # a cache from before this change
+    (tmp_path / "cache.json").write_text(json.dumps(old))
+
+    clock.t = m(62)
+    gql2, rest2, c2 = make(tmp_path, clock, ASSIGN)
+    assert c2.cache["persisted"] == old["persisted"] and c2.cache["details"] == old["details"]
+    gql2.open, gql2.updated = gql.open, {}
+    state = c2.poll()
+    assert len(state["windows"]["room"]["courts"]["series"]) == 2
+    assert state["windows"]["room"]["prs_with_outcome"] == 2
+    assert c2.cache["mergeable"] == {str(n): "MERGEABLE" for n in gql.open}

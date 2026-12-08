@@ -18,8 +18,9 @@ Schedule (see config.poll):
     batched 20 per query)
 
 The cache file (config.cache_file) keeps PR records, the delta
-watermark, sampled series, reached levels, counted PRs, weekly history
-and CI commit ranges, so a restart loses nothing and refetches little.
+watermark, sampled series, reached levels, counted PRs, weekly history,
+CI commit ranges and the last known mergeable value of each open
+PR, so a restart loses nothing and refetches little.
 It holds no token and no comment text.
 
 Thread replies (S1): after each fetch, new COMMENTED reviews with an
@@ -67,6 +68,9 @@ from .rulebook import RuleBook
 from .rules import is_reply_candidate, iso, ts
 
 CACHE_VERSION = 6
+# GitHub answers mergeable UNKNOWN while it recomputes, for a few minutes
+# after every push to the base branch. Only these two values are kept.
+KNOWN_MERGEABLE = ("CONFLICTING", "MERGEABLE")
 
 
 def utcnow():
@@ -121,7 +125,7 @@ def empty_cache(cfg):
             "test_room_key": test_room_key(cfg), "repo": cfg.primary_repo,
             "sync": {}, "details": {}, "secondary_details": {}, "threads": {},
             "persisted": empty_persisted(), "rules": {}, "files": {}, "review_index": None,
-            "weekly": None, "ci_ranges": {}, "secondary_counts": {}}
+            "weekly": None, "ci_ranges": {}, "secondary_counts": {}, "mergeable": {}}
 
 
 def load_cache(cfg, path):
@@ -190,11 +194,32 @@ class Collector:
 
     # -- steps -------------------------------------------------------------
 
+    def _keep_mergeable(self, prs):
+        """Remember each open PR's last known mergeable value, and use it
+        when GitHub answers UNKNOWN (or nothing). Without this, a PR in
+        the author's court only for a merge conflict moves to the
+        reviewer's court for one poll after every push to the base
+        branch. A PR with no known value keeps the value GitHub gave.
+        Entries of PRs that are not open are dropped."""
+        known = self.cache.setdefault("mergeable", {})  # old caches have no map
+        for pr in prs:
+            key = str(pr["number"])
+            if pr.get("state") != "OPEN":
+                known.pop(key, None)
+            elif pr.get("mergeable") in KNOWN_MERGEABLE:
+                known[key] = pr["mergeable"]
+            elif key in known:
+                pr["mergeable"] = known[key]
+
     def snapshot(self, now):
         total, prs = fetch_open_prs(self.gql, self.cfg.primary_repo, self.cfg.poll["page_size"], self.markers)
         if len(prs) != total:
             self._error("open PR snapshot", f"read {len(prs)} open PRs, GitHub reports {total}")
+        self._keep_mergeable(prs)
         self.open_prs = {p["number"]: p for p in prs}
+        known = self.cache["mergeable"]
+        for key in [k for k in known if int(k) not in self.open_prs]:
+            del known[key]
         try:
             self.cache["secondary_counts"] = fetch_open_counts(self.gql, self.cfg.secondary_repos)
         except Exception as e:  # noqa: BLE001 - one failed part must not stop the poll
@@ -237,6 +262,7 @@ class Collector:
         data floor on first run, or `lookback` before now for a repair pass)."""
         sync = self.cache["sync"].setdefault("primary", {})
         prs = self._search(self.cfg.primary_repo, self._since(sync, now, lookback), "updated PR search")
+        self._keep_mergeable(prs)
         for pr in prs:
             self.details[pr["number"]] = pr
             if self.open_prs is not None:
