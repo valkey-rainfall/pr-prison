@@ -48,6 +48,21 @@ def test_round_count_never_drops_and_a_second_review_in_a_round_adds_nothing(tmp
     assert c.poll()["windows"]["room"]["review_rounds"] == 2
 
 
+def test_scored_comment_that_becomes_a_template_copy_is_taken_back(tmp_path):
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    for n, minute in ((6, 26), (7, 27)):
+        gql.open[n] = gql.updated[n] = template_copy(n, minute)
+    room = c.poll(force_full=True)["windows"]["room"]
+    assert (room["template_comments"], room["review_rounds"]) == (0, 2 + 2)   # two copies: not a template yet
+    gql.open[8] = gql.updated[8] = template_copy(8, 61)
+    clock.t = m(62)
+    room = c.poll()["windows"]["room"]
+    assert (room["template_comments"], room["review_rounds"]) == (1, 2)       # all copies zeroed, as their points
+    assert room["levels"]["points"] == 2.0
+
+
 def test_window_before_start_has_zero_rounds(tmp_path):
     clock = Clock(m(-30))
     gql, rest, c = make(tmp_path, clock, ASSIGN)
