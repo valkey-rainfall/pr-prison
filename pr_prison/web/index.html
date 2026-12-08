@@ -329,6 +329,15 @@ html.final #levelp .lvlnext, html.final #levelp .lbar, html.final #levelp .lends
 html.final .cards{display:none}
 .preview{background:var(--stale-bg);color:var(--stale-text);font-weight:800;padding:0.1rem 0.5rem;border-radius:0.25rem}
 html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparent 0 2.4rem,var(--panel2) 2.4rem 2.6rem)}
+/* narrow screens (phones, small laptops): the page scrolls, and the banner
+   wraps into two columns, the title on its own row, one kind per line */
+@media (max-width:1000px){
+  html.final .page{grid-template-rows:none}
+  .fbanner{grid-template-columns:1fr 1fr;white-space:normal}
+  .fhead{grid-column:1/-1}
+  .fkinds{grid-template-columns:auto 1fr}
+  .ftile .flab{max-width:none}
+}
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
 }
@@ -648,7 +657,8 @@ function renderHeader() {
   else if (loadError) msg = "STALE: no new data" + (s ? ", showing " + hm(dataAt(s)) : "");
   // final screen: the numbers are frozen at the end, so old data is stale only
   // when the last poll came too long before the end
-  else if (s && dataAt(s) !== null && finalShown(s) && t(roomOf(s).end) - dataAt(s) <= staleMs(s)) msg = null;
+  // (not with ?final=now: there the end is the data time, so the usual rule applies)
+  else if (s && dataAt(s) !== null && !finalNow && finalShown(s) && t(roomOf(s).end) - dataAt(s) <= staleMs(s)) msg = null;
   else if (s && dataAt(s) !== null && now() - dataAt(s) > staleMs(s))
     msg = "STALE: " + hm(dataAt(s)) + ", " + dur(now() - dataAt(s)) + " ago";
   stale.textContent = msg || "";
@@ -774,6 +784,7 @@ function renderMain(vm, ph) {
   var cn = vm.courts.now || {}, series = vm.courts.series || [], w = vm.w;
   var total = 0;
   COURTS.forEach(function (c) { total += num(cn[c[0]]) || 0; });
+  if (vm.endMissing) total = "-";
   if (!vm.allOpen) total = show(assignedTotal(state).n);
   var big = $("big"), none = !vm.allOpen && !hasAssignments(state);
   big.classList.toggle("bignote", none);
@@ -815,8 +826,10 @@ function finalShown(s) { return currentView() === "room" && phaseOf(roomOf(s)) =
 // The final view model: the room window, its court counts at the end.
 function finalModel(vm) {
   vm.final = true;
+  // no sample in the window: no end counts ("-"), never the live courts.now
   var ec = endCounts(vm);
-  if (ec) vm.courts = Object.assign({}, vm.courts, {now: ec});
+  vm.endMissing = !ec;
+  vm.courts = Object.assign({}, vm.courts, {now: ec || {}});
   return vm;
 }
 

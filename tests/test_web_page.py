@@ -1509,3 +1509,44 @@ def test_live_window_shows_no_final_parts(tmp_path, theme):
     assert not page["final"] and page["finalHidden"] and not page["preview"]
     assert page["rereview"] and page["pool"] and page["feed"] and page["cistrip"]
     assert "reached" not in page["lvl"] and page["lvlnext"]
+
+
+@node_only
+def test_final_without_court_samples_shows_no_live_count(tmp_path):
+    # No whose-turn sample in the window: no end count, so "-", never the
+    # collector's latest courts.now (99 here) as if it were the end.
+    s = _after()
+    s["windows"]["room"]["courts"]["series"] = []
+    page = render(tmp_path, s, "now=2026-12-11T23:20:00Z")
+    assert page["pageError"] is None and page["final"]
+    assert page["big"] == "-" and page["fwait"] == "- -> -"
+    assert "99" not in page["legend"] and "42" not in page["legend"]
+    assert page["fwaitl"] == "PRs waiting on a reviewer, start to end"
+
+
+@node_only
+@pytest.mark.parametrize("query, data_as_of, stale", [
+    # ?final=now: the usual rule, the data is old at the page clock
+    ("now=2026-12-11T21:06:00Z&final=now", "2026-12-11T21:05:00Z", False),
+    ("now=2026-12-11T22:30:00Z&final=now", "2026-12-11T21:05:00Z", True),
+    # the real end: stale only when the last poll was old at the end
+    ("now=2026-12-12T01:00:00Z", "2026-12-11T22:58:00Z", False),
+    ("now=2026-12-12T01:00:00Z", "2026-12-11T21:05:00Z", True),
+])
+def test_final_screen_staleness(tmp_path, query, data_as_of, stale):
+    s = _after(data_as_of)
+    if "final=now" in query:
+        s["windows"]["room"]["status"] = "during"
+    page = render(tmp_path, s, query)
+    assert page["pageError"] is None and page["final"]
+    assert (page["stale"] is not None) is stale, page["stale"]
+
+
+def test_final_banner_wraps_on_narrow_screens():
+    css = re.search(r"<style>(.*)</style>", PAGE, re.S).group(1)
+    blocks = [m.group(1) for m in re.finditer(r"@media \(max-width:1000px\)\{(.*?)\n\}", css, re.S)]
+    narrow = next(b for b in blocks if ".fbanner" in b)
+    assert ".fbanner{grid-template-columns:1fr 1fr;white-space:normal}" in narrow
+    assert ".fkinds{grid-template-columns:auto 1fr}" in narrow and ".fhead{grid-column:1/-1}" in narrow
+    # after the wide rules, so it wins
+    assert css.index(narrow) > css.index(".fbanner{display:grid")
