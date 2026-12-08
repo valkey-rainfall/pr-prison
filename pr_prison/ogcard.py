@@ -18,6 +18,7 @@ the site.
 
 from __future__ import annotations
 
+import functools
 import io
 import math
 import re
@@ -256,16 +257,48 @@ S = 2   # drawn at 2x and scaled down, for smooth lines and text
 def _font(size, bold=False):
     """DejaVu Sans (on ubuntu-latest), else Pillow's own font. Never raises
     for a missing font file."""
+    return _load_font(size, bold, FONT_FILES[bold])[0]
+
+
+@functools.lru_cache(maxsize=64)
+def _load_font(size, bold, paths):
+    """(font, where it came from) for the first path that loads."""
     from PIL import ImageFont
-    for path in FONT_FILES[bold]:
+    for path in paths:
         try:
-            return ImageFont.truetype(path, int(size * S))
+            font = ImageFont.truetype(path, int(size * S))
         except OSError:
             continue
+        return font, getattr(font, "path", None) or path
     try:
-        return ImageFont.load_default(int(size * S))
+        return ImageFont.load_default(int(size * S)), "Pillow built-in font (fallback)"
     except TypeError:   # Pillow < 10.1
-        return ImageFont.load_default()
+        return ImageFont.load_default(), "Pillow built-in bitmap font (fallback)"
+
+
+def font_source():
+    """Which font files the card uses, for the build log."""
+    return f"{_load_font(34, False, FONT_FILES[False])[1]}; bold {_load_font(34, True, FONT_FILES[True])[1]}"
+
+
+def fit_size(draw, text, size, width, bold=False, smallest=10):
+    """The largest size up to `size`, in steps of 2, at which text fits in width."""
+    while size > smallest and _width(draw, text, _font(size, bold)) > width:
+        size -= 2
+    return size
+
+
+AS_OF_GAP = 20   # at least this much between the status box and "as of"
+
+
+def header_layout(draw, view):
+    """(status font size, status box right edge, "as of" left edge). The
+    status text shrinks from 34 so its box ends AS_OF_GAP before "as of"."""
+    left, right = 40, WIDTH - 40
+    bx = left + _width(draw, "PR PRISON", _font(46, True)) + 26
+    asof_x = right - _width(draw, view["as_of"], _font(34))
+    size = fit_size(draw, view["status"], 34, asof_x - AS_OF_GAP - bx - 32, bold=True)
+    return size, bx + _width(draw, view["status"], _font(size, True)) + 32, asof_x
 
 
 def _width(draw, text, font):
@@ -301,9 +334,9 @@ def render_png(view):
     left, right, top = 40, WIDTH - 40, 30
     text(left, top + 48, "PR PRISON", 46, bold=True)
     bx = left + _width(d, "PR PRISON", _font(46, True)) + 26
-    sw = _width(d, view["status"], _font(34, True))
-    d.rounded_rectangle(px(bx, top + 6, bx + sw + 32, top + 58), radius=8 * S, outline=TEXT, width=3 * S)
-    text(bx + 16, top + 44, view["status"], 34, bold=True)
+    ssize, box_end, _ = header_layout(d, view)
+    d.rounded_rectangle(px(bx, top + 6, box_end, top + 58), radius=8 * S, outline=TEXT, width=3 * S)
+    text(bx + 16, top + 44 - (34 - ssize) * 0.36, view["status"], ssize, bold=True)
     text(right, top + 44, view["as_of"], 34, fill=MUTED, anchor="rs")
 
     strip = view["reviews_line"] is not None
@@ -324,7 +357,7 @@ def render_png(view):
         y += 46
         text(left, y - 8, line, 40, bold=True)
     if view["sub"]:
-        text(left, y + 16 + 30, view["sub"], 34, fill=MUTED)
+        text(left, y + 16 + 30, view["sub"], fit_size(d, view["sub"], 34, col), fill=MUTED)
 
     # chart panel
     x0, x1 = left + col + 40, right

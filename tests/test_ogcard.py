@@ -237,9 +237,62 @@ def test_card_with_four_digit_count_and_reviews_line():
     assert png_size(ogcard.render_png(card_view(s))) == (1200, 630)
 
 
-def test_missing_font_falls_back(monkeypatch):
+def test_missing_font_falls_back_and_says_so(monkeypatch):
     monkeypatch.setattr(ogcard, "FONT_FILES", {False: ("/nope.ttf",), True: ("/nope-bold.ttf",)})
     assert png_size(ogcard.render_png(card_view(demo()))) == (1200, 630)
+    assert "fallback" in ogcard.font_source()
+
+
+def test_font_source_names_the_file():
+    found = [p for p in ogcard.FONT_FILES[False] if Path(p).is_file()]
+    if not found:
+        pytest.skip("no DejaVu Sans file on this host")
+    assert ogcard._load_font(34, False, ("/nope.ttf", found[0]))[1] == found[0]
+    assert found[0] in ogcard.font_source()
+
+
+def draw():
+    from PIL import ImageDraw
+    return ImageDraw.Draw(Image.new("RGB", (10, 10)))
+
+
+@pytest.mark.parametrize("status", [
+    "World week ended, Dec 7 to 13", "World week from Dec 14 to 20", "World week ended, Dec 30 to Jan 3",
+    "World week, Dec 7 to 13", "Test run final", "Room live"])
+def test_status_box_ends_before_as_of(status):
+    view = dict(card_view(demo()), status=status, as_of="as of 23:59 PT")
+    size, box_end, asof_x = ogcard.header_layout(draw(), view)
+    assert box_end + ogcard.AS_OF_GAP <= asof_x
+    assert size == 34 or status.startswith("World week ")    # short labels keep their size
+    assert png_size(ogcard.render_png(view)) == (1200, 630)
+
+
+def test_sub_line_fits_the_left_column_with_4_digit_numbers():
+    s = demo()
+    w = s["windows"]["room"]
+    w["courts"]["now"] = dict(w["courts"]["now"], reviewer=1904, author=1656)
+    w["courts"]["series"][0] = dict(w["courts"]["series"][0], t=w["start"], reviewer=1904)
+    view = card_view(s)
+    assert "of " in view["sub"] and "1904 at" in view["sub"]
+    d = draw()
+    size = ogcard.fit_size(d, view["sub"], 34, 430)
+    assert size < 34 and ogcard._width(d, view["sub"], ogcard._font(size)) <= 430
+    assert png_size(ogcard.render_png(view)) == (1200, 630)
+
+
+def test_build_logs_the_font_it_used(tmp_path, capsys):
+    build(tmp_path, demo())
+    assert "pr-prison: og card font: " in capsys.readouterr().err
+
+
+def test_tag_errors_are_caught_too(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("tags broke")
+
+    monkeypatch.setattr(ogcard, "head_tags", boom)
+    out, html, state = build(tmp_path, demo())
+    assert html == page_html() and not (out / CARD_FILE).exists()
+    assert "tags broke" in state["errors"][-1]["error"]
 
 
 def test_card_view_refuses_a_state_without_times():

@@ -34,6 +34,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from importlib import resources
 from pathlib import Path
@@ -122,18 +123,20 @@ def card_parts(state, site_url, render=None):
 
     try:
         view = ogcard.card_view(state)
-        ogcard.describe(view)
+        version = ogcard.version_tag(state)
+        image_url = site_url + CARD_FILE + (f"?v={version}" if version else "")
+        with_image, without_image = ogcard.head_tags(view, site_url, image_url), ogcard.head_tags(view, site_url)
     except Exception as e:   # noqa: BLE001 - the card must never break the build
         log(e)
         return None, ""
-    png = None
     try:
         png = (render or ogcard.render_png)(view)
+        if render is None:   # the first publish log shows which font the runner had
+            print(f"pr-prison: og card font: {ogcard.font_source()}", file=sys.stderr)
     except Exception as e:   # noqa: BLE001
         log(e)
-    version = ogcard.version_tag(state)
-    image_url = (site_url + CARD_FILE + (f"?v={version}" if version else "")) if png else None
-    return png, ogcard.head_tags(view, site_url, image_url)
+        return None, without_image
+    return (png, with_image) if png else (None, without_image)
 
 
 def with_head_tags(html, tags):
