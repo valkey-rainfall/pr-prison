@@ -1696,11 +1696,12 @@ def test_jailbreak_stays_hidden_on_initial_load_and_triggers_on_j(tmp_path):
     active = render(tmp_path, s, NOW_DURING, keys=[{"key": "j"}])
     assert active["pageError"] is None
     assert active["jbHidden"] is False
-    assert "JAIL BREAK!" in active["jbText"]
+    # #5650 is an approval: the review gets its own "key handed over" moment.
+    assert active["jbVariant"] == "key" and active["jbTitle"] == "KEY HANDED OVER"
     assert "THE WARDEN" in active["jbText"]
     assert active["jbRunner"] == "#5650"
     assert active["jbBadge"] == "APPROVED"
-    assert active["jbSirens"] == 8   # 4 corners + 2 top mid + wall + watchtower
+    assert active["jbSirens"] == 0   # sirens are the jail break's own
     assert active["jbWardenImg"] == {
         "src": "https://avatars.githubusercontent.com/u/22739141?s=160&v=4",
         "referrerpolicy": "no-referrer",
@@ -1710,6 +1711,8 @@ def test_jailbreak_stays_hidden_on_initial_load_and_triggers_on_j(tmp_path):
     # Pressing J three times cycles through the eligible feed items (#5650 -> #412 -> #5613 MERGED)
     third = render(tmp_path, s, NOW_DURING, keys=[{"key": "j"}, {"key": "j"}, {"key": "j"}])
     assert third["jbRunner"] == "#5613" and third["jbBadge"] == "MERGED"
+    assert third["jbVariant"] == "break" and third["jbTitle"] == "JAIL BREAK!"
+    assert third["jbSirens"] == 8   # 4 corners + 2 top mid + wall + watchtower
     assert third["jbWardenImg"]["src"] == "https://avatars.githubusercontent.com/u/34459052?s=160&v=4"
 
     # Does not trigger while typing in a field, with Ctrl, or on the final screen
@@ -1859,6 +1862,44 @@ console.log(JSON.stringify({afterInit: afterInit, shown: shown, inGap: inGap, id
     assert res["atFinal"] == {"hidden": True, "playing": False, "queue": 0}
 
 
+@node_only
+@pytest.mark.parametrize("kind,extra,variant,title,mark,sound", [
+    ("merged_after_review", {}, "break", "JAIL BREAK!", "FREED!", 1500),
+    ("review_given", {"review_state": "CHANGES_REQUESTED"}, "key", "KEY HANDED OVER", "MOVED!", 1760),
+    ("comment_given", {}, "key", "KEY HANDED OVER", "MOVED!", 1760),
+    ("closed_with_reason", {}, "closed", "CASE CLOSED", "CASE CLOSED!", 1047),
+    ("blocked_with_reason", {}, "hold", "ON HOLD", "TAGGED!", 880),
+    ("sent_to_tsc", {}, "hold", "SENT TO THE TSC", "ESCALATED!", 880),
+    ("some_new_kind", {}, "general", "NEXT STEP", "FREED!", 1047),
+])
+def test_jailbreak_variant_per_outcome_kind(tmp_path, kind, extra, variant, title, mark, sound):
+    # Each outcome kind gets its own moment, all of the same length, with the
+    # PR number, the warden's avatar and its own sound.
+    s = _fixture()
+    s["feed"][0].pop("review_state", None)
+    s["feed"][0].update(dict(extra, kind=kind))
+    page = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}], audio="run")
+    assert page["pageError"] is None and page["jbHidden"] is False
+    assert page["jbVariant"] == variant and page["jbTitle"] == title and page["jbStamp"] == mark
+    assert page["jbRunner"] == "#5650" and "THE WARDEN" in page["jbText"]
+    assert page["jbWardenImg"]["src"].startswith("https://avatars.githubusercontent.com/")
+    assert page["jbSirens"] == (8 if variant == "break" else 0)
+    freqs = [f for o in page["audio"]["osc"] for f in o["freqs"]]
+    assert sound in freqs and all(o["type"] == "square" for o in page["audio"]["osc"])
+    if variant != "break":
+        assert 1500 not in freqs   # the alarm bell is the jail break's own
+
+
+@node_only
+def test_jailbreak_variants_share_one_duration():
+    # A merge does not get a longer show than a review: one duration for all.
+    js = _script()
+    assert re.search(r"jbTimer = setTimeout\(endJailbreak, reduced\(\) \? JB_REDUCED_MS : JB_DURATION_MS\);", js)
+    assert js.count("JB_DURATION_MS") == 2   # declared once, used once
+    for anim in ("jb-key-fly", "jb-door-open", "jb-tag-out", "jb-file-stamp", "jb-file-shake", "jb-notice-pin", "jb-run-x"):
+        assert re.search(r"animation:" + anim + r" 3\.45s linear forwards", PAGE), anim
+
+
 # ---------- sound ----------
 
 @node_only
@@ -1878,6 +1919,7 @@ def test_sound_is_off_by_default_and_makes_no_audio_context_before_a_gesture(tmp
 @node_only
 def test_sound_s_key_turns_it_on_and_jailbreak_plays_square_waves(tmp_path):
     s = _fixture()
+    s["feed"][0]["kind"] = "merged_after_review"   # the full jail break sound
     page = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}], audio="run")
     assert page["pageError"] is None and page["jbHidden"] is False
     assert page["store"]["prp-sound"] == "1" and page["sndState"] == "on"
