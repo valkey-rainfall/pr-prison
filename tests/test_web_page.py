@@ -485,7 +485,7 @@ def _script():
 HARNESS = Path(__file__).resolve().parent / "page_harness.js"
 
 
-def render(tmp_path, state, query, store=None, keys=None, audio=None):
+def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=None, session=None):
     """Run the page's own script in node (stub DOM) on one state; return what it showed.
     store: localStorage at load; keys: keys pressed after the first render, [{key, tag}];
     audio: None (no AudioContext), "run" or "blocked" (a stub AudioContext)."""
@@ -494,9 +494,16 @@ def render(tmp_path, state, query, store=None, keys=None, audio=None):
     page_js.write_text(_script())
     state_json.write_text(json.dumps(state))
     env = dict(os.environ, PAGE_STORE=json.dumps(store or {}), PAGE_KEYS=json.dumps(keys or []))
-    env.pop("PAGE_AUDIO", None)
+    for k in ("PAGE_AUDIO", "PAGE_STATE2", "PAGE_SESSION"):
+        env.pop(k, None)
     if audio:
         env["PAGE_AUDIO"] = audio
+    if state2 is not None:   # the next poll returns this state (after the keys)
+        second = tmp_path / "state2.json"
+        second.write_text(json.dumps(state2))
+        env["PAGE_STATE2"] = str(second)
+    if session:
+        env["PAGE_SESSION"] = json.dumps(session)
     out = subprocess.run(["node", str(HARNESS), str(page_js), str(state_json), query],
                          capture_output=True, text=True, timeout=60, cwd=tmp_path, env=env)
     assert out.returncode == 0, out.stderr
@@ -1799,7 +1806,7 @@ def test_jailbreak_queue_plays_all_in_order_with_gaps_and_appends(tmp_path):
         " if (!timers.length || timers[0].at > end) break; var t = timers.shift(); now = t.at; t.f(); } now = end; }",
         "var host = {hidden: true, classList: {add: function () { host.hidden = true; },"
         " remove: function () { host.hidden = false; }, contains: function () { return host.hidden; }}};",
-        "function $(id) { return host; } function clear() {} function stopSound() {}",
+        "function $(id) { return host; } function clear() {} function stopSound() {} function showLevelUp() {}",
         "function ss(k, v) { if (v === undefined) return store[k] || null; store[k] = v; }",
         "function roomName() { return 'room'; } function phaseOf() { return 'during'; }",
         # Same timer shape as the page's showJailbreak, without the DOM.
@@ -1898,6 +1905,64 @@ def test_jailbreak_variants_share_one_duration():
     assert js.count("JB_DURATION_MS") == 2   # declared once, used once
     for anim in ("jb-key-fly", "jb-door-open", "jb-tag-out", "jb-file-stamp", "jb-file-shake", "jb-notice-pin", "jb-run-x"):
         assert re.search(r"animation:" + anim + r" 3\.45s linear forwards", PAGE), anim
+
+
+# ---------- level-up stamp ----------
+
+def _level_up(s):
+    """The same state one poll later, with the room one level higher."""
+    up = json.loads(json.dumps(s))
+    lv = up["windows"]["room"]["levels"]
+    lv.update(level=lv["level"] + 1, points=lv["next_threshold"] + 1, points_floor=int(lv["next_threshold"]) + 1,
+              prev_threshold=lv["next_threshold"], next_threshold=lv["next_threshold"] + 25)
+    return up
+
+
+@node_only
+@pytest.mark.parametrize("theme,stamp", [("plain", "LEVEL UP"), ("prison", "UNLOCKED")])
+def test_level_up_stamps_the_level_sign_once_per_rise(tmp_path, theme, stamp):
+    s = _fixture()
+    q = NOW_DURING + "&theme=" + theme
+    page = render(tmp_path, s, q, state2=_level_up(s))
+    assert page["pageError"] is None and page["lvlStamp"] == stamp and page["lvlUp"]
+    # Same level on the next poll: nothing.
+    same = render(tmp_path, s, q, state2=s)
+    assert same["lvlStamp"] is None and same["lvlUp"] is None
+
+
+@node_only
+def test_level_up_waits_for_the_jail_break_queue(tmp_path):
+    # The update that raises the level also brings the outcome: the Jail
+    # Break plays first, and the stamp waits (the stub never ends the overlay).
+    s = _fixture()
+    up = _level_up(s)
+    up["feed"].insert(0, dict(s["feed"][0], number=5700, at="2026-12-11T21:05:30Z", windows=["room", "global"]))
+    page = render(tmp_path, s, NOW_DURING, state2=up)
+    assert page["pageError"] is None and page["jbHidden"] is False and page["jbRunner"] == "#5700"
+    assert page["lvlStamp"] is None
+
+
+@node_only
+def test_level_up_never_fires_on_first_load(tmp_path):
+    # The tab saw a lower level before a reload: the first render stays quiet.
+    s = _fixture()
+    lv = s["windows"]["room"]["levels"]
+    key = "prp-level-room-" + s["windows"]["room"]["start"]
+    page = render(tmp_path, s, NOW_DURING, session={key: str(lv["level"] - 1)})
+    assert page["pageError"] is None and page["lvlStamp"] is None and page["lvlUp"] is None
+
+
+@node_only
+def test_level_up_clanks_only_with_sound_on_and_not_on_the_final_screen(tmp_path):
+    s = _fixture()
+    loud = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}], audio="run", state2=_level_up(s))
+    freqs = [f for o in loud["audio"]["osc"] for f in o["freqs"]]
+    assert loud["lvlStamp"] == "LEVEL UP" and 220 in freqs and 110 in freqs and 330 in freqs
+    quiet = render(tmp_path, s, NOW_DURING, audio="run", state2=_level_up(s))
+    assert quiet["lvlStamp"] == "LEVEL UP" and quiet["audio"]["created"] == 0
+    fin = _after()
+    fin_page = render(tmp_path, fin, "now=2026-12-11T23:20:00Z", keys=[{"key": "x"}], state2=_level_up(fin))
+    assert fin_page["final"] is True and fin_page["lvlStamp"] is None
 
 
 # ---------- sound ----------

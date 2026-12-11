@@ -478,6 +478,13 @@ start audio after a click or key press on the page, so a saved "on" shows
 as a dashed amber button until then. To share the sound over Zoom, tick
 **Share sound** in the screen share dialog.
 
+When the group's level rises while the page is open, the level panel shows
+"Level N reached" and a stamp across the level sign for about 2.5 s:
+**UNLOCKED** in the prison theme, **LEVEL UP** in the plain theme, with a
+cell door clank when sound is on. It waits until the Jail Breaks from the
+same update have played, never fires on the first load of the page, and
+never on the final-results screen.
+
 After the room window ends, the room view shows its final results: the
 window's totals (PRs with a clear next step, each outcome kind, points,
 "Level N reached" or prison "Cell Block X unlocked", PRs waiting on a
