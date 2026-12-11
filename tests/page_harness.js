@@ -119,6 +119,43 @@ global.clearTimeout = function () {};
 // the first render (JSON list of {key, tag}), tag being the focused element.
 var local = JSON.parse(process.env.PAGE_STORE || "{}");
 global.localStorage = {getItem: function (k) { return k in local ? local[k] : null; }, setItem: function (k, v) { local[k] = String(v); }};
+// PAGE_AUDIO: "run" adds a stub AudioContext that starts running, "blocked"
+// one that stays suspended (the browser refuses to start it). audioLog
+// records what the page asked of it.
+var audioLog = null;
+if (process.env.PAGE_AUDIO) {
+  audioLog = {created: 0, resumed: 0, osc: [], noise: 0, stopped: 0, masterGain: null};
+  var param = function (log) {
+    return {value: 0, setValueAtTime: function (v) { if (log) log.push(v); }, linearRampToValueAtTime: function (v) { if (log) log.push(v); },
+      exponentialRampToValueAtTime: function (v) { if (log) log.push(v); }};
+  };
+  var node = function (extra) {
+    var n = {connect: function () {}, disconnect: function () {}, start: function () {}, stop: function () { audioLog.stopped++; }};
+    for (var k in extra) n[k] = extra[k];
+    return n;
+  };
+  global.AudioContext = function () {
+    audioLog.created++;
+    this.state = process.env.PAGE_AUDIO === "run" ? "running" : "suspended";
+    this.currentTime = 0; this.sampleRate = 8000; this.destination = {};
+  };
+  global.AudioContext.prototype.resume = function () { audioLog.resumed++; return Promise.resolve(); };
+  global.AudioContext.prototype.createGain = function () {
+    var g = node({gain: param(null)});
+    if (audioLog.masterGain === null) { audioLog.masterGain = g.gain; }
+    return g;
+  };
+  global.AudioContext.prototype.createOscillator = function () {
+    var rec = {type: null, freqs: []};
+    audioLog.osc.push(rec);
+    var o = node({frequency: param(rec.freqs)});
+    Object.defineProperty(o, "type", {set: function (v) { rec.type = v; }, get: function () { return rec.type; }});
+    return o;
+  };
+  global.AudioContext.prototype.createBufferSource = function () { audioLog.noise++; return node({buffer: null}); };
+  global.AudioContext.prototype.createBiquadFilter = function () { return node({type: "", frequency: param(null)}); };
+  global.AudioContext.prototype.createBuffer = function (ch, len) { var d = new Float32Array(len); return {getChannelData: function () { return d; }}; };
+}
 var fetched = [];
 global.fetch = function (url) {
   fetched.push(url);
@@ -196,6 +233,10 @@ setImmediate(function () { setImmediate(function () {
       return img ? {src: img.getAttribute("src"), referrerpolicy: img.getAttribute("referrerpolicy"), alt: img.getAttribute("alt")} : null;
     })(),
     jbSirens: getById("jb").querySelectorAll(".jb-siren").length,
-    jbDemoHidden: hidden("jbdemo")
+    jbDemoHidden: hidden("jbdemo"),
+    sndState: getById("sndbtn").getAttribute("data-state"),
+    audio: audioLog ? {created: audioLog.created, resumed: audioLog.resumed, noise: audioLog.noise, stopped: audioLog.stopped,
+      volume: audioLog.masterGain ? audioLog.masterGain.value : null,
+      osc: audioLog.osc.map(function (o) { return {type: o.type, freqs: o.freqs}; })} : null
   }));
 }); });

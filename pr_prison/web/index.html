@@ -346,6 +346,18 @@ html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparen
   border:2px solid #ff453a;background:#3a1014;color:#ffd6d2;cursor:pointer;font-family:inherit;
   line-height:1.15;box-shadow:0 0.25rem 0.9rem rgba(0,0,0,0.55)}
 .jb-demo-btn:hover{background:#5c161d;color:#ffffff}
+/* sound toggle: off shows a crossed speaker, on shows waves, blocked (on but
+   the browser has not let audio start yet) shows waves with a dashed amber edge */
+/* a fixed corner button, so the full header keeps its width */
+.sndbtn{position:fixed;left:0.25rem;bottom:0.25rem;z-index:50;display:inline-flex;align-items:center;justify-content:center;
+  width:1.6rem;height:1.6rem;padding:0;border:1px solid var(--muted);border-radius:0.3rem;background:var(--bg);
+  color:var(--muted);cursor:pointer;opacity:0.8}
+html.final .sndbtn{display:none}
+.sndbtn svg{width:1.05rem;height:1.05rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sndbtn .spk{fill:currentColor}
+.sndbtn[data-state="off"] .wave,.sndbtn[data-state="on"] .mute,.sndbtn[data-state="blocked"] .mute{display:none}
+.sndbtn[data-state="on"]{color:var(--text);border-color:var(--text)}
+.sndbtn[data-state="blocked"]{color:#f5b942;border:1px dashed #f5b942}
 :root[data-theme="light"] .jb-demo-btn{background:#b3261e;color:#ffffff;border-color:#7d1712}
 .jb-overlay{position:fixed;inset:0;z-index:9999;pointer-events:none;overflow:hidden;
   animation:jb-fade 3.9s ease-in-out forwards}
@@ -710,6 +722,11 @@ html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparen
   <div class="panel commentary hidden" id="commentary"></div>
 </div>
 <button class="jb-demo-btn hidden" id="jbdemo" type="button" title="Preview Jail Break celebration (J)">Jail Break!</button>
+<button class="sndbtn" id="sndbtn" type="button" data-state="off" aria-pressed="false" title="Sound off (S)" aria-label="Sound off (S)">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M3 9h4l5-4v14l-5-4H3z"/>
+    <path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/>
+    <path class="mute" d="M15 9l6 6M21 9l-6 6"/></svg>
+</button>
 <div class="jb-overlay hidden" id="jb" data-raw="" aria-live="polite" aria-atomic="true"></div>
 
 <script>
@@ -1919,6 +1936,7 @@ function render() {
       if (isFinal(vm)) finalModel(vm);
       document.documentElement.classList.toggle("final", !!vm.final);
       $("final").classList.toggle("hidden", !vm.final);
+      if (vm.final) stopJailbreaks();   // first, so a later render error cannot leave it on
       if (vm.final) renderFinal(state, vm);
       document.body.setAttribute("data-view", view);
       renderVictories(state, view);
@@ -2261,8 +2279,10 @@ function showJailbreak(e) {
   jbPlaying = true;
   clearTimeout(jbTimer);
   jbTimer = setTimeout(endJailbreak, reduced() ? JB_REDUCED_MS : JB_DURATION_MS);
+  playJbSound(e);
 }
 function endJailbreak() {
+  stopSound();   // the sound never runs past its animation
   var host = $("jb");
   if (host) { clear(host); host.classList.add("hidden"); }
   // A short empty gap before the next queued one, so two never overlap.
@@ -2279,6 +2299,7 @@ function stopJailbreaks() {
   jbQueue = [];
   jbPlaying = false;
   clearTimeout(jbTimer);
+  stopSound();
   var host = $("jb");
   if (host && !host.classList.contains("hidden")) { clear(host); host.classList.add("hidden"); }
 }
@@ -2339,6 +2360,156 @@ function onJailbreakKey(e) {
 document.addEventListener("keydown", onJailbreakKey);
 $("jbdemo").addEventListener("click", triggerSampleJailbreak);
 $("jb").classList.add("hidden");
+
+// ---------- sound (opt-in) ----------
+// Short 1-bit square-wave sounds for the Jail Break, in the style of an
+// Apple II speaker, made in the browser with Web Audio (no audio files).
+// Off by default. S or the speaker button turns it on; the choice is kept in
+// localStorage. Browsers let an AudioContext start only from a user gesture,
+// so the context is made or resumed only in a key or click handler. Until
+// then a saved "on" shows as blocked on the button.
+var SND_KEY = "prp-sound", SND_VOLUME = 0.05;
+var sndOn = ls(SND_KEY) === "1", sndCtx = null, sndMaster = null, sndNodes = [], sndNoiseBuf = null;
+
+function sndReady() { return !!(sndCtx && sndCtx.state === "running"); }
+// Call only from a user gesture (keydown, pointerdown, click).
+function sndUnlock() {
+  if (!sndOn) return;
+  var C = window.AudioContext || window.webkitAudioContext;
+  if (!C) { renderSoundBtn(); return; }
+  try {
+    if (!sndCtx) {
+      sndCtx = new C();
+      sndMaster = sndCtx.createGain();
+      sndMaster.gain.value = SND_VOLUME;
+      sndMaster.connect(sndCtx.destination);
+      sndCtx.onstatechange = renderSoundBtn;
+    }
+    if (sndCtx.state !== "running" && sndCtx.resume) {
+      var p = sndCtx.resume();
+      if (p && p.then) p.then(renderSoundBtn, renderSoundBtn);
+    }
+  } catch (err) { sndCtx = null; }
+  renderSoundBtn();
+}
+function setSound(on) {
+  sndOn = !!on;
+  ls(SND_KEY, sndOn ? "1" : "0");
+  if (sndOn) sndUnlock(); else stopSound();
+  renderSoundBtn();
+}
+function renderSoundBtn() {
+  var b = $("sndbtn");
+  if (!b) return;
+  var st = !sndOn ? "off" : sndReady() ? "on" : "blocked";
+  b.setAttribute("data-state", st);
+  b.setAttribute("aria-pressed", sndOn ? "true" : "false");
+  var tip = st === "off" ? "Sound off (S)" : st === "on" ? "Sound on (S)"
+    : "Sound on, but the browser blocks it: click here or press a key";
+  b.setAttribute("title", tip);
+  b.setAttribute("aria-label", tip);
+}
+function stopSound() {
+  if (!sndNodes) return;
+  sndNodes.forEach(function (n) { try { n.stop(0); } catch (err) {} try { n.disconnect(); } catch (err) {} });
+  sndNodes = [];
+}
+// One square-wave voice from t0 to t1, silent until its gain is scheduled.
+function sndVoice(t0, t1) {
+  var o = sndCtx.createOscillator(), g = sndCtx.createGain();
+  o.type = "square";
+  g.gain.setValueAtTime(0, t0);
+  o.connect(g);
+  g.connect(sndMaster);
+  o.start(t0);
+  o.stop(t1);
+  sndNodes.push(o);
+  return {o: o, g: g};
+}
+// Alarm bell: a 1.5 kHz tone switched on and off 20 times a second.
+function sndBell(t, dur) {
+  var v = sndVoice(t, t + dur);
+  v.o.frequency.setValueAtTime(1500, t);
+  for (var i = 0; i < Math.round(dur * 20); i++) {
+    v.g.gain.setValueAtTime(0.8, t + i / 20);
+    v.g.gain.setValueAtTime(0, t + i / 20 + 0.025);
+  }
+}
+// Siren: 600 -> 1200 -> 600 Hz, n cycles of the given length.
+function sndSiren(t, cycle, n) {
+  var v = sndVoice(t, t + cycle * n);
+  v.g.gain.setValueAtTime(0.6, t);
+  for (var i = 0; i < n; i++) {
+    var c = t + i * cycle;
+    v.o.frequency.setValueAtTime(600, c);
+    v.o.frequency.linearRampToValueAtTime(1200, c + cycle / 2);
+    v.o.frequency.linearRampToValueAtTime(600, c + cycle);
+  }
+}
+// Footsteps: short bursts of 1-bit noise through a low-pass filter.
+function sndSteps(t, t1, step) {
+  if (!sndNoiseBuf) {
+    var len = Math.round(sndCtx.sampleRate * 0.05);
+    sndNoiseBuf = sndCtx.createBuffer(1, len, sndCtx.sampleRate);
+    var d = sndNoiseBuf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() < 0.5 ? -1 : 1;
+  }
+  for (var s = t; s < t1; s += step) {
+    var src = sndCtx.createBufferSource(), f = sndCtx.createBiquadFilter(), g = sndCtx.createGain();
+    src.buffer = sndNoiseBuf;
+    f.type = "lowpass";
+    f.frequency.setValueAtTime(900, s);
+    g.gain.setValueAtTime(0.5, s);
+    src.connect(f); f.connect(g); g.connect(sndMaster);
+    src.start(s);
+    src.stop(s + 0.03);
+    sndNodes.push(src);
+  }
+}
+// Landing: a low square thud that drops in pitch.
+function sndThud(t) {
+  var v = sndVoice(t, t + 0.2);
+  v.o.frequency.setValueAtTime(90, t);
+  v.o.frequency.exponentialRampToValueAtTime(40, t + 0.18);
+  v.g.gain.setValueAtTime(1, t);
+  v.g.gain.setValueAtTime(0, t + 0.18);
+}
+// One celebration's sound, timed to the runner (CSS jb-run-x, 3.45 s): it
+// runs until 28%, jumps at 32%, lands at 70% and runs off. endJailbreak cuts
+// it, so with reduced motion (a shorter overlay) it ends with the overlay.
+function playJbSound(e) {
+  if (!sndOn || !sndReady() || !e) return;
+  if (state && finalShown(state)) return;
+  stopSound();   // one celebration's sound at a time
+  var t = sndCtx.currentTime + 0.02;
+  sndBell(t, 1.0);
+  sndSteps(t, t + 0.95, 0.13);
+  sndSiren(t + 1.05, 0.68, 2);
+  sndThud(t + 2.42);
+  sndSteps(t + 2.6, t + 3.4, 0.13);
+}
+function onSoundKey(e) {
+  if ((e.key !== "s" && e.key !== "S") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  var tg = e.target, tag = tg && tg.tagName ? String(tg.tagName).toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (tg && tg.isContentEditable)) return;
+  sndToggle();
+}
+// While blocked, S or the button only lets the audio start; otherwise they toggle.
+function sndToggle() { if (sndOn && !sndReady()) sndUnlock(); else setSound(!sndOn); }
+// Any other key or click is a user gesture: a saved "on" can start the audio
+// then. S and the button are left to sndToggle, so they do not unlock first
+// and then toggle off in the same gesture.
+function sndGesture(e) {
+  var b = $("sndbtn"), tg = e && e.target;
+  if (e && (e.key === "s" || e.key === "S")) return;
+  if (tg && b && (tg === b || (b.contains && b.contains(tg)))) return;
+  sndUnlock();
+}
+document.addEventListener("keydown", onSoundKey);
+document.addEventListener("keydown", sndGesture, true);
+document.addEventListener("pointerdown", sndGesture, true);
+$("sndbtn").addEventListener("click", sndToggle);
+renderSoundBtn();
 
 // ---------- prison theme (opt-in) ----------
 // Labels only: the same data, numbers and layout. ?theme=prison turns it on,

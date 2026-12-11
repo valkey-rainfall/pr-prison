@@ -462,6 +462,15 @@ final-results screen stops the queue. Press `J` to
 preview a Jail Break from the current feed (in demo mode a corner button
 triggers it too).
 
+Sound is off by default. Press `S` or click the small speaker button in the
+bottom-left corner to turn it on; the page keeps the choice in this browser
+(localStorage). The sounds are short 1-bit square waves made in the browser
+(alarm bell, siren, footsteps, a thud on landing), at a low volume, one
+celebration at a time and never on the final-results screen. Browsers only
+start audio after a click or key press on the page, so a saved "on" shows
+as a dashed amber button until then. To share the sound over Zoom, tick
+**Share sound** in the screen share dialog.
+
 After the room window ends, the room view shows its final results: the
 window's totals (PRs with a clear next step, each outcome kind, points,
 "Level N reached" or prison "Cell Block X unlocked", PRs waiting on a
