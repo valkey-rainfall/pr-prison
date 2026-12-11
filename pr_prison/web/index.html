@@ -338,8 +338,270 @@ html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparen
   .fkinds{grid-template-columns:auto 1fr}
   .ftile .flab{max-width:none}
 }
+/* ---------- jail break celebration ---------- */
+/* Full-screen overlay triggered when a PR earns a counted outcome. Pure CSS +
+   inline SVG (plus the warden's GitHub avatar image), zero layout shift. */
+.jb-demo-btn{position:fixed;bottom:0.7rem;right:0.95rem;z-index:50;font-size:0.85rem;font-weight:800;
+  letter-spacing:0.05em;text-transform:uppercase;padding:0.32rem 0.75rem;border-radius:0.35rem;
+  border:2px solid #ff453a;background:#3a1014;color:#ffd6d2;cursor:pointer;font-family:inherit;
+  line-height:1.15;box-shadow:0 0.25rem 0.9rem rgba(0,0,0,0.55)}
+.jb-demo-btn:hover{background:#5c161d;color:#ffffff}
+:root[data-theme="light"] .jb-demo-btn{background:#b3261e;color:#ffffff;border-color:#7d1712}
+.jb-overlay{position:fixed;inset:0;z-index:9999;pointer-events:none;overflow:hidden;
+  animation:jb-fade 3.9s ease-in-out forwards}
+.jb-scrim{position:absolute;inset:0;
+  background:radial-gradient(ellipse at 52% 58%,rgba(16,8,18,0.66) 0%,rgba(8,4,12,0.86) 100%)}
+.jb-alarm{position:absolute;inset:0;
+  box-shadow:inset 0 0 6.5rem rgba(255,24,24,0.68),inset 0 0 1.6rem rgba(255,68,48,0.92);
+  animation:jb-alarm-flash 0.36s ease-in-out infinite alternate}
+.jb-sweep{position:absolute;top:-22%;width:72vw;height:140vh;transform-origin:50% 10%;
+  opacity:0.42;mix-blend-mode:screen}
+.jb-sweep-l{left:-26vw;
+  background:conic-gradient(from 135deg at 50% 10%,transparent 0deg,rgba(255,28,28,0.72) 20deg,rgba(255,95,40,0.38) 34deg,transparent 56deg);
+  animation:jb-sweep-l 1.15s ease-in-out infinite alternate}
+.jb-sweep-r{right:-26vw;
+  background:conic-gradient(from 190deg at 50% 10%,transparent 0deg,rgba(255,28,28,0.72) 20deg,rgba(255,95,40,0.38) 34deg,transparent 56deg);
+  animation:jb-sweep-r 1.05s ease-in-out infinite alternate}
+
+/* spinning red light sirens */
+.jb-siren{position:absolute;width:4.4rem;height:4.4rem;display:flex;align-items:center;justify-content:center}
+.jb-siren.tl{top:1.1rem;left:1.3rem}
+.jb-siren.tr{top:1.1rem;right:1.3rem}
+.jb-siren.tml{top:1.1rem;left:15vw}
+.jb-siren.tmr{top:1.1rem;right:15vw}
+.jb-siren.bl{bottom:1.1rem;left:1.3rem}
+.jb-siren.br{bottom:1.1rem;right:1.3rem}
+.jb-siren.mini{width:3rem;height:3rem}
+.jb-siren-rotor{position:absolute;width:15rem;height:15rem;border-radius:50%;
+  background:conic-gradient(from 0deg,rgba(255,24,24,0.88) 0deg 26deg,rgba(255,96,40,0.35) 38deg,transparent 58deg 180deg,rgba(255,24,24,0.88) 180deg 206deg,rgba(255,96,40,0.35) 218deg,transparent 238deg 360deg);
+  filter:blur(2px);mix-blend-mode:screen;animation:jb-spin 0.62s linear infinite}
+.jb-siren.tr .jb-siren-rotor{animation-duration:0.54s;animation-direction:reverse}
+.jb-siren.tml .jb-siren-rotor{width:12rem;height:12rem;animation-duration:0.5s;animation-delay:-0.15s;animation-direction:reverse}
+.jb-siren.tmr .jb-siren-rotor{width:12rem;height:12rem;animation-duration:0.56s;animation-delay:-0.28s}
+.jb-siren.bl .jb-siren-rotor{animation-duration:0.68s;animation-delay:-0.2s}
+.jb-siren.br .jb-siren-rotor{animation-duration:0.58s;animation-delay:-0.35s;animation-direction:reverse}
+.jb-siren.mini .jb-siren-rotor{width:10.5rem;height:10.5rem;animation-duration:0.48s}
+.jb-siren-ring{position:absolute;width:4rem;height:4rem;border-radius:50%;
+  border:0.24rem solid rgba(255,60,48,0.9);animation:jb-ring 0.68s ease-out infinite}
+.jb-siren.tr .jb-siren-ring{animation-delay:0.22s}
+.jb-siren.tml .jb-siren-ring{animation-delay:0.32s}
+.jb-siren.tmr .jb-siren-ring{animation-delay:0.08s}
+.jb-siren.bl .jb-siren-ring{animation-delay:0.4s}
+.jb-siren.br .jb-siren-ring{animation-delay:0.12s}
+.jb-siren-svg{position:relative;width:3.4rem;height:3.4rem;display:block;
+  filter:drop-shadow(0 0 0.7rem rgba(255,32,32,0.95))}
+.jb-siren.mini .jb-siren-svg,.jb-siren.tml .jb-siren-svg,.jb-siren.tmr .jb-siren-svg{width:2.7rem;height:2.7rem}
+.jb-siren-core{animation:jb-core-flash 0.24s ease-in-out infinite alternate}
+.jb-siren-waves{animation:jb-wave-blink 0.34s ease-in-out infinite alternate}
+
+/* top banner */
+.jb-banner{position:absolute;top:3.5%;left:50%;transform:translateX(-50%);
+  min-width:min(36rem,78vw);max-width:78vw;border-radius:0.55rem;overflow:hidden;
+  background:#121722;border:3px solid #ff3b30;
+  box-shadow:0 0.7rem 2.8rem rgba(0,0,0,0.75),0 0 2.2rem rgba(255,40,32,0.55);
+  animation:jb-banner-in 0.38s cubic-bezier(0.2,1.25,0.4,1) forwards}
+.jb-tape{height:0.62rem;
+  background:repeating-linear-gradient(-45deg,#f2c230 0 12px,#171717 12px 24px)}
+.jb-banner-body{padding:0.65rem 1.5rem 0.75rem;text-align:center;color:#f7f9fc}
+.jb-title-row{display:flex;align-items:center;justify-content:center;gap:0.9rem}
+.jb-dot{width:0.95rem;height:0.95rem;border-radius:50%;background:#ff3b30;
+  box-shadow:0 0 0.9rem #ff3b30,0 0 1.6rem #ff3b30;
+  animation:jb-alarm-flash 0.28s ease-in-out infinite alternate}
+.jb-dot.alt{animation-delay:0.14s}
+.jb-title{font-size:2.7rem;font-weight:900;letter-spacing:0.16em;line-height:1;
+  color:#fff5d6;text-shadow:0 0 1.1rem rgba(255,48,36,0.9),0 3px 0 #8a1410}
+.jb-meta-row{margin-top:0.45rem;display:flex;align-items:center;justify-content:center;
+  gap:0.65rem;flex-wrap:nowrap;min-width:0}
+.jb-badge{font-size:0.9rem;font-weight:900;letter-spacing:0.08em;padding:0.16rem 0.55rem;
+  border-radius:0.25rem;color:#0b0f17;flex-shrink:0}
+.jb-pts-pill{font-size:0.9rem;font-weight:800;padding:0.14rem 0.5rem;border-radius:0.25rem;
+  background:#1d4a5a;color:#8ee8ff;border:2px solid #5ec8e8;flex-shrink:0}
+.jb-pr-title{font-size:1.05rem;font-weight:600;color:#d8e1ee;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:44vw}
+
+/* action stage */
+.jb-stage{position:absolute;left:0;right:0;top:21%;bottom:5%;overflow:hidden}
+.jb-ground{position:absolute;left:0;right:0;bottom:0;height:17%;
+  background:linear-gradient(180deg,#252d3c 0%,#151b26 100%);
+  border-top:4px solid #4c5870}
+.jb-ground::before{content:"";position:absolute;left:0;right:52%;top:0;height:0.42rem;
+  background:repeating-linear-gradient(-45deg,#f2c230 0 10px,#171717 10px 20px)}
+.jb-ground::after{content:"";position:absolute;left:56%;right:0;top:46%;height:0.28rem;
+  background:repeating-linear-gradient(90deg,rgba(79,208,138,0.55) 0 1.4rem,transparent 1.4rem 2.6rem)}
+.jb-cell{position:absolute;left:1.5%;bottom:17%;width:8.5rem;height:12.5rem}
+.jb-cell svg{width:100%;height:100%;display:block;overflow:visible}
+
+/* high wall */
+.jb-wall{position:absolute;left:43%;bottom:17%;width:9rem;height:13.8rem;z-index:2}
+.jb-wall-svg{width:100%;height:100%;display:block;overflow:visible;
+  filter:drop-shadow(0 0.5rem 1.2rem rgba(0,0,0,0.75))}
+.jb-wall .jb-siren.mini{top:-0.9rem;left:-1.1rem}
+
+/* warden in guard post beside the wall */
+.jb-warden{position:absolute;left:calc(43% + 9.8rem);bottom:17%;width:11rem;z-index:3;
+  display:flex;flex-direction:column;align-items:center;
+  animation:jb-warden-react 3.45s linear forwards}
+.jb-warden-tower{position:relative;display:flex;flex-direction:column;align-items:center}
+.jb-warden-tower .jb-siren.mini{top:-2.2rem;right:-1.6rem}
+.jb-warden-bubble{position:absolute;top:-2.5rem;right:-3.6rem;padding:0.24rem 0.65rem;
+  border-radius:0.5rem;background:#fff4cc;color:#1b1200;font-size:1.05rem;font-weight:900;
+  letter-spacing:0.06em;border:3px solid #1b1200;white-space:nowrap;z-index:6;
+  box-shadow:0 0.25rem 0.9rem rgba(0,0,0,0.5);opacity:0;
+  animation:jb-bubble-pop 3.45s linear forwards}
+.jb-warden-head{position:relative;width:6.2rem;height:6.2rem;z-index:2}
+.jb-warden-cap{position:absolute;top:-2.15rem;left:50%;width:7.2rem;height:3.6rem;
+  transform:translateX(-50%);z-index:3;
+  filter:drop-shadow(0 3px 4px rgba(0,0,0,0.6));
+  animation:jb-cap-bob 3.45s linear forwards}
+.jb-warden-avatar{width:6.2rem;height:6.2rem;border-radius:50%;overflow:hidden;
+  border:4px solid #f2c230;background:#1c2536;
+  box-shadow:0 0 0 3px #141923,0 0 1.8rem rgba(242,194,48,0.45);
+  display:flex;align-items:center;justify-content:center}
+.jb-warden-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.jb-warden-avatar svg{width:100%;height:100%;display:block}
+.jb-warden-body{width:7.4rem;height:4.4rem;margin-top:-0.55rem;z-index:1;overflow:visible}
+.jb-warden-arm{transform-origin:16px 26px;animation:jb-arm-shake 0.22s ease-in-out infinite alternate}
+.jb-warden-plate{margin-top:-0.35rem;z-index:3;padding:0.18rem 0.7rem;border-radius:0.25rem;
+  background:#f2c230;color:#15120a;font-size:0.86rem;font-weight:900;letter-spacing:0.12em;
+  border:2px solid #15120a;box-shadow:0 0.2rem 0.7rem rgba(0,0,0,0.65);white-space:nowrap}
+.jb-warden-stand{width:9.4rem;height:2.2rem;margin-top:-0.1rem;
+  background:linear-gradient(180deg,#374357 0%,#202836 100%);
+  border:3px solid #596882;border-bottom:0;border-radius:0.25rem 0.25rem 0 0}
+
+/* escaping PR runner: both X and Y use linear timing so keyframe % stays 1:1 synced */
+.jb-runner{position:absolute;left:-14vw;bottom:17%;z-index:5;
+  display:flex;flex-direction:column;align-items:center;
+  animation:jb-run-x 3.45s linear forwards}
+.jb-runner-arc{position:relative;display:flex;flex-direction:column;align-items:center;
+  animation:jb-jump-y 3.45s linear forwards}
+.jb-speedlines{position:absolute;right:96%;top:32%;width:5rem;height:3rem;overflow:visible;
+  animation:jb-speed-pulse 0.22s ease-in-out infinite alternate}
+.jb-runner-repo{margin-bottom:0.15rem;padding:0.08rem 0.45rem;border-radius:0.2rem;
+  background:#141923;color:#f2c230;font-size:0.76rem;font-weight:800;letter-spacing:0.04em;
+  border:2px solid #f2c230;white-space:nowrap}
+.jb-runner-body{position:relative;padding:0.48rem 1.05rem;border-radius:0.8rem;
+  background:repeating-linear-gradient(180deg,#ff7e1a 0 0.55rem,#ff6a00 0.55rem 0.9rem);
+  border:4px solid #15120a;color:#ffffff;
+  box-shadow:0 0 0 2px #ffd38a,0 0.45rem 1.3rem rgba(0,0,0,0.65),0 0 1.4rem rgba(255,126,26,0.6);
+  display:flex;align-items:center;justify-content:center}
+.jb-runner-stripes{position:absolute;inset:0;border-radius:0.55rem;pointer-events:none;
+  background:repeating-linear-gradient(180deg,rgba(20,16,12,0.22) 0 0.28rem,transparent 0.28rem 0.9rem)}
+.jb-runner-eyes{position:absolute;top:-0.85rem;right:0.85rem;width:2.5rem;height:1.25rem;
+  display:block;overflow:visible}
+.jb-runner-num{position:relative;font-size:2.25rem;font-weight:900;letter-spacing:0.02em;
+  line-height:1;color:#ffffff;text-shadow:0 2px 0 #15120a,0 0 0.4rem rgba(0,0,0,0.6);
+  white-space:nowrap}
+.jb-runner-limbs{width:6.6rem;height:3.1rem;margin-top:-0.25rem;overflow:visible}
+.jb-leg-a{transform-origin:34px 4px;animation:jb-leg-a 0.22s ease-in-out infinite alternate}
+.jb-leg-b{transform-origin:52px 4px;animation:jb-leg-b 0.22s ease-in-out infinite alternate}
+.jb-shackle{transform-origin:24px 34px;animation:jb-chain 0.22s ease-in-out infinite alternate}
+
+/* dust puffs, mid-air sparks and FREED stamp */
+.jb-dust{position:absolute;bottom:17%;width:5.5rem;height:3.2rem;opacity:0;pointer-events:none;z-index:4}
+.jb-dust.takeoff{left:31%;animation:jb-dust-a 3.45s linear forwards}
+.jb-dust.land{left:68%;animation:jb-dust-b 3.45s linear forwards}
+.jb-sparks{position:absolute;left:48%;bottom:calc(17% + 17.5rem);width:10.5rem;height:8.5rem;
+  transform:translateX(-50%);opacity:0;pointer-events:none;z-index:6;
+  animation:jb-sparks-pop 3.45s linear forwards}
+.jb-freed{position:absolute;right:5%;bottom:calc(17% + 7.2rem);padding:0.35rem 1.05rem;
+  border:4px solid #4fd08a;border-radius:0.4rem;color:#4fd08a;background:rgba(12,32,22,0.9);
+  font-size:2rem;font-weight:900;letter-spacing:0.14em;transform:rotate(-8deg) scale(1.8);
+  box-shadow:0 0 1.8rem rgba(79,208,138,0.55);opacity:0;z-index:6;
+  animation:jb-freed-stamp 3.45s linear forwards}
+
+@keyframes jb-fade{0%{opacity:0}7%{opacity:1}87%{opacity:1}100%{opacity:0}}
+@keyframes jb-alarm-flash{0%{opacity:0.35}100%{opacity:1}}
+@keyframes jb-spin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+@keyframes jb-ring{0%{transform:scale(0.65);opacity:0.95}100%{transform:scale(2.5);opacity:0}}
+@keyframes jb-core-flash{0%{opacity:0.55}100%{opacity:1}}
+@keyframes jb-wave-blink{0%{opacity:0.25}100%{opacity:1}}
+@keyframes jb-sweep-l{0%{transform:rotate(-24deg)}100%{transform:rotate(24deg)}}
+@keyframes jb-sweep-r{0%{transform:rotate(24deg)}100%{transform:rotate(-24deg)}}
+@keyframes jb-banner-in{0%{transform:translateX(-50%) translateY(-130%) scale(0.92)}
+  100%{transform:translateX(-50%) translateY(0) scale(1)}}
+@keyframes jb-run-x{
+  0%{left:-14vw}
+  28%{left:26vw}
+  32%{left:29vw}
+  42%{left:39vw}
+  51%{left:48vw}
+  60%{left:58vw}
+  70%{left:69vw}
+  100%{left:112vw}
+}
+@keyframes jb-jump-y{
+  0%{transform:translateY(0) scaleY(1) rotate(5deg)}
+  28%{transform:translateY(0) scaleY(1) rotate(7deg)}
+  32%{transform:translateY(0.35rem) scaleY(0.86) rotate(2deg)}
+  37%{transform:translateY(-11rem) scaleY(1.07) rotate(-18deg)}
+  43%{transform:translateY(-17.8rem) scaleY(1.03) rotate(-9deg)}
+  51%{transform:translateY(-19.5rem) scaleY(1.02) rotate(0deg)}
+  58%{transform:translateY(-17.2rem) scaleY(1.03) rotate(11deg)}
+  64%{transform:translateY(-10.5rem) scaleY(1.05) rotate(16deg)}
+  70%{transform:translateY(0.35rem) scaleY(0.85) rotate(2deg)}
+  74%{transform:translateY(0) scaleY(1) rotate(7deg)}
+  100%{transform:translateY(0) scaleY(1) rotate(9deg)}
+}
+@keyframes jb-leg-a{0%{transform:rotate(-34deg)}100%{transform:rotate(38deg)}}
+@keyframes jb-leg-b{0%{transform:rotate(38deg)}100%{transform:rotate(-34deg)}}
+@keyframes jb-chain{0%{transform:rotate(-16deg)}100%{transform:rotate(18deg)}}
+@keyframes jb-speed-pulse{0%{opacity:0.4;transform:translateX(0)}100%{opacity:0.95;transform:translateX(-0.45rem)}}
+@keyframes jb-warden-react{
+  0%,42%{transform:translateY(0) rotate(0deg)}
+  48%{transform:translateY(-0.65rem) rotate(-4deg)}
+  54%{transform:translateY(0.1rem) rotate(4deg)}
+  60%{transform:translateY(-0.4rem) rotate(-2deg)}
+  68%,100%{transform:translateY(0) rotate(0deg)}
+}
+@keyframes jb-cap-bob{
+  0%,42%{transform:translateX(-50%) translateY(0) rotate(0deg)}
+  49%{transform:translateX(-50%) translateY(-1.05rem) rotate(-12deg)}
+  58%{transform:translateX(-50%) translateY(-0.2rem) rotate(7deg)}
+  68%,100%{transform:translateX(-50%) translateY(0) rotate(0deg)}
+}
+@keyframes jb-arm-shake{0%{transform:rotate(-18deg)}100%{transform:rotate(16deg)}}
+@keyframes jb-bubble-pop{
+  0%,41%{opacity:0;transform:scale(0.4) translateY(0.6rem)}
+  47%{opacity:1;transform:scale(1.12) translateY(0)}
+  52%,86%{opacity:1;transform:scale(1) translateY(0)}
+  96%,100%{opacity:0;transform:scale(0.85) translateY(-0.4rem)}
+}
+@keyframes jb-dust-a{
+  0%,31%{opacity:0;transform:scale(0.3)}
+  36%{opacity:0.95;transform:scale(1.05)}
+  50%,100%{opacity:0;transform:scale(1.7) translate(-1.4rem,-0.6rem)}
+}
+@keyframes jb-dust-b{
+  0%,68%{opacity:0;transform:scale(0.3)}
+  73%{opacity:0.95;transform:scale(1.1)}
+  88%,100%{opacity:0;transform:scale(1.8) translate(1.2rem,-0.6rem)}
+}
+@keyframes jb-sparks-pop{
+  0%,44%{opacity:0;transform:translateX(-50%) scale(0.35)}
+  51%{opacity:1;transform:translateX(-50%) scale(1.15)}
+  70%,100%{opacity:0;transform:translateX(-50%) scale(1.65)}
+}
+@keyframes jb-freed-stamp{
+  0%,68%{opacity:0;transform:rotate(-12deg) scale(1.9)}
+  74%{opacity:1;transform:rotate(-6deg) scale(0.95)}
+  79%,95%{opacity:1;transform:rotate(-7deg) scale(1)}
+  100%{opacity:0;transform:rotate(-7deg) scale(1)}
+}
+@media (max-width:1000px){
+  .jb-title{font-size:1.85rem}
+  .jb-siren.tml,.jb-siren.tmr{display:none}
+  .jb-wall{width:6.8rem;height:11rem}
+  .jb-warden{left:calc(43% + 7.2rem);width:8.5rem}
+  .jb-warden-head,.jb-warden-avatar{width:4.6rem;height:4.6rem}
+  .jb-warden-cap{width:5.4rem;height:2.8rem;top:-1.65rem}
+  .jb-runner-num{font-size:1.65rem}
+}
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
+  .jb-runner{left:48vw;transform:translateX(-50%)}
+  .jb-runner-arc{transform:translateY(-15rem)}
+  .jb-warden-bubble,.jb-freed{opacity:1;transform:none}
+  .jb-siren-rotor,.jb-siren-ring,.jb-sweep{display:none}
 }
 </style>
 </head>
@@ -447,6 +709,8 @@ html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparen
 
   <div class="panel commentary hidden" id="commentary"></div>
 </div>
+<button class="jb-demo-btn hidden" id="jbdemo" type="button" title="Preview Jail Break celebration (J)">Jail Break!</button>
+<div class="jb-overlay hidden" id="jb" data-raw="" aria-live="polite" aria-atomic="true"></div>
 
 <script>
 "use strict";
@@ -668,6 +932,7 @@ function renderHeader() {
   document.documentElement.setAttribute("data-view", view);   // the world header is two lines (CSS)
   $("repo").textContent = s.primary_repo || "";
   $("demo").classList.toggle("hidden", !s.demo);
+  $("jbdemo").classList.toggle("hidden", !s.demo || finalShown(s));
   $("preview").classList.toggle("hidden", !finalNow);
   ["room", "world"].forEach(function (v) {
     var a = $("v-" + v), p = query();
@@ -1662,6 +1927,7 @@ function render() {
       renderLevel(vm, state, ph);
       renderMain(vm, ph);
       skinPage();   // themed labels before the fit, so the cards fit what is shown
+      checkJailbreaks(state, vm);
     }
   } catch (e) {
     pageError = String(e && e.message || e);
@@ -1686,6 +1952,382 @@ async function refresh() {
   }
   render();
 }
+
+// ---------- jail break celebration ----------
+// Short full-screen celebration (~3.9 s) when a new counted PR outcome arrives
+// in state.feed: the PR number sprints across the screen, leaps over a barbed-
+// wire wall with sirens and spinning red lights, and shows the acting GitHub
+// user's profile picture as "THE WARDEN". Zero logins or usernames are used.
+var JB_SEEN_KEY = "prp-jb-seen";
+var JB_DURATION_MS = 3900;
+var JB_REDUCED_MS = 2600;
+var JB_RANK = {merged_after_review: 6, closed_with_reason: 5, review_given: 4,
+  comment_given: 3, blocked_with_reason: 2, sent_to_tsc: 1};
+var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null;
+var jbDemoCursor = 0, jbAutoPending = params.get("jailbreak") === "demo" || params.get("jailbreak") === "1";
+
+function safeAvatarUrl(u) {
+  if (typeof u !== "string" || !u) return "";
+  if (/^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/.test(u)) return u;
+  try {
+    var parsed = new URL(u);
+    if (parsed.protocol === "https:" && parsed.hostname === "avatars.githubusercontent.com") return parsed.href;
+  } catch (e) {}
+  return "";
+}
+function jailbreakEligible(e) { return !!(e && e.kind && e.kind !== "nudged" && e.number != null); }
+function jailbreakKey(e) { return [e.repo || "", e.number, e.kind, e.at || ""].join("|"); }
+function jailbreakRank(e) {
+  var r = JB_RANK[e.kind] || 0;
+  return e.kind === "review_given" && e.review_state === "APPROVED" ? r + 0.5 : r;
+}
+function jailbreakAction(e) {
+  if (e.kind === "merged_after_review") return {label: "MERGED", color: "#4fd08a", stamp: "FREED!"};
+  if (e.kind === "closed_with_reason") return {label: "CLOSED", color: "#8cc8ff", stamp: "CASE CLOSED!"};
+  if (e.kind === "review_given") {
+    if (e.review_state === "APPROVED") return {label: "APPROVED", color: "#4fd08a", stamp: "CLEARED!"};
+    if (e.review_state === "CHANGES_REQUESTED") return {label: "CHANGES REQUESTED", color: "#f5b942", stamp: "MOVED!"};
+    return {label: "REVIEWED", color: "#f5b942", stamp: "FREED!"};
+  }
+  if (e.kind === "comment_given") return {label: "COMMENTED", color: "#5ec8e8", stamp: "MOVED!"};
+  if (e.kind === "blocked_with_reason") return {label: "BLOCKED", color: "#e07fd0", stamp: "TAGGED!"};
+  if (e.kind === "sent_to_tsc") return {label: "SENT TO TSC", color: "#e07fd0", stamp: "ESCALATED!"};
+  return {label: "COMPLETED", color: "#4fd08a", stamp: "FREED!"};
+}
+function loadJbSeen() {
+  var map = {};
+  try {
+    var rawSeen = ss(JB_SEEN_KEY);
+    if (rawSeen) JSON.parse(rawSeen).forEach(function (k) { map[k] = 1; });
+  } catch (e) {}
+  return map;
+}
+function saveJbSeen(map) {
+  var keys = Object.keys(map);
+  if (keys.length > 200) keys = keys.slice(keys.length - 200);
+  ss(JB_SEEN_KEY, JSON.stringify(keys));
+}
+function buildSiren(cls) {
+  var d = el("div", "jb-siren " + cls);
+  d.appendChild(el("div", "jb-siren-rotor"));
+  d.appendChild(el("div", "jb-siren-ring"));
+  var s = svg("svg", {class: "jb-siren-svg", viewBox: "0 0 64 64", "aria-hidden": "true"});
+  // pulsing visual alarm wave arcs
+  var w = svg("g", {class: "jb-siren-waves", fill: "none", stroke: "#ff7a66", "stroke-width": 2.5, "stroke-linecap": "round"});
+  w.appendChild(svg("path", {d: "M10 22 A18 18 0 0 0 10 38"}));
+  w.appendChild(svg("path", {d: "M5 17 A25 25 0 0 0 5 43"}));
+  w.appendChild(svg("path", {d: "M54 22 A18 18 0 0 1 54 38"}));
+  w.appendChild(svg("path", {d: "M59 17 A25 25 0 0 1 59 43"}));
+  s.appendChild(w);
+  // dome + filament core + metallic housing
+  s.appendChild(svg("path", {d: "M18 42 V28 A14 14 0 0 1 46 28 V42 Z", fill: "#e61919", stroke: "#5c0808", "stroke-width": 2.5}));
+  s.appendChild(svg("ellipse", {class: "jb-siren-core", cx: 32, cy: 29, rx: 7, ry: 9, fill: "#fff2b3"}));
+  s.appendChild(svg("path", {d: "M24 23 A9 9 0 0 1 30 18", fill: "none", stroke: "#ffffff", "stroke-width": 2.2, "stroke-linecap": "round", opacity: 0.75}));
+  s.appendChild(svg("rect", {x: 13, y: 41, width: 38, height: 8, rx: 2.5, fill: "#384357", stroke: "#10151f", "stroke-width": 2}));
+  s.appendChild(svg("rect", {x: 17, y: 49, width: 30, height: 5, rx: 1.5, fill: "#232b3a"}));
+  d.appendChild(s);
+  return d;
+}
+function buildWardenFallbackSvg() {
+  var s = svg("svg", {viewBox: "0 0 80 80", "aria-hidden": "true"});
+  s.appendChild(svg("rect", {width: 80, height: 80, fill: "#22304a"}));
+  s.appendChild(svg("circle", {cx: 40, cy: 33, r: 15, fill: "#f0c89c"}));
+  s.appendChild(svg("path", {d: "M16 76 C18 55 62 55 64 76 Z", fill: "#162033"}));
+  s.appendChild(svg("rect", {x: 29, y: 29, width: 9, height: 5, rx: 2, fill: "#111622"}));
+  s.appendChild(svg("rect", {x: 42, y: 29, width: 9, height: 5, rx: 2, fill: "#111622"}));
+  s.appendChild(svg("line", {x1: 38, y1: 31, x2: 42, y2: 31, stroke: "#111622", "stroke-width": 2}));
+  s.appendChild(svg("path", {d: "M34 41 Q40 37 46 41", fill: "none", stroke: "#3b2314", "stroke-width": 2.5, "stroke-linecap": "round"}));
+  return s;
+}
+function buildWardenCapSvg() {
+  var s = svg("svg", {class: "jb-warden-cap", viewBox: "0 0 120 62", "aria-hidden": "true"});
+  // peaked cap crown
+  s.appendChild(svg("path", {d: "M14 34 L24 10 C42 3 78 3 96 10 L106 34 Z", fill: "#1b2845", stroke: "#0c1220", "stroke-width": 3}));
+  s.appendChild(svg("rect", {x: 18, y: 31, width: 84, height: 10, rx: 2, fill: "#11192c", stroke: "#0c1220", "stroke-width": 2.5}));
+  // gold chinstrap cord
+  s.appendChild(svg("line", {x1: 20, y1: 36, x2: 100, y2: 36, stroke: "#f2c230", "stroke-width": 3}));
+  // visor brim
+  s.appendChild(svg("path", {d: "M16 41 Q60 56 104 41 Q60 47 16 41 Z", fill: "#0a0e17", stroke: "#29354d", "stroke-width": 1.8}));
+  // gold star badge
+  s.appendChild(svg("polygon", {points: "60,11 63,19 71,19 65,24 67,31 60,27 53,31 55,24 49,19 57,19", fill: "#f2c230", stroke: "#6b4c00", "stroke-width": 1.2}));
+  return s;
+}
+function buildWardenBodySvg() {
+  var s = svg("svg", {class: "jb-warden-body", viewBox: "0 0 120 72", "aria-hidden": "true"});
+  // uniform torso
+  s.appendChild(svg("path", {d: "M24 10 L96 10 L104 72 L16 72 Z", fill: "#1b2845", stroke: "#0d1322", "stroke-width": 3}));
+  s.appendChild(svg("polygon", {points: "50,10 70,10 60,34", fill: "#dce4f2"}));
+  s.appendChild(svg("polygon", {points: "57,16 63,16 64,40 60,46 56,40", fill: "#b3261e"}));
+  // gold warden shield badge on chest
+  s.appendChild(svg("path", {d: "M76 26 L88 26 L88 36 L82 42 L76 36 Z", fill: "#f2c230", stroke: "#6b4c00", "stroke-width": 1.5}));
+  // raised arm holding a flashlight/keys waving at the escapee
+  var arm = svg("g", {class: "jb-warden-arm"});
+  arm.appendChild(svg("path", {d: "M24 22 L4 10 L10 2 L30 14 Z", fill: "#1b2845", stroke: "#0d1322", "stroke-width": 2.5}));
+  arm.appendChild(svg("circle", {cx: 5, cy: 7, r: 6, fill: "#f0c89c", stroke: "#0d1322", "stroke-width": 2}));
+  // key ring dangling from hand
+  arm.appendChild(svg("circle", {cx: -2, cy: 14, r: 5, fill: "none", stroke: "#f2c230", "stroke-width": 2.2}));
+  arm.appendChild(svg("line", {x1: -2, y1: 19, x2: -2, y2: 30, stroke: "#f2c230", "stroke-width": 2.4, "stroke-linecap": "round"}));
+  arm.appendChild(svg("line", {x1: -2, y1: 25, x2: 3, y2: 25, stroke: "#f2c230", "stroke-width": 2.2}));
+  arm.appendChild(svg("line", {x1: -2, y1: 29, x2: 2, y2: 29, stroke: "#f2c230", "stroke-width": 2.2}));
+  s.appendChild(arm);
+  return s;
+}
+function buildWallSvg() {
+  var s = svg("svg", {class: "jb-wall-svg", viewBox: "0 0 150 230", "aria-hidden": "true"});
+  // coiled barbed wire along top
+  var bw = svg("g", {fill: "none", stroke: "#c9d4e6", "stroke-width": 2.6, "stroke-linecap": "round"});
+  for (var x = 10; x <= 140; x += 22) {
+    bw.appendChild(svg("ellipse", {cx: x, cy: 22, rx: 14, ry: 16}));
+    bw.appendChild(svg("path", {d: "M" + (x - 4) + " 6 L" + (x + 4) + " 12 M" + (x + 4) + " 6 L" + (x - 4) + " 12"}));
+  }
+  bw.appendChild(svg("line", {x1: 2, y1: 36, x2: 148, y2: 36, stroke: "#8f9bb0", "stroke-width": 3}));
+  s.appendChild(bw);
+  // concrete cap
+  s.appendChild(svg("rect", {x: 2, y: 36, width: 146, height: 14, rx: 2, fill: "#7c889e", stroke: "#18202e", "stroke-width": 3}));
+  // brick body
+  s.appendChild(svg("rect", {x: 6, y: 50, width: 138, height: 180, fill: "#596478", stroke: "#18202e", "stroke-width": 3}));
+  // masonry courses
+  var shades = ["#68748a", "#525c70", "#616d82", "#4d576b"];
+  for (var row = 0; row < 9; row++) {
+    var y = 52 + row * 20, off = (row % 2) * 22;
+    for (var bx = 6 - off; bx < 144; bx += 44) {
+      var rx = Math.max(8, bx), rw = Math.min(142, bx + 42) - rx;
+      if (rw > 4) s.appendChild(svg("rect", {x: rx, y: y + 2, width: rw, height: 16, rx: 1.5, fill: shades[(row + bx) & 3]}));
+    }
+  }
+  // subtle warning sign on wall
+  s.appendChild(svg("rect", {x: 34, y: 112, width: 82, height: 34, rx: 3, fill: "#f2c230", stroke: "#15120a", "stroke-width": 2.5}));
+  s.appendChild(svg("text", {x: 75, y: 127, "text-anchor": "middle", fill: "#15120a", "font-size": 11, "font-weight": 900}, "HIGH WALL"));
+  s.appendChild(svg("text", {x: 75, y: 140, "text-anchor": "middle", fill: "#15120a", "font-size": 9.5, "font-weight": 800}, "KEEP IN"));
+  return s;
+}
+function buildBrokenCellSvg() {
+  var s = svg("svg", {viewBox: "0 0 130 200", "aria-hidden": "true"});
+  s.appendChild(svg("rect", {x: 4, y: 8, width: 116, height: 192, fill: "#161d2b", stroke: "#48546b", "stroke-width": 4}));
+  // straight bars on left/right, middle two bars bent wide open from the breakout
+  [22, 42, 102].forEach(function (bx) {
+    s.appendChild(svg("line", {x1: bx, y1: 10, x2: bx, y2: 198, stroke: "#8a98b0", "stroke-width": 6}));
+  });
+  s.appendChild(svg("path", {d: "M62 10 L62 66 Q44 106 62 152 L62 198", fill: "none", stroke: "#9aa8c2", "stroke-width": 6}));
+  s.appendChild(svg("path", {d: "M82 10 L82 66 Q114 106 82 152 L82 198", fill: "none", stroke: "#9aa8c2", "stroke-width": 6}));
+  // breakout spark burst
+  s.appendChild(svg("path", {d: "M96 92 L114 82 M100 106 L122 106 M96 120 L114 130", stroke: "#f2c230", "stroke-width": 3.5, "stroke-linecap": "round"}));
+  return s;
+}
+function buildDustSvg() {
+  var s = svg("svg", {viewBox: "0 0 90 52", "aria-hidden": "true"});
+  s.appendChild(svg("circle", {cx: 24, cy: 36, r: 13, fill: "#d5dde8", opacity: 0.78}));
+  s.appendChild(svg("circle", {cx: 44, cy: 30, r: 17, fill: "#e6edf5", opacity: 0.85}));
+  s.appendChild(svg("circle", {cx: 64, cy: 37, r: 12, fill: "#c3cedd", opacity: 0.75}));
+  return s;
+}
+function buildSparksSvg() {
+  var s = svg("svg", {viewBox: "0 0 160 120", "aria-hidden": "true"});
+  var rays = [[80, 12, 80, 32, "#f2c230"], [136, 30, 118, 44, "#4fd08a"], [146, 72, 124, 70, "#ff7e1a"],
+    [24, 30, 42, 44, "#ff3b30"], [14, 72, 36, 70, "#5ec8e8"], [116, 102, 102, 86, "#f2c230"],
+    [44, 102, 58, 86, "#4fd08a"]];
+  rays.forEach(function (r) {
+    s.appendChild(svg("line", {x1: r[0], y1: r[1], x2: r[2], y2: r[3], stroke: r[4], "stroke-width": 5, "stroke-linecap": "round"}));
+  });
+  [[62, 24, "#ffffff"], [104, 20, "#f2c230"], [128, 52, "#4fd08a"], [34, 52, "#ff7e1a"]].forEach(function (p) {
+    s.appendChild(svg("circle", {cx: p[0], cy: p[1], r: 5, fill: p[2]}));
+  });
+  return s;
+}
+function buildRunner(e, s) {
+  var wrap = el("div", "jb-runner");
+  var arc = el("div", "jb-runner-arc");
+  // trailing speed lines
+  var sp = svg("svg", {class: "jb-speedlines", viewBox: "0 0 80 48", "aria-hidden": "true"});
+  sp.appendChild(svg("line", {x1: 8, y1: 10, x2: 72, y2: 10, stroke: "#ffd38a", "stroke-width": 4, "stroke-linecap": "round"}));
+  sp.appendChild(svg("line", {x1: 22, y1: 24, x2: 76, y2: 24, stroke: "#ffffff", "stroke-width": 3.5, "stroke-linecap": "round"}));
+  sp.appendChild(svg("line", {x1: 4, y1: 38, x2: 68, y2: 38, stroke: "#ff7e1a", "stroke-width": 4, "stroke-linecap": "round"}));
+  arc.appendChild(sp);
+  var extraRepo = otherRepo(s || {}, e.repo);
+  if (extraRepo) arc.appendChild(el("div", "jb-runner-repo", extraRepo));
+  var body = el("div", "jb-runner-body");
+  body.appendChild(el("div", "jb-runner-stripes"));
+  // determined cartoon eyes peeking over the PR number
+  var eyes = svg("svg", {class: "jb-runner-eyes", viewBox: "0 0 44 22", "aria-hidden": "true"});
+  eyes.appendChild(svg("circle", {cx: 13, cy: 12, r: 9, fill: "#ffffff", stroke: "#15120a", "stroke-width": 2.4}));
+  eyes.appendChild(svg("circle", {cx: 31, cy: 12, r: 9, fill: "#ffffff", stroke: "#15120a", "stroke-width": 2.4}));
+  eyes.appendChild(svg("circle", {cx: 16, cy: 12, r: 4, fill: "#15120a"}));
+  eyes.appendChild(svg("circle", {cx: 34, cy: 12, r: 4, fill: "#15120a"}));
+  eyes.appendChild(svg("line", {x1: 5, y1: 4, x2: 19, y2: 7, stroke: "#15120a", "stroke-width": 2.6, "stroke-linecap": "round"}));
+  eyes.appendChild(svg("line", {x1: 25, y1: 7, x2: 39, y2: 4, stroke: "#15120a", "stroke-width": 2.6, "stroke-linecap": "round"}));
+  body.appendChild(eyes);
+  body.appendChild(el("span", "jb-runner-num", "#" + e.number));
+  arc.appendChild(body);
+  // sprinting legs + broken shackle chain
+  var limbs = svg("svg", {class: "jb-runner-limbs", viewBox: "0 0 100 50", "aria-hidden": "true"});
+  var legA = svg("g", {class: "jb-leg-a"});
+  legA.appendChild(svg("path", {d: "M34 4 L24 28 L12 36", fill: "none", stroke: "#f2f5f9", "stroke-width": 7, "stroke-linecap": "round", "stroke-linejoin": "round"}));
+  legA.appendChild(svg("ellipse", {cx: 14, cy: 39, rx: 9, ry: 4.5, fill: "#ff3b30", stroke: "#15120a", "stroke-width": 2}));
+  // broken iron shackle trailing behind
+  var chain = svg("g", {class: "jb-shackle"});
+  chain.appendChild(svg("ellipse", {cx: 6, cy: 36, rx: 4, ry: 2.5, fill: "none", stroke: "#9fb0c7", "stroke-width": 2.2}));
+  chain.appendChild(svg("ellipse", {cx: -2, cy: 38, rx: 4, ry: 2.5, fill: "none", stroke: "#9fb0c7", "stroke-width": 2.2}));
+  legA.appendChild(chain);
+  limbs.appendChild(legA);
+  var legB = svg("g", {class: "jb-leg-b"});
+  legB.appendChild(svg("path", {d: "M52 4 L64 26 L78 36", fill: "none", stroke: "#f2f5f9", "stroke-width": 7, "stroke-linecap": "round", "stroke-linejoin": "round"}));
+  legB.appendChild(svg("ellipse", {cx: 81, cy: 38, rx: 9, ry: 4.5, fill: "#ff3b30", stroke: "#15120a", "stroke-width": 2}));
+  limbs.appendChild(legB);
+  arc.appendChild(limbs);
+  wrap.appendChild(arc);
+  return wrap;
+}
+function buildWarden(e) {
+  var box = el("div", "jb-warden");
+  var tower = el("div", "jb-warden-tower");
+  tower.appendChild(buildSiren("mini"));
+  tower.appendChild(el("div", "jb-warden-bubble", "HEY!!"));
+  var head = el("div", "jb-warden-head");
+  head.appendChild(buildWardenCapSvg());
+  var av = el("div", "jb-warden-avatar");
+  var avUrl = safeAvatarUrl(e.warden_avatar);
+  if (avUrl) {
+    var pic = document.createElement("img");
+    pic.setAttribute("alt", "Warden");
+    pic.setAttribute("referrerpolicy", "no-referrer");
+    pic.setAttribute("src", avUrl);
+    pic.addEventListener("error", function () { clear(av); av.appendChild(buildWardenFallbackSvg()); });
+    av.appendChild(pic);
+  } else {
+    av.appendChild(buildWardenFallbackSvg());
+  }
+  head.appendChild(av);
+  tower.appendChild(head);
+  tower.appendChild(buildWardenBodySvg());
+  tower.appendChild(el("div", "jb-warden-plate", "THE WARDEN"));
+  tower.appendChild(el("div", "jb-warden-stand"));
+  box.appendChild(tower);
+  return box;
+}
+function showJailbreak(e) {
+  var host = $("jb");
+  if (!host || !e) return;
+  clear(host);
+  var act = jailbreakAction(e);
+  host.appendChild(el("div", "jb-scrim"));
+  host.appendChild(el("div", "jb-alarm"));
+  host.appendChild(el("div", "jb-sweep jb-sweep-l"));
+  host.appendChild(el("div", "jb-sweep jb-sweep-r"));
+  ["tl", "tr", "tml", "tmr", "bl", "br"].forEach(function (pos) { host.appendChild(buildSiren(pos)); });
+
+  // top alert banner
+  var banner = el("div", "jb-banner");
+  banner.appendChild(el("div", "jb-tape"));
+  var body = el("div", "jb-banner-body");
+  var trow = el("div", "jb-title-row");
+  trow.appendChild(el("span", "jb-dot"));
+  trow.appendChild(el("span", "jb-title", "JAIL BREAK!"));
+  trow.appendChild(el("span", "jb-dot alt"));
+  body.appendChild(trow);
+  var mrow = el("div", "jb-meta-row");
+  var badge = el("span", "jb-badge", act.label);
+  badge.style.background = act.color;
+  mrow.appendChild(badge);
+  var wname = state ? (currentView() === "room" ? roomName(state) : "global") : "room";
+  var ptsTxt = eventPoints(e, wname);
+  if (ptsTxt && ptsTxt !== "+0 (same round)" && ptsTxt !== "+0") mrow.appendChild(el("span", "jb-pts-pill", ptsTxt));
+  if (e.title) mrow.appendChild(el("span", "jb-pr-title", e.title));
+  body.appendChild(mrow);
+  banner.appendChild(body);
+  banner.appendChild(el("div", "jb-tape"));
+  host.appendChild(banner);
+
+  // escape yard stage
+  var stage = el("div", "jb-stage");
+  stage.appendChild(el("div", "jb-ground"));
+  var cell = el("div", "jb-cell");
+  cell.appendChild(buildBrokenCellSvg());
+  stage.appendChild(cell);
+  var wall = el("div", "jb-wall");
+  wall.appendChild(buildSiren("mini"));
+  wall.appendChild(buildWallSvg());
+  stage.appendChild(wall);
+  stage.appendChild(buildWarden(e));
+  stage.appendChild(buildRunner(e, state));
+  var d1 = el("div", "jb-dust takeoff"); d1.appendChild(buildDustSvg()); stage.appendChild(d1);
+  var d2 = el("div", "jb-dust land"); d2.appendChild(buildDustSvg()); stage.appendChild(d2);
+  var spk = el("div", "jb-sparks"); spk.appendChild(buildSparksSvg()); stage.appendChild(spk);
+  stage.appendChild(el("div", "jb-freed", act.stamp));
+  host.appendChild(stage);
+
+  host.classList.remove("hidden");
+  void host.offsetWidth;
+  jbPlaying = true;
+  clearTimeout(jbTimer);
+  jbTimer = setTimeout(function () {
+    jbPlaying = false;
+    clear(host);
+    host.classList.add("hidden");
+    pumpJailbreak();
+  }, reduced() ? JB_REDUCED_MS : JB_DURATION_MS);
+}
+function pumpJailbreak() {
+  if (jbPlaying || !jbQueue.length) return;
+  showJailbreak(jbQueue.shift());
+}
+function checkJailbreaks(s, vm) {
+  if (!s) return;
+  var feed = s.feed || [];
+  if (!jbInitialized) {
+    jbSeen = loadJbSeen();
+    feed.forEach(function (e) { jbSeen[jailbreakKey(e)] = 1; });
+    saveJbSeen(jbSeen);
+    jbInitialized = true;
+    if (jbAutoPending && !vm.final) {
+      jbAutoPending = false;
+      setTimeout(function () { triggerSampleJailbreak(); }, 450);
+    }
+    return;
+  }
+  if (vm.final) return;
+  var wname = vm.key === "room" ? roomName(s) : "global", vph = phaseOf(vm.w);
+  var fresh = [];
+  feed.forEach(function (e) {
+    var k = jailbreakKey(e);
+    if (jbSeen[k]) return;
+    jbSeen[k] = 1;
+    if (!jailbreakEligible(e)) return;
+    if (vph !== "before" && (e.windows || []).indexOf(wname) < 0) return;
+    fresh.push(e);
+  });
+  if (!fresh.length) return;
+  saveJbSeen(jbSeen);
+  // Deduplicate simultaneous events on one PR, keeping the strongest outcome.
+  var byPr = {}, order = [];
+  fresh.forEach(function (e) {
+    var pk = (e.repo || s.primary_repo || "") + "#" + e.number;
+    if (!byPr[pk]) { byPr[pk] = e; order.push(pk); }
+    else if (jailbreakRank(e) > jailbreakRank(byPr[pk])) byPr[pk] = e;
+  });
+  // Oldest first, capped at 3 per poll so a reconnect never floods the screen.
+  order.slice(0, 3).reverse().forEach(function (pk) { jbQueue.push(byPr[pk]); });
+  pumpJailbreak();
+}
+function triggerSampleJailbreak() {
+  if (!state) return;
+  var list = (state.feed || []).filter(jailbreakEligible);
+  if (!list.length) return;
+  var pick = list[jbDemoCursor % list.length];
+  jbDemoCursor++;
+  jbQueue = [];
+  jbPlaying = false;
+  clearTimeout(jbTimer);
+  showJailbreak(pick);
+}
+function onJailbreakKey(e) {
+  if ((e.key !== "j" && e.key !== "J") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  var tg = e.target, tag = tg && tg.tagName ? String(tg.tagName).toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (tg && tg.isContentEditable)) return;
+  if (state && !finalShown(state)) triggerSampleJailbreak();
+}
+document.addEventListener("keydown", onJailbreakKey);
+$("jbdemo").addEventListener("click", triggerSampleJailbreak);
+$("jb").classList.add("hidden");
 
 // ---------- prison theme (opt-in) ----------
 // Labels only: the same data, numbers and layout. ?theme=prison turns it on,

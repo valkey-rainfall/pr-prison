@@ -358,7 +358,9 @@ def backlog_block(now, cfg, open_prs, details, persisted):
 def feed_block(window_events, primary, assigned):
     """Last FEED_SIZE outcome events of every repo, newest first. Repo,
     PR number, title, kind, time and what the event earned in each window
-    (score); no actors. points / breakdown repeat the score of the room
+    (score); no logins or display names. Optional warden_avatar carries
+    the numeric-ID GitHub avatar URL of the human who acted (never a login
+    or per-person count). points / breakdown repeat the score of the room
     window when the event is in it, else of the first window it is in."""
     events = {}
     for name, outs in window_events.items():
@@ -371,6 +373,10 @@ def feed_block(window_events, primary, assigned):
             for flag in ("approved_on_older_head", "template"):
                 if o.get(flag):
                     e[flag] = True
+            if o.get("avatar_url") and o["kind"] != "nudged" and not e.get("warden_avatar"):
+                e["warden_avatar"] = o["avatar_url"]
+            if o.get("state") and o["kind"] == "review_given" and not e.get("review_state"):
+                e["review_state"] = o["state"]
             e["windows"].append(name)
             e["score"][name] = o["score"]
     for e in events.values():

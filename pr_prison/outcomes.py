@@ -74,9 +74,9 @@ def is_substantive_review(r, policy):
 
 
 def human_comments(pr, policy):
-    """[(time, substantial, template, text hash)] of human non-author
-    comments: issue comments and review-thread replies (reviews whose
-    inline comments are all replies). Substantial = at least
+    """[(time, substantial, template, text hash, avatar_url)] of human
+    non-author comments: issue comments and review-thread replies (reviews
+    whose inline comments are all replies). Substantial = at least
     comment_min_chars without quoted lines, or a suggestion block.
     template = an issue comment whose text hash is in
     policy.template_hashes. The hash is "" for replies."""
@@ -84,13 +84,15 @@ def human_comments(pr, policy):
     for e in pr.get("events") or []:
         if human_comment_event(e, author, policy):
             out.append((ts(e["at"]), is_substantial(e.get("body_len"), e.get("suggestion"), policy),
-                        e.get("text_hash") in policy.template_hashes, e.get("text_hash") or ""))
+                        e.get("text_hash") in policy.template_hashes, e.get("text_hash") or "",
+                        e.get("avatar_url") or ""))
     for r in pr.get("reviews") or []:
         kind = review_kind(r, author, policy)
         if kind in ("reply_human", "reply_bot"):
-            out.append((ts(r["at"]), is_substantial(r.get("reply_len"), r.get("reply_suggestion"), policy), False, ""))
+            out.append((ts(r["at"]), is_substantial(r.get("reply_len"), r.get("reply_suggestion"), policy),
+                        False, "", r.get("avatar_url") or ""))
         elif kind == "plain":
-            out.append((ts(r["at"]), False, False, ""))
+            out.append((ts(r["at"]), False, False, "", r.get("avatar_url") or ""))
     return out
 
 
@@ -126,8 +128,20 @@ def _merged_event(pr, policy):
     approvals = [r for r in before if r["state"] == "APPROVED"]
     head = pr.get("head_oid") or ""
     older = bool(approvals and head and all(r.get("commit") and r["commit"] != head for r in approvals))
-    return {"kind": "merged_after_review", "at": merged_at, "approved_on_older_head": older,
-            "substantive": any(is_substantive_review(r, policy) for r in before)}
+    avatar = ""
+    if pr.get("merged_by_avatar") and not is_bot(pr.get("merged_by"), pr.get("merged_by_type"), policy.bots):
+        avatar = pr["merged_by_avatar"]
+    else:
+        for group in (approvals, before):
+            with_av = sorted((r for r in group if r.get("avatar_url")), key=lambda r: ts(r["at"]))
+            if with_av:
+                avatar = with_av[-1]["avatar_url"]
+                break
+    out = {"kind": "merged_after_review", "at": merged_at, "approved_on_older_head": older,
+           "substantive": any(is_substantive_review(r, policy) for r in before)}
+    if avatar:
+        out["avatar_url"] = avatar
+    return out
 
 
 def _closed_event(pr, policy):
@@ -148,7 +162,10 @@ def _closed_event(pr, policy):
                and (who == closer or who != author)]
     if not reasons and close.get("reason") not in SELF_EXPLAINING_CLOSE:
         return None
-    return {"kind": "closed_with_reason", "at": closed_at, "substantive": any(reasons)}
+    out = {"kind": "closed_with_reason", "at": closed_at, "substantive": any(reasons)}
+    if close.get("avatar_url"):
+        out["avatar_url"] = close["avatar_url"]
+    return out
 
 
 def _label_events(pr, start, end, policy):
@@ -166,7 +183,10 @@ def _label_events(pr, start, end, policy):
             continue
         t = ts(e["at"])
         if any(abs(c - t) <= EXPLAIN_WINDOW for c in comments):
-            out.append({"kind": kind, "at": t, "label": label})
+            item = {"kind": kind, "at": t, "label": label}
+            if e.get("avatar_url"):
+                item["avatar_url"] = e["avatar_url"]
+            out.append(item)
     return out
 
 
@@ -177,11 +197,14 @@ def _comment_events(pr, start, end, policy, shown):
     inactive (rules.inactive_at); it has template: True when a template
     comment caused it. Other short comments are ignored."""
     out, nudged = [], not shown
-    for t, substantial, template, text_hash in sorted(human_comments(pr, policy)):
+    for t, substantial, template, text_hash, avatar in sorted(human_comments(pr, policy)):
         if not in_window(t, start, end):
             continue
         if substantial and not template:
-            out.append({"kind": "comment_given", "at": t, "substantive": True, "text_hash": text_hash})
+            item = {"kind": "comment_given", "at": t, "substantive": True, "text_hash": text_hash}
+            if avatar:
+                item["avatar_url"] = avatar
+            out.append(item)
         elif not nudged and (template or inactive_at(pr, t, policy)):
             nudge = {"kind": "nudged", "at": t}
             if template:
@@ -204,8 +227,11 @@ def outcome_events(pr, start, end, policy, shown=True):
         found.append(_merged_event(pr, policy))
     for r in pr.get("reviews") or []:
         if in_window(r["at"], start, end) and review_kind(r, author, policy) == "review":
-            found.append({"kind": "review_given", "at": ts(r["at"]), "state": r["state"],
-                          "substantive": is_substantive_review(r, policy)})
+            item = {"kind": "review_given", "at": ts(r["at"]), "state": r["state"],
+                    "substantive": is_substantive_review(r, policy)}
+            if r.get("avatar_url"):
+                item["avatar_url"] = r["avatar_url"]
+            found.append(item)
     found.extend(_comment_events(pr, start, end, policy, shown))
     closed_at = ts(pr.get("closed_at"))
     if pr.get("state") == "CLOSED" and not merged_at and closed_at and start <= closed_at < end:

@@ -54,22 +54,23 @@ PR_FIELDS = """
   mergeable reviewDecision additions deletions
   repository { nameWithOwner }
   author { __typename login }
+  mergedBy { __typename login avatarUrl(size: 160) }
   labels(first: 30) { nodes { name } }
   commits(last: 1) { nodes { commit { oid committedDate %s statusCheckRollup { state } } } }
   reviews(last: %d) {
     totalCount
-    nodes { id state submittedAt body comments { totalCount } commit { oid } author { __typename login } }
+    nodes { id state submittedAt body comments { totalCount } commit { oid } author { __typename login avatarUrl(size: 160) } }
   }
   timelineItems(last: %d, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT,
                                        ISSUE_COMMENT, HEAD_REF_FORCE_PUSHED_EVENT, PULL_REQUEST_COMMIT]) {
     filteredCount
     nodes {
       __typename
-      ... on LabeledEvent { createdAt label { name } actor { __typename login } }
+      ... on LabeledEvent { createdAt label { name } actor { __typename login avatarUrl(size: 160) } }
       ... on UnlabeledEvent { createdAt label { name } actor { __typename login } }
-      ... on ClosedEvent { createdAt stateReason actor { __typename login } }
+      ... on ClosedEvent { createdAt stateReason actor { __typename login avatarUrl(size: 160) } }
       ... on ReopenedEvent { createdAt actor { __typename login } }
-      ... on IssueComment { createdAt body author { __typename login } }
+      ... on IssueComment { createdAt body author { __typename login avatarUrl(size: 160) } }
       ... on HeadRefForcePushedEvent { createdAt actor { __typename login } }
       ... on PullRequestCommit { commit { committedDate %s } }
     }
@@ -113,6 +114,12 @@ def _login(actor):
 
 def _type(actor):
     return ((actor or {}).get("__typename")) or ""
+
+
+def _avatar(actor):
+    """GitHub avatar URL (numeric user id, never a login), or empty string."""
+    url = ((actor or {}).get("avatarUrl")) or ""
+    return url if url.startswith("https://avatars.githubusercontent.com/") else ""
 
 
 def _labels(node):
@@ -186,7 +193,7 @@ def _total(conn):
 
 
 def parse_review(r):
-    return {
+    out = {
         "id": r.get("id") or "",
         "author": _login(r.get("author")),
         "author_type": _type(r.get("author")),
@@ -196,6 +203,10 @@ def parse_review(r):
         "inline": _total(r.get("comments")),
         "commit": ((r.get("commit") or {}).get("oid")) or "",
     }
+    avatar = _avatar(r.get("author"))
+    if avatar:
+        out["avatar_url"] = avatar
+    return out
 
 
 def parse_event(item, markers=()):
@@ -203,6 +214,9 @@ def parse_event(item, markers=()):
     kind = item.get("__typename")
     actor = item.get("actor") or item.get("author")
     base = {"actor": _login(actor), "actor_type": _type(actor)}
+    avatar = _avatar(actor)
+    if avatar:
+        base["avatar_url"] = avatar
     if kind in ("LabeledEvent", "UnlabeledEvent"):
         return {"type": "labeled" if kind == "LabeledEvent" else "unlabeled", "at": item["createdAt"],
                 "label": ((item.get("label") or {}).get("name")) or "", **base}
@@ -239,7 +253,7 @@ def parse_pr(node, markers=()):
     # PENDING reviews have no submittedAt
     reviews = [parse_review(r) for r in review_nodes if r.get("submittedAt")]
     events = [e for e in (parse_event(i, markers) for i in timeline_nodes) if e]
-    return {
+    out = {
         "id": node.get("id") or "",
         "number": node["number"],
         "repo": ((node.get("repository") or {}).get("nameWithOwner")) or "",
@@ -268,6 +282,14 @@ def parse_pr(node, markers=()):
         "reviews": reviews,
         "events": events,
     }
+    merged_by = node.get("mergedBy")
+    if merged_by:
+        out["merged_by"] = _login(merged_by)
+        out["merged_by_type"] = _type(merged_by)
+        avatar = _avatar(merged_by)
+        if avatar:
+            out["merged_by_avatar"] = avatar
+    return out
 
 
 # -- fetchers -------------------------------------------------------------
