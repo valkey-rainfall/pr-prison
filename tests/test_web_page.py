@@ -485,14 +485,18 @@ def _script():
 HARNESS = Path(__file__).resolve().parent / "page_harness.js"
 
 
-def render(tmp_path, state, query, store=None, keys=None):
+def render(tmp_path, state, query, store=None, keys=None, audio=None):
     """Run the page's own script in node (stub DOM) on one state; return what it showed.
-    store: localStorage at load; keys: keys pressed after the first render, [{key, tag}]."""
+    store: localStorage at load; keys: keys pressed after the first render, [{key, tag}];
+    audio: None (no AudioContext), "run" or "blocked" (a stub AudioContext)."""
     import os
     page_js, state_json = tmp_path / "page.js", tmp_path / "state.json"
     page_js.write_text(_script())
     state_json.write_text(json.dumps(state))
     env = dict(os.environ, PAGE_STORE=json.dumps(store or {}), PAGE_KEYS=json.dumps(keys or []))
+    env.pop("PAGE_AUDIO", None)
+    if audio:
+        env["PAGE_AUDIO"] = audio
     out = subprocess.run(["node", str(HARNESS), str(page_js), str(state_json), query],
                          capture_output=True, text=True, timeout=60, cwd=tmp_path, env=env)
     assert out.returncode == 0, out.stderr
@@ -1792,7 +1796,7 @@ def test_jailbreak_queue_plays_all_in_order_with_gaps_and_appends(tmp_path):
         " if (!timers.length || timers[0].at > end) break; var t = timers.shift(); now = t.at; t.f(); } now = end; }",
         "var host = {hidden: true, classList: {add: function () { host.hidden = true; },"
         " remove: function () { host.hidden = false; }, contains: function () { return host.hidden; }}};",
-        "function $(id) { return host; } function clear() {}",
+        "function $(id) { return host; } function clear() {} function stopSound() {}",
         "function ss(k, v) { if (v === undefined) return store[k] || null; store[k] = v; }",
         "function roomName() { return 'room'; } function phaseOf() { return 'during'; }",
         # Same timer shape as the page's showJailbreak, without the DOM.
@@ -1853,6 +1857,81 @@ console.log(JSON.stringify({afterInit: afterInit, shown: shown, inGap: inGap, id
     # A later poll starts at once; the final screen stops the rest (109 never plays).
     assert [r[1] for r in res["shown"][5:]] == [108]
     assert res["atFinal"] == {"hidden": True, "playing": False, "queue": 0}
+
+
+# ---------- sound ----------
+
+@node_only
+def test_sound_is_off_by_default_and_makes_no_audio_context_before_a_gesture(tmp_path):
+    s = _fixture()
+    page = render(tmp_path, s, NOW_DURING, audio="run")
+    assert page["pageError"] is None
+    assert page["sndState"] == "off" and page["audio"]["created"] == 0
+    # A saved "on" still waits for a gesture, and the button says it is blocked.
+    saved = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, audio="run")
+    assert saved["sndState"] == "blocked" and saved["audio"]["created"] == 0
+    # With sound off a Jail Break makes no sound and no context.
+    quiet = render(tmp_path, s, NOW_DURING, keys=[{"key": "j"}], audio="run")
+    assert quiet["jbHidden"] is False and quiet["audio"]["created"] == 0
+
+
+@node_only
+def test_sound_s_key_turns_it_on_and_jailbreak_plays_square_waves(tmp_path):
+    s = _fixture()
+    page = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}], audio="run")
+    assert page["pageError"] is None and page["jbHidden"] is False
+    assert page["store"]["prp-sound"] == "1" and page["sndState"] == "on"
+    a = page["audio"]
+    assert a["created"] == 1 and a["volume"] == 0.05
+    assert a["osc"] and all(o["type"] == "square" for o in a["osc"])
+    freqs = [f for o in a["osc"] for f in o["freqs"]]
+    assert 1500 in freqs                    # alarm bell
+    assert 600 in freqs and 1200 in freqs   # siren sweep
+    assert 140 in freqs and 55 in freqs     # landing thud
+    assert a["noise"] > 0                   # footsteps
+    # S again turns it off, stops what plays and remembers the choice.
+    off = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}, {"key": "s"}], audio="run")
+    assert off["store"]["prp-sound"] == "0" and off["sndState"] == "off" and off["audio"]["stopped"] > 0
+    # A saved "on" that is blocked: S lets the audio start, it does not turn it off.
+    unblock = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "s"}], audio="run")
+    assert unblock["sndState"] == "on" and unblock["store"]["prp-sound"] == "1" and unblock["audio"]["created"] == 1
+    # Any other key also lets a saved "on" start.
+    other = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "x"}], audio="run")
+    assert other["sndState"] == "on" and other["audio"]["created"] == 1
+    # Not while typing, and not with a modifier.
+    typing = render(tmp_path, s, NOW_DURING, keys=[{"key": "s", "tag": "input"}, {"key": "s", "ctrl": True}], audio="run")
+    assert typing["sndState"] == "off" and typing["audio"]["created"] == 0
+
+
+@node_only
+def test_sound_shows_blocked_when_the_browser_keeps_audio_suspended(tmp_path):
+    s = _fixture()
+    page = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}], audio="blocked")
+    assert page["pageError"] is None
+    assert page["sndState"] == "blocked" and page["audio"]["resumed"] >= 1
+    assert page["audio"]["osc"] == []   # nothing is scheduled on a suspended context
+    # Still blocked: the next S turns it off, so it can never get stuck on.
+    again = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "s"}], audio="blocked")
+    assert again["sndState"] == "off" and again["store"]["prp-sound"] == "0"
+    # A saved "on": the first S tries to start it, the second turns it off.
+    saved = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "s"}], audio="blocked")
+    assert saved["sndState"] == "blocked" and saved["store"]["prp-sound"] == "1"
+    saved2 = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "s"}, {"key": "s"}], audio="blocked")
+    assert saved2["sndState"] == "off" and saved2["store"]["prp-sound"] == "0"
+    # No Web Audio at all: no error, the button says so, and S still turns it off.
+    none = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}])
+    assert none["pageError"] is None and none["sndState"] == "unsupported"
+    none_off = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "x"}, {"key": "s"}])
+    assert none_off["sndState"] == "off" and none_off["store"]["prp-sound"] == "0"
+
+
+@node_only
+def test_sound_never_plays_on_the_final_results_screen(tmp_path):
+    page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z", store={"prp-sound": "1"},
+                  keys=[{"key": "x"}, {"key": "j"}, {"key": "s"}], audio="run")
+    assert page["pageError"] is None and page["final"] is True and page["jbHidden"] is True
+    # No context there, and S does nothing (its button is hidden).
+    assert page["audio"]["created"] == 0 and page["sndState"] == "blocked" and page["store"]["prp-sound"] == "1"
 
 
 def test_demo_live_event_appends_valid_jailbreak_without_logins():
