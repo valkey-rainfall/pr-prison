@@ -233,6 +233,9 @@ setImmediate(function () { setImmediate(function () {
       return img ? {src: img.getAttribute("src"), referrerpolicy: img.getAttribute("referrerpolicy"), alt: img.getAttribute("alt")} : null;
     })(),
     jbSirens: getById("jb").querySelectorAll(".jb-siren").length,
+    jbVariant: getById("jb").getAttribute("data-variant"),
+    jbTitle: (getById("jb").querySelector(".jb-title") || {}).textContent || null,
+    jbStamp: (getById("jb").querySelector(".jb-freed") || {}).textContent || null,
     jbDemoHidden: hidden("jbdemo"),
     sndState: getById("sndbtn").getAttribute("data-state"),
     audio: audioLog ? {created: audioLog.created, resumed: audioLog.resumed, noise: audioLog.noise, stopped: audioLog.stopped,

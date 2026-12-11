@@ -454,7 +454,12 @@ comment, blocked, or sent to TSC; not a nudge) arrives in `state.json`, the
 page plays a short (~4 s) **Jail Break** celebration showing the PR number
 running across the screen and jumping over a barbed-wire wall with spinning
 red sirens and the acting GitHub user's profile picture as the warden (using
-only the numeric-ID avatar URL, never a login or display name). When one
+only the numeric-ID avatar URL, never a login or display name). That full
+jail break is for a merge. Every other kind gets its own moment of the same
+length, with the same warden: a review or comment is **Key handed over** (the
+warden's key opens the PR's cell), a close is **Case closed** (a stamp on the
+PR's case file), blocked or sent to TSC is a notice pinned to a board, and a
+kind the page does not know gets a general **Next step** stamp. When one
 update brings several outcomes, each one plays in turn, oldest first, with a
 short gap between them (one per PR per update, the strongest outcome). The
 outcomes already in the feed when the page loads do not play, and the
