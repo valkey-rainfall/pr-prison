@@ -468,7 +468,9 @@ preview a Jail Break from the current feed (in demo mode a corner button
 triggers it too).
 
 Sound is off by default. Press `S` or click the small speaker button in the
-bottom-left corner to turn it on; the page keeps the choice in this browser
+bottom-left corner to turn it on (on a tablet with no keyboard, open the page
+with `?sound=on`, or `?sound=off`; `1` and `0` work too, and the choice is
+saved; then one tap anywhere starts the audio); the page keeps the choice in this browser
 (localStorage). The sounds are short 1-bit square waves made in the browser
 (alarm bell, siren, footsteps, a thud on landing), at a low volume, one
 celebration at a time and never on the final-results screen. Browsers only
