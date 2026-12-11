@@ -348,18 +348,23 @@ html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparen
 .jb-demo-btn:hover{background:#5c161d;color:#ffffff}
 /* sound toggle: off shows a crossed speaker, on shows waves, blocked (on but
    the browser has not let audio start yet) shows waves with a dashed amber edge */
-/* a fixed corner button, so the full header keeps its width */
-.sndbtn{position:fixed;left:0.25rem;bottom:0.25rem;z-index:50;display:inline-flex;align-items:center;justify-content:center;
-  width:1.6rem;height:1.6rem;padding:0;border:1px solid var(--muted);border-radius:0.3rem;background:var(--bg);
-  color:var(--muted);cursor:pointer;opacity:0.8}
+/* a fixed corner button, so the full header keeps its width. The button is a
+   44x44 px tap target (tablets); only the small box in its corner is drawn */
+.sndbtn{position:fixed;left:0;bottom:0;z-index:50;display:flex;align-items:flex-end;justify-content:flex-start;
+  width:44px;height:44px;padding:0 0 0.25rem 0.25rem;border:none;background:transparent;
+  color:var(--muted);cursor:pointer;touch-action:manipulation}
+.sndbox{display:inline-flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;
+  border:1px solid var(--muted);border-radius:0.3rem;background:var(--bg);opacity:0.8}
 html.final .sndbtn{display:none}
 .sndbtn svg{width:1.05rem;height:1.05rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .sndbtn .spk{fill:currentColor}
 .sndbtn[data-state="off"] .wave,.sndbtn[data-state="unsupported"] .wave,
 .sndbtn[data-state="on"] .mute,.sndbtn[data-state="blocked"] .mute{display:none}
-.sndbtn[data-state="unsupported"]{border-style:dashed}
-.sndbtn[data-state="on"]{color:var(--text);border-color:var(--text)}
-.sndbtn[data-state="blocked"]{color:#f5b942;border:1px dashed #f5b942}
+.sndbtn[data-state="unsupported"] .sndbox{border-style:dashed}
+.sndbtn[data-state="on"]{color:var(--text)}
+.sndbtn[data-state="on"] .sndbox{border-color:var(--text)}
+.sndbtn[data-state="blocked"]{color:#f5b942}
+.sndbtn[data-state="blocked"] .sndbox{border:1px dashed #f5b942}
 :root[data-theme="light"] .jb-demo-btn{background:#b3261e;color:#ffffff;border-color:#7d1712}
 .jb-overlay{position:fixed;inset:0;z-index:9999;pointer-events:none;overflow:hidden;
   animation:jb-fade 3.9s ease-in-out forwards}
@@ -812,9 +817,9 @@ html.final .sndbtn{display:none}
 </div>
 <button class="jb-demo-btn hidden" id="jbdemo" type="button" title="Preview Jail Break celebration (J)">Jail Break!</button>
 <button class="sndbtn" id="sndbtn" type="button" data-state="off" aria-pressed="false" title="Sound off (S)" aria-label="Sound off (S)">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M3 9h4l5-4v14l-5-4H3z"/>
+  <span class="sndbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M3 9h4l5-4v14l-5-4H3z"/>
     <path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/>
-    <path class="mute" d="M15 9l6 6M21 9l-6 6"/></svg>
+    <path class="mute" d="M15 9l6 6M21 9l-6 6"/></svg></span>
 </button>
 <div class="jb-overlay hidden" id="jb" data-raw="" aria-live="polite" aria-atomic="true"></div>
 
@@ -2562,11 +2567,17 @@ $("jb").classList.add("hidden");
 // then a saved "on" shows as blocked on the button. sndCtx is false when this
 // browser has no Web Audio (or refused to make a context): "unsupported".
 var SND_KEY = "prp-sound", SND_VOLUME = 0.05;
-var sndOn = ls(SND_KEY) === "1", sndCtx = null, sndMaster = null, sndNodes = [], sndNoiseBuf = null;
+// ?sound=on|1 or ?sound=off|0 sets and saves the choice, the same as S (for
+// a tablet with no keyboard). It never starts the audio: that still waits
+// for a tap or key press.
+var sndParam = String(params.get("sound") || "").toLowerCase();
+sndParam = sndParam === "on" || sndParam === "1" ? true : sndParam === "off" || sndParam === "0" ? false : null;
+if (sndParam !== null) ls(SND_KEY, sndParam ? "1" : "0");
+var sndOn = sndParam !== null ? sndParam : ls(SND_KEY) === "1", sndCtx = null, sndMaster = null, sndNodes = [], sndNoiseBuf = null;
 var sndAsked = false;   // S or the button already tried to start blocked audio
 
 function sndReady() { return !!(sndCtx && sndCtx.state === "running"); }
-// Call only from a user gesture (keydown, pointerdown, click).
+// Call only from a user gesture (keydown, pointerdown, touchend, click).
 function sndUnlock() {
   if (!sndOn || sndCtx === false || (state && finalShown(state))) return;
   if (!sndCtx) {
@@ -2579,10 +2590,16 @@ function sndUnlock() {
       sndCtx.onstatechange = renderSoundBtn;
     } catch (err) { sndCtx = false; }   // also when C is missing
   }
-  if (sndCtx && sndCtx.state !== "running" && sndCtx.resume) {
+  if (sndCtx && sndCtx.state !== "running") {
     try {
-      var p = sndCtx.resume();
+      var p = sndCtx.resume && sndCtx.resume();
       if (p && p.then) p.then(renderSoundBtn, renderSoundBtn);
+      // iOS Safari: playing a 1-sample silent buffer inside the gesture is
+      // what lets the context start there.
+      var buf = sndCtx.createBuffer(1, 1, 22050), src = sndCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(sndCtx.destination);
+      src.start(0);
     } catch (err) {}
   }
   renderSoundBtn();
@@ -2750,6 +2767,10 @@ function sndGesture(e) {
 document.addEventListener("keydown", onSoundKey);
 document.addEventListener("keydown", sndGesture, true);
 document.addEventListener("pointerdown", sndGesture, true);
+// iOS Safari starts Web Audio on touchend or click, not on touchstart, so a
+// tap anywhere also tries there. Each try is cheap once the audio runs.
+document.addEventListener("touchend", sndGesture, true);
+document.addEventListener("click", sndGesture, true);
 $("sndbtn").addEventListener("click", sndToggle);
 renderSoundBtn();
 

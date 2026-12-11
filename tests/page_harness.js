@@ -124,7 +124,7 @@ global.localStorage = {getItem: function (k) { return k in local ? local[k] : nu
 // records what the page asked of it.
 var audioLog = null;
 if (process.env.PAGE_AUDIO) {
-  audioLog = {created: 0, resumed: 0, osc: [], noise: 0, stopped: 0, masterGain: null};
+  audioLog = {created: 0, resumed: 0, osc: [], noise: 0, stopped: 0, masterGain: null, silent: 0};
   var param = function (log) {
     return {value: 0, setValueAtTime: function (v) { if (log) log.push(v); }, linearRampToValueAtTime: function (v) { if (log) log.push(v); },
       exponentialRampToValueAtTime: function (v) { if (log) log.push(v); }};
@@ -154,7 +154,7 @@ if (process.env.PAGE_AUDIO) {
   };
   global.AudioContext.prototype.createBufferSource = function () { audioLog.noise++; return node({buffer: null}); };
   global.AudioContext.prototype.createBiquadFilter = function () { return node({type: "", frequency: param(null)}); };
-  global.AudioContext.prototype.createBuffer = function (ch, len) { var d = new Float32Array(len); return {getChannelData: function () { return d; }}; };
+  global.AudioContext.prototype.createBuffer = function (ch, len) { if (len === 1) audioLog.silent++; var d = new Float32Array(len); return {getChannelData: function () { return d; }}; };
 }
 var fetched = [];
 global.fetch = function (url) {
@@ -168,6 +168,8 @@ global.fetch = function (url) {
 
 setImmediate(function () { setImmediate(function () {
   JSON.parse(process.env.PAGE_KEYS || "[]").forEach(function (k) {
+    // {event: "touchend"} (or pointerdown, click) is a tap; anything else is a key press
+    if (k.event) { (listeners[k.event] || []).forEach(function (f) { f({target: k.tag === "sndbtn" ? getById("sndbtn") : new El(k.tag || "body")}); }); return; }
     (listeners.keydown || []).forEach(function (f) { f({key: k.key, target: new El(k.tag || "body"), ctrlKey: !!k.ctrl}); });
   });
   function text(id) { return getById(id).textContent; }
@@ -238,7 +240,7 @@ setImmediate(function () { setImmediate(function () {
     jbStamp: (getById("jb").querySelector(".jb-freed") || {}).textContent || null,
     jbDemoHidden: hidden("jbdemo"),
     sndState: getById("sndbtn").getAttribute("data-state"),
-    audio: audioLog ? {created: audioLog.created, resumed: audioLog.resumed, noise: audioLog.noise, stopped: audioLog.stopped,
+    audio: audioLog ? {created: audioLog.created, resumed: audioLog.resumed, silent: audioLog.silent, noise: audioLog.noise, stopped: audioLog.stopped,
       volume: audioLog.masterGain ? audioLog.masterGain.value : null,
       osc: audioLog.osc.map(function (o) { return {type: o.type, freqs: o.freqs}; })} : null
   }));

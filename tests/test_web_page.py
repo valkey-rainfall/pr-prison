@@ -1968,6 +1968,47 @@ def test_sound_shows_blocked_when_the_browser_keeps_audio_suspended(tmp_path):
 
 
 @node_only
+@pytest.mark.parametrize("value,saved,expect", [
+    ("on", None, "1"), ("1", "0", "1"), ("ON", None, "1"),
+    ("off", "1", "0"), ("0", "1", "0"),
+    ("maybe", "1", "1"), ("toString", None, None), ("", "1", "1"),
+])
+def test_sound_url_switch_sets_and_saves_without_starting_audio(tmp_path, value, saved, expect):
+    # ?sound=on|1|off|0 is the S key for a tablet: it sets and saves the choice,
+    # never makes an AudioContext; other values leave the saved choice alone.
+    store = {"prp-sound": saved} if saved is not None else {}
+    page = render(tmp_path, _fixture(), NOW_DURING + "&sound=" + value, store=store, audio="run")
+    assert page["pageError"] is None and page["audio"]["created"] == 0
+    assert page["store"].get("prp-sound") == expect
+    assert page["sndState"] == ("blocked" if expect == "1" else "off")
+
+
+@node_only
+def test_sound_a_tap_anywhere_starts_the_audio(tmp_path):
+    q = NOW_DURING + "&sound=on"
+    for event in ("pointerdown", "touchend", "click"):
+        page = render(tmp_path, _fixture(), q, keys=[{"event": event}], audio="run")
+        assert page["audio"]["created"] == 1 and page["sndState"] == "on", event
+    # A suspended context (iOS): the tap resumes it and plays a 1-sample silent buffer.
+    ios = render(tmp_path, _fixture(), q, keys=[{"event": "touchend"}], audio="blocked")
+    assert ios["audio"]["created"] == 1 and ios["audio"]["resumed"] >= 1 and ios["audio"]["silent"] >= 1
+    # A tap on the speaker button is left to the button (it must not unlock, then toggle off).
+    btn = render(tmp_path, _fixture(), q, keys=[{"event": "pointerdown", "tag": "sndbtn"}], audio="run")
+    assert btn["audio"]["created"] == 0 and btn["sndState"] == "blocked"
+    # Sound off: a tap makes no context.
+    off = render(tmp_path, _fixture(), NOW_DURING, keys=[{"event": "touchend"}], audio="run")
+    assert off["audio"]["created"] == 0 and off["sndState"] == "off"
+    # The final-results screen: no context from a tap either.
+    fin = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z&sound=on", keys=[{"event": "touchend"}], audio="run")
+    assert fin["final"] is True and fin["audio"]["created"] == 0
+
+
+def test_sound_button_is_a_44px_tap_target():
+    css = re.search(r"\.sndbtn\{[^}]*\}", PAGE).group(0)
+    assert "width:44px" in css and "height:44px" in css
+
+
+@node_only
 def test_sound_never_plays_on_the_final_results_screen(tmp_path):
     page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z", store={"prp-sound": "1"},
                   keys=[{"key": "x"}, {"key": "j"}, {"key": "s"}], audio="run")
