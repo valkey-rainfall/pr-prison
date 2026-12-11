@@ -667,3 +667,61 @@ def test_cache_without_mergeable_map_loads_and_keeps_everything_else(tmp_path):
     assert len(state["windows"]["room"]["courts"]["series"]) == 2
     assert state["windows"]["room"]["prs_with_outcome"] == 2
     assert c2.cache["mergeable"] == {str(n): "MERGEABLE" for n in gql.open}
+
+
+def test_warden_avatars_and_review_state_in_feed_without_logins(tmp_path):
+    """GitHub numeric-ID avatar URLs propagate to feed events for the Jail Break
+    warden without ever leaking logins or non-GitHub URLs."""
+    av_rev = "https://avatars.githubusercontent.com/u/1001?s=160&v=4"
+    av_close = "https://avatars.githubusercontent.com/u/1002?s=160&v=4"
+    av_merge = "https://avatars.githubusercontent.com/u/1003?s=160&v=4"
+    av_comment = "https://avatars.githubusercontent.com/u/1004?s=160&v=4"
+    gql, rest, c = make(tmp_path, Clock(m(60)), ASSIGN)
+
+    # PR 1: approved review with GitHub avatar
+    p1 = raw_pr(1, reviews=[("secret-rev-1", "APPROVED", 20)])
+    p1["reviews"]["nodes"][0]["author"]["avatarUrl"] = av_rev
+    gql.open[1] = gql.updated[1] = p1
+
+    # PR 2: closed with reason, closer avatar
+    c_ev = closed_ev("secret-closer", 30)
+    c_ev["actor"]["avatarUrl"] = av_close
+    gql.updated[2] = raw_pr(2, state="CLOSED", closed=30,
+                            timeline=[comment("secret-closer", 29), c_ev])
+
+    # PR 3: merged by human maintainer after review -> uses mergedBy avatar
+    p3 = raw_pr(3, state="MERGED", merged=40, reviews=[("secret-rev-1", "APPROVED", 25)])
+    p3["reviews"]["nodes"][0]["author"]["avatarUrl"] = av_rev
+    p3["mergedBy"] = {"__typename": "User", "login": "secret-merger", "avatarUrl": av_merge}
+    gql.updated[3] = p3
+
+    # PR 4: merged by bot -> falls back to approving human reviewer avatar
+    p4 = raw_pr(4, state="MERGED", merged=45, reviews=[("secret-rev-1", "APPROVED", 35)])
+    p4["reviews"]["nodes"][0]["author"]["avatarUrl"] = av_rev
+    p4["mergedBy"] = {"__typename": "Bot", "login": "github-actions[bot]",
+                      "avatarUrl": "https://avatars.githubusercontent.com/in/15368?v=4"}
+    gql.updated[4] = p4
+
+    # PR 5: substantial comment with avatar + untrusted avatar on another PR is dropped
+    cm = {"__typename": "IssueComment", "createdAt": iso(m(50)), "body": "x" * 90,
+          "author": {"__typename": "User", "login": "secret-commenter", "avatarUrl": av_comment}}
+    gql.open[5] = gql.updated[5] = raw_pr(5, timeline=[cm])
+
+    p6 = raw_pr(6, reviews=[("secret-evil", "COMMENTED", 52)])
+    p6["reviews"]["nodes"][0]["author"]["avatarUrl"] = "https://evil.example/a.png"
+    gql.open[6] = gql.updated[6] = p6
+
+    state = c.poll(force_full=True)
+    text = json.dumps(state)
+    for login in ("secret-rev-1", "secret-closer", "secret-merger", "secret-commenter", "secret-evil"):
+        assert login not in text
+    assert "evil.example" not in text
+
+    by = {(e["number"], e["kind"]): e for e in state["feed"]}
+    assert by[(1, "review_given")]["warden_avatar"] == av_rev
+    assert by[(1, "review_given")]["review_state"] == "APPROVED"
+    assert by[(2, "closed_with_reason")]["warden_avatar"] == av_close
+    assert by[(3, "merged_after_review")]["warden_avatar"] == av_merge
+    assert by[(4, "merged_after_review")]["warden_avatar"] == av_rev
+    assert by[(5, "comment_given")]["warden_avatar"] == av_comment
+    assert "warden_avatar" not in by[(6, "review_given")]

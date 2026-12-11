@@ -1656,3 +1656,133 @@ def test_spike_is_hidden_on_the_charts_and_hand_offs(tmp_path):
     assert "2hand-offs back to reviewers, author replied" in page["facts"]
     clean_page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z")
     assert page["courtsPaths"] == clean_page["courtsPaths"]
+
+
+# ---------- jail break celebration ----------
+
+@node_only
+def test_jailbreak_safe_avatar_url_allows_only_github_avatars(tmp_path):
+    fn = re.search(r"^function safeAvatarUrl\(.*?\n\}", _script(), re.S | re.M).group(0)
+    cases = [
+        ("https://avatars.githubusercontent.com/u/22739141?s=160&v=4",
+         "https://avatars.githubusercontent.com/u/22739141?s=160&v=4"),
+        ("http://avatars.githubusercontent.com/u/22739141?v=4", ""),
+        ("https://avatars.githubusercontent.com@evil.example/x.png", ""),
+        ("https://evil.example/avatars.githubusercontent.com/u/1", ""),
+        ("javascript:alert(1)", ""),
+        ("", ""),
+        (None, ""),
+    ]
+    script = tmp_path / "av.js"
+    script.write_text(fn + "\nconsole.log(JSON.stringify(" + json.dumps([c[0] for c in cases])
+                      + ".map(safeAvatarUrl)));\n")
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    assert json.loads(out.stdout) == [c[1] for c in cases]
+
+
+@node_only
+def test_jailbreak_stays_hidden_on_initial_load_and_triggers_on_j(tmp_path):
+    s = _fixture()
+    idle = render(tmp_path, s, NOW_DURING)
+    assert idle["pageError"] is None
+    assert idle["jbHidden"] is True and idle["jbText"] == ""
+    assert idle["jbDemoHidden"] is False   # demo state shows the preview trigger button
+
+    # Pressing J launches the Jail Break celebration for the newest eligible PR (#5650)
+    active = render(tmp_path, s, NOW_DURING, keys=[{"key": "j"}])
+    assert active["pageError"] is None
+    assert active["jbHidden"] is False
+    assert "JAIL BREAK!" in active["jbText"]
+    assert "THE WARDEN" in active["jbText"]
+    assert active["jbRunner"] == "#5650"
+    assert active["jbBadge"] == "APPROVED"
+    assert active["jbSirens"] == 8   # 4 corners + 2 top mid + wall + watchtower
+    assert active["jbWardenImg"] == {
+        "src": "https://avatars.githubusercontent.com/u/22739141?s=160&v=4",
+        "referrerpolicy": "no-referrer",
+        "alt": "Warden",
+    }
+
+    # Pressing J three times cycles through the eligible feed items (#5650 -> #412 -> #5613 MERGED)
+    third = render(tmp_path, s, NOW_DURING, keys=[{"key": "j"}, {"key": "j"}, {"key": "j"}])
+    assert third["jbRunner"] == "#5613" and third["jbBadge"] == "MERGED"
+    assert third["jbWardenImg"]["src"] == "https://avatars.githubusercontent.com/u/34459052?s=160&v=4"
+
+    # Does not trigger while typing in a field, with Ctrl, or on the final screen
+    blocked = render(tmp_path, s, NOW_DURING, keys=[{"key": "j", "tag": "input"}, {"key": "j", "ctrl": True}])
+    assert blocked["jbHidden"] is True
+    final_page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z", keys=[{"key": "j"}])
+    assert final_page["jbHidden"] is True and final_page["jbDemoHidden"] is True
+
+
+@node_only
+def test_jailbreak_falls_back_to_svg_when_avatar_missing_or_untrusted(tmp_path):
+    s = _fixture()
+    s["feed"][0]["warden_avatar"] = "https://evil.example/pic.png"
+    page = render(tmp_path, s, NOW_DURING, keys=[{"key": "j"}])
+    assert page["pageError"] is None and page["jbHidden"] is False
+    assert page["jbWardenImg"] is None and "THE WARDEN" in page["jbText"]
+    del s["feed"][0]["warden_avatar"]
+    page2 = render(tmp_path, s, NOW_DURING, keys=[{"key": "j"}])
+    assert page2["jbWardenImg"] is None and page2["jbRunner"] == "#5650"
+
+
+@node_only
+def test_jailbreak_detects_new_completions_and_ignores_nudges(tmp_path):
+    # Test the live-poll detection logic: first poll seeds seen events without firing;
+    # a second poll with a new nudge does not fire; a new merge/approval fires and
+    # deduplicates simultaneous events on the same PR keeping the strongest outcome.
+    js = _script()
+    parts = [
+        'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
+        re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false;",
+        "var store = {}, shown = [];",
+        "function ss(k, v) { if (v === undefined) return store[k] || null; store[k] = v; }",
+        "function roomName() { return 'room'; } function phaseOf() { return 'during'; }",
+        "function showJailbreak(e) { shown.push([e.number, e.kind, e.review_state || null]); }",
+        re.search(r"^function jailbreakEligible\(.*$", js, re.M).group(0),
+        re.search(r"^function jailbreakKey\(.*$", js, re.M).group(0),
+        re.search(r"^function jailbreakRank\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function loadJbSeen\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function saveJbSeen\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function pumpJailbreak\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function checkJailbreaks\(.*?\n\}", js, re.S | re.M).group(0),
+    ]
+    driver = """
+var vm = {key: "room", w: {}, final: false};
+var e0 = {repo: "o/r", number: 100, kind: "merged_after_review", at: "2026-12-11T20:00:00Z", windows: ["room"]};
+var eNudge = {repo: "o/r", number: 101, kind: "nudged", at: "2026-12-11T20:05:00Z", windows: ["room"]};
+var eRev = {repo: "o/r", number: 102, kind: "review_given", review_state: "APPROVED", at: "2026-12-11T20:06:00Z", windows: ["room"]};
+var eMerge = {repo: "o/r", number: 102, kind: "merged_after_review", at: "2026-12-11T20:07:00Z", windows: ["room"]};
+var eClose = {repo: "o/r", number: 103, kind: "closed_with_reason", at: "2026-12-11T20:08:00Z", windows: ["room"]};
+checkJailbreaks({primary_repo: "o/r", feed: [e0]}, vm);
+var afterInit = shown.slice();
+checkJailbreaks({primary_repo: "o/r", feed: [eNudge, e0]}, vm);
+var afterNudge = shown.slice();
+checkJailbreaks({primary_repo: "o/r", feed: [eClose, eMerge, eRev, eNudge, e0]}, vm);
+while (jbQueue.length) { jbPlaying = false; pumpJailbreak(); }
+console.log(JSON.stringify({afterInit: afterInit, afterNudge: afterNudge, final: shown}));
+"""
+    script = tmp_path / "jb.js"
+    script.write_text("\n".join(parts) + "\n" + driver)
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    res = json.loads(out.stdout)
+    assert res["afterInit"] == []
+    assert res["afterNudge"] == []
+    assert res["final"] == [[102, "merged_after_review", None], [103, "closed_with_reason", None]]
+
+
+def test_demo_live_event_appends_valid_jailbreak_without_logins():
+    from datetime import datetime, timezone
+    from pr_prison.web.demo import _append_live_event
+    s = build_demo_state("during")
+    before_pts = s["windows"]["room"]["levels"]["points"]
+    _append_live_event(s, 0, datetime(2026, 12, 11, 21, 6, tzinfo=timezone.utc))
+    top = s["feed"][0]
+    assert top["number"] == 5661 and top["kind"] == "merged_after_review"
+    assert top["warden_avatar"].startswith("https://avatars.githubusercontent.com/u/")
+    assert s["windows"]["room"]["levels"]["points"] > before_pts
+    text = json.dumps(s)
+    for key in ('"login"', '"author_login"', '"reviewer_login"', '"attendee"', '"name"'):
+        assert key not in text

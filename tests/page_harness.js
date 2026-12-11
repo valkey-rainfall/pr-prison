@@ -186,6 +186,16 @@ setImmediate(function () { setImmediate(function () {
     burnTitle: (getById("burn").children.filter(function (c) { return c.tagName === "text" && /^(Points|Review points)/.test(c.textContent || ""); })[0] || {}).textContent || null,
     burnMarks: getById("burn").children.filter(function (n) { return n.tagName === "g"; }).map(function (n) { return n.textContent; })
       .filter(function (t) { return /^(Level|Block) /.test(t); }),
-    xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; })
+    xLabels: getById("courts").children.filter(function (n) { return n.tagName === "text"; }).map(function (n) { return n.textContent; }),
+    jbHidden: hidden("jb"),
+    jbText: text("jb"),
+    jbRunner: (getById("jb").querySelector(".jb-runner-num") || {}).textContent || null,
+    jbBadge: (getById("jb").querySelector(".jb-badge") || {}).textContent || null,
+    jbWardenImg: (function () {
+      var img = getById("jb").querySelector("img");
+      return img ? {src: img.getAttribute("src"), referrerpolicy: img.getAttribute("referrerpolicy"), alt: img.getAttribute("alt")} : null;
+    })(),
+    jbSirens: getById("jb").querySelectorAll(".jb-siren").length,
+    jbDemoHidden: hidden("jbdemo")
   }));
 }); });

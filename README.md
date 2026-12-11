@@ -446,6 +446,17 @@ a doubled leading `?` is accepted too):
   commentary) never changes.
 - `?theme=plain`: force the plain labels.
 - `?theme=prison,light`: both.
+- `?jailbreak=demo`: preview the **Jail Break** celebration sequence shortly
+  after the page loads.
+
+When a new counted PR outcome (merge, approval, review, close, substantial
+comment, blocked, or sent to TSC; not a nudge) arrives in `state.json`, the
+page plays a short (~4 s) **Jail Break** celebration showing the PR number
+running across the screen and jumping over a barbed-wire wall with spinning
+red sirens and the acting GitHub user's profile picture as the warden (using
+only the numeric-ID avatar URL, never a login or display name). Press `J` to
+preview a Jail Break from the current feed (in demo mode a corner button
+triggers it too).
 
 After the room window ends, the room view shows its final results: the
 window's totals (PRs with a clear next step, each outcome kind, points,
@@ -460,10 +471,11 @@ The page shows the level the group is working on, starting at "Level 1"
 (prison: "Unlocking Block A"). That is state.json's `levels.level`, which
 counts the levels reached, plus one.
 
-On the page, the T key switches plain/prison without a reload (not while
-typing in a field; no other key is used). The browser remembers that
-choice (localStorage `prp-theme`); a `?theme=prison` or `?theme=plain` in
-the URL wins over it. The default is plain.
+On the page, the T key switches plain/prison without a reload and the J key
+previews the Jail Break celebration (neither fires while typing in a field).
+The browser remembers the theme choice (localStorage `prp-theme`); a
+`?theme=prison` or `?theme=plain` in the URL wins over it. The default is
+plain.
 
 ## state.json
 

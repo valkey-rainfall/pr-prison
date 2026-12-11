@@ -58,6 +58,15 @@ VICTORIES = [
 ]
 
 
+# Public numeric-ID GitHub avatars for demo feed events (never logins/names).
+DEMO_AVATARS = (
+    "https://avatars.githubusercontent.com/u/22739141?s=160&v=4",
+    "https://avatars.githubusercontent.com/u/20649182?s=160&v=4",
+    "https://avatars.githubusercontent.com/u/34459052?s=160&v=4",
+    "https://avatars.githubusercontent.com/u/7045099?s=160&v=4",
+)
+
+
 TITLES = [
     "Fix replica buffer limit check during full sync",
     "Add CLUSTER SLOT-STATS memory-bytes column",
@@ -267,7 +276,8 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
                  {"merged_after_review": 1, "review_given": 3, "comment_given": 1, "closed_with_reason": 1, "blocked_with_reason": 0, "sent_to_tsc": 0},
                  0, 1)
 
-    def event(repo, number, title, kind, at, windows, assigned, points, rnd, weight=1.0, bounty=1.0, extra=None):
+    def event(repo, number, title, kind, at, windows, assigned, points, rnd, weight=1.0, bounty=1.0,
+              avatar=None, review_state=None):
         """A feed event with what it earned in each of its windows (schema 4):
         points = base x bounty; effort and neglect are the bounty's parts."""
         effort, neglect = (0.4, (bounty - 1) / 0.4 - 1) if bounty > 1 else (0.0, 0.0)
@@ -275,39 +285,49 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
                      "bounty": bounty, "effort": effort, "neglect": round(neglect, 4),
                      "version": None if kind in NO_POINT_KINDS else 1} for w in windows}
         main = "room" if "room" in windows else windows[0]
-        return {"repo": repo, "number": number, "title": title, "kind": kind, "at": iso(at), "windows": windows,
-                "assigned": assigned, "score": score, "points": points,
-                "breakdown": dict(score[main], window=main)}
+        out = {"repo": repo, "number": number, "title": title, "kind": kind, "at": iso(at), "windows": windows,
+               "assigned": assigned, "score": score, "points": points,
+               "breakdown": dict(score[main], window=main)}
+        if avatar and kind != "nudged":
+            out["warden_avatar"] = avatar
+        if review_state and kind == "review_given":
+            out["review_state"] = review_state
+        return out
 
     feed = []
     ref = min(now, ROOM_END - timedelta(minutes=1))   # recorded events stop at the room end
     if started:
-        # (kind, points, round, weight): first review round 1.0, later rounds halve,
+        # (kind, points, round, weight, bounty, review_state): first review round 1.0, later rounds halve,
         # a PR sent to TSC with a reason 0, a nudge 0, a second event in an open round 0,
         # one large PR with size weight 1.5
         # and one review of a long-waiting hard PR with bounty x2.4 (points = base x bounty)
-        plan = [("review_given", 2.4, 1, 1.0, 2.4), ("merged_after_review", 1.0, 1, 1.0, 1.0),
-                ("comment_given", 0.5, 2, 1.0, 1.0), ("sent_to_tsc", 0.0, None, 1.0, 1.0),
-                ("closed_with_reason", 0.25, 3, 1.0, 1.0), ("nudged", 0.0, None, 1.0, 1.0),
-                ("review_given", 0.0, None, 1.0, 1.0), ("merged_after_review", 1.5, 1, 1.5, 1.0)]
+        plan = [("review_given", 2.4, 1, 1.0, 2.4, "APPROVED"), ("merged_after_review", 1.0, 1, 1.0, 1.0, None),
+                ("comment_given", 0.5, 2, 1.0, 1.0, None), ("sent_to_tsc", 0.0, None, 1.0, 1.0, None),
+                ("closed_with_reason", 0.25, 3, 1.0, 1.0, None), ("nudged", 0.0, None, 1.0, 1.0, None),
+                ("review_given", 0.0, None, 1.0, 1.0, "CHANGES_REQUESTED"),
+                ("merged_after_review", 1.5, 1, 1.5, 1.0, None)]
         for i in range(12):
-            kind, pts, rnd, wt, bty = plan[i % 8]
+            kind, pts, rnd, wt, bty, rstate = plan[i % 8]
             e = event(PRIMARY, 5650 - i * 37, TITLES[i], kind, ref - timedelta(minutes=2 + i * 9),
-                      ["room", "global"], i % 3 != 2, pts, rnd, wt, bty)
+                      ["room", "global"], i % 3 != 2, pts, rnd, wt, bty,
+                      avatar=DEMO_AVATARS[i % len(DEMO_AVATARS)], review_state=rstate)
             if i == 7:
                 e["approved_on_older_head"] = True
             feed.append(e)
         # secondary repos earn points by the same rules
         feed.append(event("valkey-io/valkey-doc", 412, "Document CLUSTER SLOT-STATS memory-bytes", "review_given",
-                          ref - timedelta(minutes=6), ["room", "global"], False, 1.0, 1))
+                          ref - timedelta(minutes=6), ["room", "global"], False, 1.0, 1,
+                          avatar=DEMO_AVATARS[1], review_state="APPROVED"))
         feed.append(event("valkey-io/valkey-io.github.io", 298, "Blog: Valkey 9.1 release notes", "merged_after_review",
-                          ref - timedelta(minutes=33), ["room", "global"], False, 0.5, 2))
+                          ref - timedelta(minutes=33), ["room", "global"], False, 0.5, 2,
+                          avatar=DEMO_AVATARS[2]))
         feed.sort(key=lambda e: e["at"], reverse=True)
         feed = feed[:20]
     else:
         for i in range(4):
             feed.append(event(PRIMARY, 5590 - i * 11, TITLES[12 + i], "review_given", now - timedelta(hours=3 + i),
-                              ["pre_meeting", "global"], True, 1.0, 1))
+                              ["pre_meeting", "global"], True, 1.0, 1,
+                              avatar=DEMO_AVATARS[i % len(DEMO_AVATARS)], review_state="APPROVED"))
 
     # points per repo: the secondary repos' share, the rest is the primary repo's.
     # (points, PRs with an outcome) per window, in SECONDARY order.
@@ -427,6 +447,39 @@ def build_demo_state(phase="during", victories=False, rules_error=False, room_sc
 
 
 
+def _append_live_event(state, step, now_dt):
+    """Push one fresh PR completion onto the demo feed so live polling
+    triggers a Jail Break celebration automatically."""
+    samples = [
+        (PRIMARY, 5661, "Fix replica buffer limit check during full sync", "merged_after_review", None, 2.4, 2.4),
+        (PRIMARY, 5672, "Add CLUSTER SLOT-STATS memory-bytes column", "review_given", "APPROVED", 1.8, 1.8),
+        (PRIMARY, 5684, "Free client query buffer after large pipeline", "closed_with_reason", None, 1.0, 1.0),
+        ("valkey-io/valkey-doc", 419, "Document new config lazyfree-lazy-user-flush", "merged_after_review", None, 1.0, 1.0),
+        (PRIMARY, 5695, "Atomic slot migration: handle target restart", "review_given", "CHANGES_REQUESTED", 1.5, 1.5),
+    ]
+    repo, number, title, kind, rstate, pts, bty = samples[step % len(samples)]
+    num = number + (step // len(samples)) * 100
+    effort, neglect = (0.4, (bty - 1) / 0.4 - 1) if bty > 1 else (0.0, 0.0)
+    sc = {"points": round(pts, 4), "round": 1, "weight": 1.0, "base": round(pts / bty, 4),
+          "bounty": bty, "effort": effort, "neglect": round(neglect, 4), "version": 1}
+    ev = {"repo": repo, "number": num, "title": title, "kind": kind, "at": iso(now_dt),
+          "windows": ["room", "global"], "assigned": repo == PRIMARY,
+          "score": {"room": sc, "global": sc}, "points": pts,
+          "breakdown": dict(sc, window="room"),
+          "warden_avatar": DEMO_AVATARS[step % len(DEMO_AVATARS)]}
+    if rstate:
+        ev["review_state"] = rstate
+    state["feed"] = ([ev] + list(state.get("feed") or []))[:20]
+    for wname in ("room", "global"):
+        w = state["windows"][wname]
+        if repo == PRIMARY and w.get("prs_with_outcome") is not None:
+            w["prs_with_outcome"] += 1
+        lv = w.get("levels")
+        if lv and lv.get("points") is not None:
+            lv["points"] = round(lv["points"] + pts, 4)
+            lv["points_floor"] = int(lv["points"])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python3 -m pr_prison.web.demo",
                                  description="Serve or write a demo state.json for the room screen.")
@@ -436,6 +489,10 @@ def main(argv=None):
     ap.add_argument("--rules-error", action="store_true", help="the rules file is invalid (rules.file_error)")
     ap.add_argument("--room-scope", choices=("all", "assigned"), default="all",
                     help="room courts count all open PRs (default) or only the assigned ones")
+    ap.add_argument("--live-jailbreaks", action="store_true",
+                    help="append a fresh PR completion to state.json every --interval seconds")
+    ap.add_argument("--interval", type=int, default=15,
+                    help="seconds between live demo ticks (default 15)")
 
     ap.add_argument("--write", metavar="PATH", help="write the demo state.json and exit")
     args = ap.parse_args(argv)
@@ -447,13 +504,19 @@ def main(argv=None):
     path.write_text(json.dumps(state))
     _, url = start_server(path, args.port)
     nominal = NOW[args.phase]
-    print(f"demo ({args.phase}): {url}?now={iso(nominal)}   (add &theme=light for the light theme)",
+    print(f"demo ({args.phase}): {url}?now={iso(nominal)}&theme=prison&jailbreak=demo   "
+          f"(press J or click 'Jail Break!' to replay; T toggles theme)",
           file=sys.stderr)
     t0 = time.monotonic()
+    step = 0
     try:
         while True:
-            time.sleep(15)
-            state["generated_at"] = state["data_as_of"] = iso(nominal + timedelta(seconds=time.monotonic() - t0))
+            time.sleep(max(1, args.interval))
+            now_dt = nominal + timedelta(seconds=time.monotonic() - t0)
+            state["generated_at"] = state["data_as_of"] = iso(now_dt)
+            if args.live_jailbreaks and args.phase == "during":
+                _append_live_event(state, step, now_dt)
+                step += 1
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(state))
             tmp.replace(path)
