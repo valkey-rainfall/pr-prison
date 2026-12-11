@@ -1887,7 +1887,7 @@ def test_sound_s_key_turns_it_on_and_jailbreak_plays_square_waves(tmp_path):
     freqs = [f for o in a["osc"] for f in o["freqs"]]
     assert 1500 in freqs                    # alarm bell
     assert 600 in freqs and 1200 in freqs   # siren sweep
-    assert 90 in freqs and 40 in freqs      # landing thud
+    assert 140 in freqs and 55 in freqs     # landing thud
     assert a["noise"] > 0                   # footsteps
     # S again turns it off, stops what plays and remembers the choice.
     off = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}, {"key": "s"}], audio="run")
@@ -1910,17 +1910,28 @@ def test_sound_shows_blocked_when_the_browser_keeps_audio_suspended(tmp_path):
     assert page["pageError"] is None
     assert page["sndState"] == "blocked" and page["audio"]["resumed"] >= 1
     assert page["audio"]["osc"] == []   # nothing is scheduled on a suspended context
-    # No Web Audio at all: no error, and the button does not claim it is on.
+    # Still blocked: the next S turns it off, so it can never get stuck on.
+    again = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "s"}], audio="blocked")
+    assert again["sndState"] == "off" and again["store"]["prp-sound"] == "0"
+    # A saved "on": the first S tries to start it, the second turns it off.
+    saved = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "s"}], audio="blocked")
+    assert saved["sndState"] == "blocked" and saved["store"]["prp-sound"] == "1"
+    saved2 = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "s"}, {"key": "s"}], audio="blocked")
+    assert saved2["sndState"] == "off" and saved2["store"]["prp-sound"] == "0"
+    # No Web Audio at all: no error, the button says so, and S still turns it off.
     none = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}, {"key": "j"}])
-    assert none["pageError"] is None and none["sndState"] == "blocked"
+    assert none["pageError"] is None and none["sndState"] == "unsupported"
+    none_off = render(tmp_path, s, NOW_DURING, store={"prp-sound": "1"}, keys=[{"key": "x"}, {"key": "s"}])
+    assert none_off["sndState"] == "off" and none_off["store"]["prp-sound"] == "0"
 
 
 @node_only
 def test_sound_never_plays_on_the_final_results_screen(tmp_path):
     page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z", store={"prp-sound": "1"},
-                  keys=[{"key": "x"}, {"key": "j"}], audio="run")
+                  keys=[{"key": "x"}, {"key": "j"}, {"key": "s"}], audio="run")
     assert page["pageError"] is None and page["final"] is True and page["jbHidden"] is True
-    assert page["audio"]["created"] == 1 and page["audio"]["osc"] == [] and page["audio"]["noise"] == 0
+    # No context there, and S does nothing (its button is hidden).
+    assert page["audio"]["created"] == 0 and page["sndState"] == "blocked" and page["store"]["prp-sound"] == "1"
 
 
 def test_demo_live_event_appends_valid_jailbreak_without_logins():

@@ -355,7 +355,9 @@ html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparen
 html.final .sndbtn{display:none}
 .sndbtn svg{width:1.05rem;height:1.05rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .sndbtn .spk{fill:currentColor}
-.sndbtn[data-state="off"] .wave,.sndbtn[data-state="on"] .mute,.sndbtn[data-state="blocked"] .mute{display:none}
+.sndbtn[data-state="off"] .wave,.sndbtn[data-state="unsupported"] .wave,
+.sndbtn[data-state="on"] .mute,.sndbtn[data-state="blocked"] .mute{display:none}
+.sndbtn[data-state="unsupported"]{border-style:dashed}
 .sndbtn[data-state="on"]{color:var(--text);border-color:var(--text)}
 .sndbtn[data-state="blocked"]{color:#f5b942;border:1px dashed #f5b942}
 :root[data-theme="light"] .jb-demo-btn{background:#b3261e;color:#ffffff;border-color:#7d1712}
@@ -2367,33 +2369,37 @@ $("jb").classList.add("hidden");
 // Off by default. S or the speaker button turns it on; the choice is kept in
 // localStorage. Browsers let an AudioContext start only from a user gesture,
 // so the context is made or resumed only in a key or click handler. Until
-// then a saved "on" shows as blocked on the button.
+// then a saved "on" shows as blocked on the button. sndCtx is false when this
+// browser has no Web Audio (or refused to make a context): "unsupported".
 var SND_KEY = "prp-sound", SND_VOLUME = 0.05;
 var sndOn = ls(SND_KEY) === "1", sndCtx = null, sndMaster = null, sndNodes = [], sndNoiseBuf = null;
+var sndAsked = false;   // S or the button already tried to start blocked audio
 
 function sndReady() { return !!(sndCtx && sndCtx.state === "running"); }
 // Call only from a user gesture (keydown, pointerdown, click).
 function sndUnlock() {
-  if (!sndOn) return;
-  var C = window.AudioContext || window.webkitAudioContext;
-  if (!C) { renderSoundBtn(); return; }
-  try {
-    if (!sndCtx) {
+  if (!sndOn || sndCtx === false || (state && finalShown(state))) return;
+  if (!sndCtx) {
+    var C = window.AudioContext || window.webkitAudioContext;
+    try {
       sndCtx = new C();
       sndMaster = sndCtx.createGain();
       sndMaster.gain.value = SND_VOLUME;
       sndMaster.connect(sndCtx.destination);
       sndCtx.onstatechange = renderSoundBtn;
-    }
-    if (sndCtx.state !== "running" && sndCtx.resume) {
+    } catch (err) { sndCtx = false; }   // also when C is missing
+  }
+  if (sndCtx && sndCtx.state !== "running" && sndCtx.resume) {
+    try {
       var p = sndCtx.resume();
       if (p && p.then) p.then(renderSoundBtn, renderSoundBtn);
-    }
-  } catch (err) { sndCtx = null; }
+    } catch (err) {}
+  }
   renderSoundBtn();
 }
 function setSound(on) {
   sndOn = !!on;
+  sndAsked = sndOn;   // turning it on is already one try to start it
   ls(SND_KEY, sndOn ? "1" : "0");
   if (sndOn) sndUnlock(); else stopSound();
   renderSoundBtn();
@@ -2401,11 +2407,12 @@ function setSound(on) {
 function renderSoundBtn() {
   var b = $("sndbtn");
   if (!b) return;
-  var st = !sndOn ? "off" : sndReady() ? "on" : "blocked";
+  var st = !sndOn ? "off" : sndCtx === false ? "unsupported" : sndReady() ? "on" : "blocked";
   b.setAttribute("data-state", st);
   b.setAttribute("aria-pressed", sndOn ? "true" : "false");
   var tip = st === "off" ? "Sound off (S)" : st === "on" ? "Sound on (S)"
-    : "Sound on, but the browser blocks it: click here or press a key";
+    : st === "unsupported" ? "This browser cannot play the sound (S turns it off)"
+    : "Sound on, but the browser blocks it: click here or press a key (again to turn it off)";
   b.setAttribute("title", tip);
   b.setAttribute("aria-label", tip);
 }
@@ -2469,8 +2476,8 @@ function sndSteps(t, t1, step) {
 // Landing: a low square thud that drops in pitch.
 function sndThud(t) {
   var v = sndVoice(t, t + 0.2);
-  v.o.frequency.setValueAtTime(90, t);
-  v.o.frequency.exponentialRampToValueAtTime(40, t + 0.18);
+  v.o.frequency.setValueAtTime(140, t);
+  v.o.frequency.exponentialRampToValueAtTime(55, t + 0.18);
   v.g.gain.setValueAtTime(1, t);
   v.g.gain.setValueAtTime(0, t + 0.18);
 }
@@ -2492,10 +2499,16 @@ function onSoundKey(e) {
   if ((e.key !== "s" && e.key !== "S") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   var tg = e.target, tag = tg && tg.tagName ? String(tg.tagName).toUpperCase() : "";
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (tg && tg.isContentEditable)) return;
+  if (state && finalShown(state)) return;   // the button is hidden there too
   sndToggle();
 }
-// While blocked, S or the button only lets the audio start; otherwise they toggle.
-function sndToggle() { if (sndOn && !sndReady()) sndUnlock(); else setSound(!sndOn); }
+// A saved "on" that is blocked: the first S or button press tries to start
+// the audio, the next one turns sound off. Otherwise they toggle, also when
+// this browser has no Web Audio.
+function sndToggle() {
+  if (sndOn && !sndReady() && sndCtx !== false && !sndAsked) { sndAsked = true; sndUnlock(); }
+  else setSound(!sndOn);
+}
 // Any other key or click is a user gesture: a saved "on" can start the audio
 // then. S and the button are left to sndToggle, so they do not unlock first
 // and then toggle off in the same gesture.
