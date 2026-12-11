@@ -130,6 +130,14 @@ html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflo
 .lvlup{position:absolute;top:0.6rem;right:0.8rem;font-size:1.1rem;font-weight:800;color:var(--bg);
   background:var(--lvl);padding:0.2rem 0.6rem;border-radius:0.3rem}
 .level.glow{animation:glow 2s ease-out 1}
+/* level-up stamp across the level sign (prison: UNLOCKED, plain: LEVEL UP) */
+.lvlstamp{position:absolute;left:5.5rem;top:2.6rem;z-index:3;pointer-events:none;padding:0.15rem 0.9rem;
+  border:0.28rem solid var(--lvl);border-radius:0.4rem;color:var(--lvl);background:var(--panel);
+  font-size:2rem;font-weight:900;letter-spacing:0.16em;transform:rotate(-7deg);
+  box-shadow:0 0.3rem 1.2rem rgba(0,0,0,0.45)}
+.lvlstamp.slam{animation:lvl-stamp 0.45s ease-out 1}
+@keyframes lvl-stamp{0%{opacity:0;transform:rotate(-12deg) scale(2.4)}70%{opacity:1;transform:rotate(-6deg) scale(0.94)}
+  100%{opacity:1;transform:rotate(-7deg) scale(1)}}
 @keyframes glow{0%{box-shadow:0 0 0 0 var(--lvl)}25%{box-shadow:0 0 0 0.35rem var(--lvl)}100%{box-shadow:0 0 0 0 transparent}}
 
 /* cards */
@@ -767,6 +775,7 @@ html.final .sndbtn{display:none}
     <section class="panel level" id="levelp" aria-label="Level">
       <h2 id="levelh">Room level</h2>
       <span class="lvlup hidden" id="lvlup"></span>
+      <span class="lvlstamp hidden" id="lvlstamp" data-raw="" aria-hidden="true"></span>
       <div class="lvlline">
         <span class="lvlnum" id="lvl">Level -</span>
         <span class="lvlpts" id="pts"></span>
@@ -1665,7 +1674,16 @@ function shownLevel(i) { i = num(i); return i === null ? "-" : String(i + 1); }
 // The level reached at the end of a window: "Level 3 reached" for index 2,
 // as the level-up note says; at index 0 nothing was reached.
 function reachedText(i) { i = num(i); return i === null ? "-" : i === 0 ? "No level reached" : "Level " + (i + 1) + " reached"; }
-var lvlTimer = null;
+// lvlMem: level keys this page load has rendered; lvlPending: a level-up
+// waiting for the Jail Break queue (null: none)
+var lvlTimer = null, lvlMem = {}, lvlPending = null;
+function hideLevelUp() {
+  clearTimeout(lvlTimer);
+  $("lvlup").classList.add("hidden");
+  $("lvlstamp").classList.add("hidden");
+  $("lvlstamp").classList.remove("slam");
+  $("levelp").classList.remove("glow");
+}
 function renderLevel(vm, s, ph) {
   var lv = vm.levels, w = vm.w;
   var level = num(lv.level), pts = num(lv.points), prev = num(lv.prev_threshold) || 0, next = num(lv.next_threshold);
@@ -1714,19 +1732,38 @@ function renderLevel(vm, s, ph) {
   }
   renderPrisonLevel(vm, level, ptsf);
 
-  // Level-up effect: once, about 2 s, when the level rises while the page is open.
+  // Level-up effect: once, about 2.5 s, when the group's level rises while
+  // the page is open. Never on the first render of a page load (lvlMem),
+  // even when the tab saw a lower level before a reload; never on the final
+  // screen. It waits for the Jail Break queue (the same update usually brings
+  // the outcomes that raised the level), then shows (showLevelUp).
   if (level !== null) {
     var k = "prp-level-" + vm.key + "-" + w.start, seen = num(ss(k));
-    if (seen !== null && level > seen && ph !== "before") {
-      var p = $("levelp"), up = $("lvlup");
-      up.textContent = "Level " + shownLevel(level) + " reached";
-      up.classList.remove("hidden");
-      if (!reduced()) { p.classList.remove("glow"); void p.offsetWidth; p.classList.add("glow"); }
-      clearTimeout(lvlTimer);
-      lvlTimer = setTimeout(function () { up.classList.add("hidden"); p.classList.remove("glow"); }, 2000);
-    }
+    if (lvlMem[k] && seen !== null && level > seen && ph !== "before" && !vm.final) lvlPending = level;
+    lvlMem[k] = 1;
     ss(k, String(level));
   }
+}
+// Show a pending level-up once no Jail Break is playing or queued. The stamp
+// says UNLOCKED in the prison theme, LEVEL UP in plain, and the cell door
+// clanks when sound is on.
+function showLevelUp() {
+  if (lvlPending === null || jbPlaying || jbQueue.length) return;
+  if (state && finalShown(state)) { lvlPending = null; return; }
+  var level = lvlPending, p = $("levelp"), up = $("lvlup"), st = $("lvlstamp");
+  lvlPending = null;
+  up.textContent = "Level " + shownLevel(level) + " reached";
+  up.classList.remove("hidden");
+  st.textContent = skin === "prison" ? "UNLOCKED" : "LEVEL UP";
+  st.classList.remove("hidden");
+  if (skin === "prison") skinPage();   // the badge text, as render() does
+  if (!reduced()) {
+    p.classList.remove("glow"); st.classList.remove("slam"); void p.offsetWidth;
+    p.classList.add("glow"); st.classList.add("slam");
+  }
+  playLevelSound();
+  clearTimeout(lvlTimer);
+  lvlTimer = setTimeout(hideLevelUp, 2500);
 }
 
 // ---------- cards ----------
@@ -2030,7 +2067,7 @@ function render() {
       if (isFinal(vm)) finalModel(vm);
       document.documentElement.classList.toggle("final", !!vm.final);
       $("final").classList.toggle("hidden", !vm.final);
-      if (vm.final) stopJailbreaks();   // first, so a later render error cannot leave it on
+      if (vm.final) { stopJailbreaks(); lvlPending = null; hideLevelUp(); }   // first, so a later render error cannot leave them on
       if (vm.final) renderFinal(state, vm);
       document.body.setAttribute("data-view", view);
       renderVictories(state, view);
@@ -2040,6 +2077,7 @@ function render() {
       renderMain(vm, ph);
       skinPage();   // themed labels before the fit, so the cards fit what is shown
       checkJailbreaks(state, vm);
+      showLevelUp();
     }
   } catch (e) {
     pageError = String(e && e.message || e);
@@ -2484,7 +2522,7 @@ function endJailbreak() {
   if (host) { clear(host); host.classList.add("hidden"); }
   // A short empty gap before the next queued one, so two never overlap.
   // jbPlaying stays true in the gap, so a poll that lands now only queues.
-  if (!jbQueue.length) { jbPlaying = false; return; }
+  if (!jbQueue.length) { jbPlaying = false; showLevelUp(); return; }
   jbTimer = setTimeout(function () { jbPlaying = false; pumpJailbreak(); }, JB_GAP_MS);
 }
 function pumpJailbreak() {
@@ -2496,7 +2534,7 @@ function stopJailbreaks() {
   jbQueue = [];
   jbPlaying = false;
   clearTimeout(jbTimer);
-  stopSound();
+  stopSound(true);
   var host = $("jb");
   if (host && !host.classList.contains("hidden")) { clear(host); host.classList.add("hidden"); }
 }
@@ -2608,7 +2646,7 @@ function setSound(on) {
   sndOn = !!on;
   sndAsked = sndOn;   // turning it on is already one try to start it
   ls(SND_KEY, sndOn ? "1" : "0");
-  if (sndOn) sndUnlock(); else stopSound();
+  if (sndOn) sndUnlock(); else stopSound(true);
   renderSoundBtn();
 }
 function renderSoundBtn() {
@@ -2623,10 +2661,13 @@ function renderSoundBtn() {
   b.setAttribute("title", tip);
   b.setAttribute("aria-label", tip);
 }
-function stopSound() {
+// all: also the level-up clank (sound off, final screen).
+function stopSound(all) {
   if (!sndNodes) return;
-  sndNodes.forEach(function (n) { try { n.stop(0); } catch (err) {} try { n.disconnect(); } catch (err) {} });
+  var list = all ? sndNodes.concat(sndLvlNodes || []) : sndNodes;
+  list.forEach(function (n) { try { n.stop(0); } catch (err) {} try { n.disconnect(); } catch (err) {} });
   sndNodes = [];
+  if (all) sndLvlNodes = [];
 }
 // One square-wave voice from t0 to t1, silent until its gain is scheduled.
 function sndVoice(t0, t1) {
@@ -2740,6 +2781,26 @@ function playJbSound(e) {
     sndNote(t + 2.42, 1047, 0.08, 0.5);
     sndNote(t + 2.52, 1568, 0.14, 0.5);
   }
+}
+// Level up: a cell door clank (a burst of low noise and a falling square
+// tone, then the latch). Its nodes are kept apart from the celebration's, so
+// a jail break that starts on the same update does not cut it off.
+var sndLvlNodes = [];
+function playLevelSound() {
+  if (!sndOn || !sndReady()) return;
+  if (state && finalShown(state)) return;
+  var keep = sndNodes, t = sndCtx.currentTime + 0.02;
+  sndNodes = [];
+  sndSteps(t, t + 0.01, 0.1);
+  var v = sndVoice(t, t + 0.16);
+  v.o.frequency.setValueAtTime(220, t);
+  v.o.frequency.exponentialRampToValueAtTime(110, t + 0.14);
+  v.g.gain.setValueAtTime(0.9, t);
+  v.g.gain.setValueAtTime(0, t + 0.14);
+  sndNote(t + 0.2, 330, 0.05, 0.7);
+  sndSteps(t + 0.2, t + 0.21, 0.1);
+  sndLvlNodes = sndNodes;
+  sndNodes = keep;
 }
 function onSoundKey(e) {
   if ((e.key !== "s" && e.key !== "S") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;

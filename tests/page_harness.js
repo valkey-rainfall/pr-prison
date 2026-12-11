@@ -109,7 +109,8 @@ global.document = {
 global.location = {search: query ? "?" + query : ""};
 global.getComputedStyle = function () { return {fontSize: "22px", getPropertyValue: function () { return "#808080"; }}; };
 global.matchMedia = function () { return {matches: true}; };   // reduced motion: no animation frames
-var store = {};
+// PAGE_SESSION: sessionStorage at load (JSON object).
+var store = JSON.parse(process.env.PAGE_SESSION || "{}");
 global.sessionStorage = {getItem: function (k) { return k in store ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); }};
 global.requestAnimationFrame = function () { return 0; };
 global.setInterval = function () { return 0; };
@@ -183,6 +184,12 @@ setImmediate(function () { setImmediate(function () {
     return out;
   }
   var g = global;
+  // PAGE_STATE2: a second state.json the next poll returns (after the keys).
+  if (process.env.PAGE_STATE2) {
+    stateText = fs.readFileSync(process.env.PAGE_STATE2, "utf8");
+    global.refresh().then(report);
+  } else report();
+  function report() {
   process.stdout.write(JSON.stringify({
     prison: document.documentElement.classList.contains("prison"), store: local,
     light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent, labelText: labelText(root, []),
@@ -236,6 +243,9 @@ setImmediate(function () { setImmediate(function () {
     })(),
     jbSirens: getById("jb").querySelectorAll(".jb-siren").length,
     jbVariant: getById("jb").getAttribute("data-variant"),
+    // the stub DOM does not read the HTML, so an element never shown is empty
+    lvlStamp: hidden("lvlstamp") || !text("lvlstamp") ? null : text("lvlstamp"),
+    lvlUp: hidden("lvlup") || !text("lvlup") ? null : text("lvlup"),
     jbTitle: (getById("jb").querySelector(".jb-title") || {}).textContent || null,
     jbStamp: (getById("jb").querySelector(".jb-freed") || {}).textContent || null,
     jbDemoHidden: hidden("jbdemo"),
@@ -244,4 +254,5 @@ setImmediate(function () { setImmediate(function () {
       volume: audioLog.masterGain ? audioLog.masterGain.value : null,
       osc: audioLog.osc.map(function (o) { return {type: o.type, freqs: o.freqs}; })} : null
   }));
+}
 }); });
