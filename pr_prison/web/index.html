@@ -224,6 +224,22 @@ html.prison body{
   background-image:repeating-linear-gradient(90deg,transparent 0 5.4rem,var(--bar) 5.4rem 6rem);
   background-attachment:fixed}
 html.prison .hdr{background-color:var(--bg);position:relative;overflow-x:clip;overflow-y:visible}
+/* Searchlight: a faint cone of light sweeping slowly across the yard, behind
+   everything (z-index -1), so it shows only in the gaps between panels and
+   never over text. Pure decoration, no data. Only transform runs on it (no
+   layout or paint per frame). Paused while the tab is hidden (sl-paused),
+   still under reduced motion (the rule there stops every animation), and
+   off in the light theme and on the final-results screen. */
+.searchlight{display:none}
+/* The box is just the cone (28 deg wide, 140vh long), so its layer stays small. */
+html.prison .searchlight{display:block;position:fixed;left:50%;top:-20vh;width:70vh;height:140vh;
+  margin-left:-35vh;z-index:-1;pointer-events:none;transform-origin:50% 0;transform:rotate(-28deg);
+  background:conic-gradient(from 166deg at 50% 0%,transparent 0deg,rgba(255,240,190,0.08) 9deg,
+    rgba(255,240,190,0.16) 14deg,rgba(255,240,190,0.08) 19deg,transparent 28deg);
+  will-change:transform;animation:sl-sweep 26s ease-in-out infinite alternate}
+html.sl-paused .searchlight{animation-play-state:paused}
+html.prison[data-theme="light"] .searchlight,html.final .searchlight{display:none}
+@keyframes sl-sweep{0%{transform:rotate(-28deg)}100%{transform:rotate(28deg)}}
 /* Warning tape along the bottom of the header, in the page gap under it:
    diagonal yellow and black stripes with a dark edge. No text on it. */
 html.prison .hdr::after{content:"";position:absolute;left:0;right:0;height:max(10px,0.55rem);
@@ -720,6 +736,7 @@ html.final .sndbtn{display:none}
 </style>
 </head>
 <body>
+<div class="searchlight" aria-hidden="true"></div>
 <div class="page">
   <header class="hdr">
     <span class="brand">PR PRISON</span>
@@ -3038,7 +3055,10 @@ setInterval(function () {
   else renderHeader();
   shownView = currentView();
 }, 5000);
-document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+document.addEventListener("visibilitychange", function () {
+  document.documentElement.classList.toggle("sl-paused", !!document.hidden);   // the searchlight
+  if (!document.hidden) refresh();
+});
 var rsz = null;
 window.addEventListener("resize", function () { clearTimeout(rsz); rsz = setTimeout(function () { resetLists(); render(); }, 200); });
 // Redraw the chart when its box changes size (rows settle after the first render).

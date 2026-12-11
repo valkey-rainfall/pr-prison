@@ -1965,6 +1965,36 @@ def test_level_up_clanks_only_with_sound_on_and_not_on_the_final_screen(tmp_path
     assert fin_page["final"] is True and fin_page["lvlStamp"] is None
 
 
+# ---------- searchlight ----------
+
+def test_searchlight_is_prison_only_background_decoration():
+    css = {m.group(1): m.group(2) for m in re.finditer(r"^([^{}\n]*\.searchlight[^{}\n]*)\{([^}]*)\}", PAGE, re.M)}
+    assert css[".searchlight"] == "display:none"   # plain theme: none
+    lit = css["html.prison .searchlight"]
+    assert "z-index:-1" in lit and "pointer-events:none" in lit and "position:fixed" in lit
+    assert "animation:sl-sweep 26s ease-in-out infinite alternate" in lit
+    # off in the light theme and on the final-results screen, paused while hidden
+    assert css["html.prison[data-theme=\"light\"] .searchlight,html.final .searchlight"] == "display:none"
+    assert css["html.sl-paused .searchlight"] == "animation-play-state:paused"
+    # the sweep animates transform only (no layout or paint per frame)
+    frames = re.search(r"@keyframes sl-sweep\{(.*?)\}\n", PAGE).group(1)
+    assert set(re.findall(r"([a-z-]+):", frames)) == {"transform"}
+    # reduced motion stops every animation, the sweep included
+    assert re.search(r"@media \(prefers-reduced-motion:reduce\)\{\s*\*\{transition:none !important;animation:none !important\}", PAGE)
+    assert '<div class="searchlight" aria-hidden="true"></div>' in PAGE
+
+
+@node_only
+def test_searchlight_pauses_while_the_tab_is_hidden(tmp_path):
+    s = _fixture()
+    q = NOW_DURING + "&theme=prison"
+    hidden = render(tmp_path, s, q, keys=[{"event": "visibilitychange", "hidden": True}])
+    assert hidden["pageError"] is None and hidden["slPaused"] is True
+    back = render(tmp_path, s, q, keys=[{"event": "visibilitychange", "hidden": True},
+                                       {"event": "visibilitychange", "hidden": False}])
+    assert back["slPaused"] is False
+
+
 # ---------- sound ----------
 
 @node_only

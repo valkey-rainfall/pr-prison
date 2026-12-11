@@ -170,6 +170,7 @@ global.fetch = function (url) {
 setImmediate(function () { setImmediate(function () {
   JSON.parse(process.env.PAGE_KEYS || "[]").forEach(function (k) {
     // {event: "touchend"} (or pointerdown, click) is a tap; anything else is a key press
+    if (k.hidden !== undefined) document.hidden = k.hidden;   // with {event: "visibilitychange"}
     if (k.event) { (listeners[k.event] || []).forEach(function (f) { f({target: k.tag === "sndbtn" ? getById("sndbtn") : new El(k.tag || "body")}); }); return; }
     (listeners.keydown || []).forEach(function (f) { f({key: k.key, target: new El(k.tag || "body"), ctrlKey: !!k.ctrl}); });
   });
@@ -243,6 +244,7 @@ setImmediate(function () { setImmediate(function () {
     })(),
     jbSirens: getById("jb").querySelectorAll(".jb-siren").length,
     jbVariant: getById("jb").getAttribute("data-variant"),
+    slPaused: document.documentElement.classList.contains("sl-paused"),
     // the stub DOM does not read the HTML, so an element never shown is empty
     lvlStamp: hidden("lvlstamp") || !text("lvlstamp") ? null : text("lvlstamp"),
     lvlUp: hidden("lvlup") || !text("lvlup") ? null : text("lvlup"),
