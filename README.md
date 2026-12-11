@@ -435,7 +435,8 @@ a doubled leading `?` is accepted too):
 - `?theme=light`: light colours (default: dark).
 - `?theme=prison`: the opt-in prison theme. The same data, numbers and
   layout, with a prison look (yellow sign title, warning tape under the
-  header, cell bars, sign-style headings) and themed labels, for example
+  header, cell bars, a faint searchlight sweeping behind the panels,
+  sign-style headings) and themed labels, for example
   "Visit" (reviewer) in the legend, "Back with the author", "Unlocking
   Block C" for level 3 with one key per level reached and tally marks for
   the next steps, and "Release log" with stamps (RELEASED, VISIT,
