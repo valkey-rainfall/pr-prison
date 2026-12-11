@@ -454,7 +454,11 @@ comment, blocked, or sent to TSC; not a nudge) arrives in `state.json`, the
 page plays a short (~4 s) **Jail Break** celebration showing the PR number
 running across the screen and jumping over a barbed-wire wall with spinning
 red sirens and the acting GitHub user's profile picture as the warden (using
-only the numeric-ID avatar URL, never a login or display name). Press `J` to
+only the numeric-ID avatar URL, never a login or display name). When one
+update brings several outcomes, each one plays in turn, oldest first, with a
+short gap between them (one per PR per update, the strongest outcome). The
+outcomes already in the feed when the page loads do not play, and the
+final-results screen stops the queue. Press `J` to
 preview a Jail Break from the current feed (in demo mode a corner button
 triggers it too).
 

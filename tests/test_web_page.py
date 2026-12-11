@@ -1773,6 +1773,88 @@ console.log(JSON.stringify({afterInit: afterInit, afterNudge: afterNudge, final:
     assert res["final"] == [[102, "merged_after_review", None], [103, "closed_with_reason", None]]
 
 
+@node_only
+def test_jailbreak_queue_plays_all_in_order_with_gaps_and_appends(tmp_path):
+    # One poll with four new outcomes plays all four, oldest first, one at a
+    # time with a gap; a poll that lands mid-sequence appends to the queue;
+    # the final-results screen drops what is left. A fake clock runs timers.
+    js = _script()
+    parts = [
+        'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
+        re.search(r"^var JB_GAP_MS = .*;$", js, re.M).group(0),
+        re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false;",
+        "var store = {}, shown = [], now = 0, timers = [], tid = 0;",
+        "function setTimeout(f, ms) { timers.push({id: ++tid, at: now + ms, f: f}); return tid; }",
+        "function clearTimeout(id) { timers = timers.filter(function (t) { return t.id !== id; }); }",
+        "function advance(ms) { var end = now + ms; for (;;) {"
+        " timers.sort(function (a, b) { return a.at - b.at || a.id - b.id; });"
+        " if (!timers.length || timers[0].at > end) break; var t = timers.shift(); now = t.at; t.f(); } now = end; }",
+        "var host = {hidden: true, classList: {add: function () { host.hidden = true; },"
+        " remove: function () { host.hidden = false; }, contains: function () { return host.hidden; }}};",
+        "function $(id) { return host; } function clear() {}",
+        "function ss(k, v) { if (v === undefined) return store[k] || null; store[k] = v; }",
+        "function roomName() { return 'room'; } function phaseOf() { return 'during'; }",
+        # Same timer shape as the page's showJailbreak, without the DOM.
+        "function showJailbreak(e) { shown.push([now, e.number, host.hidden]); host.hidden = false;"
+        " jbPlaying = true; clearTimeout(jbTimer); jbTimer = setTimeout(endJailbreak, JB_DURATION_MS); }",
+        re.search(r"^function jailbreakEligible\(.*$", js, re.M).group(0),
+        re.search(r"^function jailbreakKey\(.*$", js, re.M).group(0),
+        re.search(r"^function jailbreakRank\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function loadJbSeen\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function saveJbSeen\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function endJailbreak\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function pumpJailbreak\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function stopJailbreaks\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function checkJailbreaks\(.*?\n\}", js, re.S | re.M).group(0),
+    ]
+    driver = """
+var vm = {key: "room", w: {}, final: false};
+function ev(n, kind, at, extra) { var e = {repo: "o/r", number: n, kind: kind, at: "2026-12-11T20:" + at + ":00Z", windows: ["room"]};
+  for (var k in (extra || {})) e[k] = extra[k]; return e; }
+var e0 = ev(100, "merged_after_review", "00");
+var eA = ev(104, "review_given", "05", {review_state: "COMMENTED"});
+var eR = ev(102, "review_given", "06", {review_state: "APPROVED"});
+var eM = ev(102, "merged_after_review", "07");
+var eB = ev(106, "blocked_with_reason", "07");
+var eC = ev(103, "closed_with_reason", "08");
+var eN = ev(105, "comment_given", "09");
+var eL = ev(107, "merged_after_review", "10");
+checkJailbreaks({primary_repo: "o/r", feed: [e0]}, vm);
+var afterInit = shown.length;
+var feed2 = [eC, eB, eM, eR, eA, e0];
+checkJailbreaks({primary_repo: "o/r", feed: feed2}, vm);
+advance(2000);
+checkJailbreaks({primary_repo: "o/r", feed: [eN].concat(feed2)}, vm);   // mid-sequence poll
+advance(2100);   // t=4100: first one ended, in the gap
+var inGap = {shown: shown.length, hidden: host.hidden, playing: jbPlaying};
+advance(30000);
+var idle = {hidden: host.hidden, playing: jbPlaying, queue: jbQueue.length};
+checkJailbreaks({primary_repo: "o/r", feed: [ev(109, "sent_to_tsc", "12"), ev(108, "merged_after_review", "11"), eN].concat(feed2)}, vm);
+advance(1000);
+vm.final = true;
+checkJailbreaks({primary_repo: "o/r", feed: [eL]}, vm);
+var atFinal = {hidden: host.hidden, playing: jbPlaying, queue: jbQueue.length};
+advance(30000);
+console.log(JSON.stringify({afterInit: afterInit, shown: shown, inGap: inGap, idle: idle, atFinal: atFinal}));
+"""
+    script = tmp_path / "jbq.js"
+    script.write_text("\n".join(parts) + "\n" + driver)
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    res = json.loads(out.stdout)
+    assert res["afterInit"] == 0   # first load replays nothing
+    # 4 outcomes from one poll (102 deduped to its merge), oldest first, then
+    # the mid-sequence poll's 105 appended. Each starts on an empty screen,
+    # one duration plus one 700 ms gap after the last.
+    assert res["shown"][:5] == [[0, 104, True], [4600, 102, True], [9200, 106, True],
+                                [13800, 103, True], [18400, 105, True]]
+    assert res["inGap"] == {"shown": 1, "hidden": True, "playing": True}
+    assert res["idle"] == {"hidden": True, "playing": False, "queue": 0}
+    # A later poll starts at once; the final screen stops the rest (109 never plays).
+    assert [r[1] for r in res["shown"][5:]] == [108]
+    assert res["atFinal"] == {"hidden": True, "playing": False, "queue": 0}
+
+
 def test_demo_live_event_appends_valid_jailbreak_without_logins():
     from datetime import datetime, timezone
     from pr_prison.web.demo import _append_live_event

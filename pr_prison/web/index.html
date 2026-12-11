@@ -1961,6 +1961,7 @@ async function refresh() {
 var JB_SEEN_KEY = "prp-jb-seen";
 var JB_DURATION_MS = 3900;
 var JB_REDUCED_MS = 2600;
+var JB_GAP_MS = 700;
 var JB_RANK = {merged_after_review: 6, closed_with_reason: 5, review_given: 4,
   comment_given: 3, blocked_with_reason: 2, sent_to_tsc: 1};
 var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null;
@@ -2259,16 +2260,27 @@ function showJailbreak(e) {
   void host.offsetWidth;
   jbPlaying = true;
   clearTimeout(jbTimer);
-  jbTimer = setTimeout(function () {
-    jbPlaying = false;
-    clear(host);
-    host.classList.add("hidden");
-    pumpJailbreak();
-  }, reduced() ? JB_REDUCED_MS : JB_DURATION_MS);
+  jbTimer = setTimeout(endJailbreak, reduced() ? JB_REDUCED_MS : JB_DURATION_MS);
+}
+function endJailbreak() {
+  var host = $("jb");
+  if (host) { clear(host); host.classList.add("hidden"); }
+  // A short empty gap before the next queued one, so two never overlap.
+  // jbPlaying stays true in the gap, so a poll that lands now only queues.
+  if (!jbQueue.length) { jbPlaying = false; return; }
+  jbTimer = setTimeout(function () { jbPlaying = false; pumpJailbreak(); }, JB_GAP_MS);
 }
 function pumpJailbreak() {
   if (jbPlaying || !jbQueue.length) return;
   showJailbreak(jbQueue.shift());
+}
+// The final-results screen owns the page: drop the queue and hide the overlay.
+function stopJailbreaks() {
+  jbQueue = [];
+  jbPlaying = false;
+  clearTimeout(jbTimer);
+  var host = $("jb");
+  if (host && !host.classList.contains("hidden")) { clear(host); host.classList.add("hidden"); }
 }
 function checkJailbreaks(s, vm) {
   if (!s) return;
@@ -2284,7 +2296,7 @@ function checkJailbreaks(s, vm) {
     }
     return;
   }
-  if (vm.final) return;
+  if (vm.final) { stopJailbreaks(); return; }
   var wname = vm.key === "room" ? roomName(s) : "global", vph = phaseOf(vm.w);
   var fresh = [];
   feed.forEach(function (e) {
@@ -2304,8 +2316,9 @@ function checkJailbreaks(s, vm) {
     if (!byPr[pk]) { byPr[pk] = e; order.push(pk); }
     else if (jailbreakRank(e) > jailbreakRank(byPr[pk])) byPr[pk] = e;
   });
-  // Oldest first, capped at 3 per poll so a reconnect never floods the screen.
-  order.slice(0, 3).reverse().forEach(function (pk) { jbQueue.push(byPr[pk]); });
+  // The feed is newest first; play every one, oldest first, after any that
+  // are still queued from an earlier poll.
+  order.reverse().forEach(function (pk) { jbQueue.push(byPr[pk]); });
   pumpJailbreak();
 }
 function triggerSampleJailbreak() {
@@ -2314,9 +2327,7 @@ function triggerSampleJailbreak() {
   if (!list.length) return;
   var pick = list[jbDemoCursor % list.length];
   jbDemoCursor++;
-  jbQueue = [];
-  jbPlaying = false;
-  clearTimeout(jbTimer);
+  // Play the preview now; live outcomes still queued play after it.
   showJailbreak(pick);
 }
 function onJailbreakKey(e) {
