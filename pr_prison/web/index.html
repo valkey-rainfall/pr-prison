@@ -370,6 +370,12 @@ html.prison .fbanner{background-image:repeating-linear-gradient(90deg,transparen
   border:2px solid #ff453a;background:#3a1014;color:#ffd6d2;cursor:pointer;font-family:inherit;
   line-height:1.15;box-shadow:0 0.25rem 0.9rem rgba(0,0,0,0.55)}
 .jb-demo-btn:hover{background:#5c161d;color:#ffffff}
+/* ?jailbreak=tour: Replay button (a 44px tap target) and the tap-to-start hint */
+.tour-btn{min-width:44px;min-height:44px;padding:0.55rem 1rem}
+.tour-hint{position:fixed;left:50%;bottom:2.2rem;transform:translateX(-50%);z-index:60;pointer-events:none;
+  padding:0.6rem 1.3rem;border-radius:0.5rem;background:var(--stale-bg);color:var(--stale-text);
+  font-size:1.3rem;font-weight:800;box-shadow:0 0.3rem 1.2rem rgba(0,0,0,0.5)}
+html.final .tour-btn,html.final .tour-hint{display:none}
 /* sound toggle: off shows a crossed speaker, on shows waves, blocked (on but
    the browser has not let audio start yet) shows waves with a dashed amber edge */
 /* a fixed corner button, so the full header keeps its width. The button is a
@@ -842,6 +848,8 @@ html.final .sndbtn{display:none}
   <div class="panel commentary hidden" id="commentary"></div>
 </div>
 <button class="jb-demo-btn hidden" id="jbdemo" type="button" title="Preview Jail Break celebration (J)">Jail Break!</button>
+<button class="jb-demo-btn tour-btn hidden" id="tourreplay" type="button" title="Play every celebration again">Replay tour</button>
+<div class="tour-hint hidden" id="tourhint" role="status">Tap to start</div>
 <button class="sndbtn" id="sndbtn" type="button" data-state="off" aria-pressed="false" title="Sound off (S)" aria-label="Sound off (S)">
   <span class="sndbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M3 9h4l5-4v14l-5-4H3z"/>
     <path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/>
@@ -1069,8 +1077,9 @@ function renderHeader() {
   document.documentElement.setAttribute("data-view", view);   // the world header is two lines (CSS)
   $("repo").textContent = s.primary_repo || "";
   $("demo").classList.toggle("hidden", !s.demo);
-  $("jbdemo").classList.toggle("hidden", !s.demo || finalShown(s));
-  $("preview").classList.toggle("hidden", !finalNow);
+  $("jbdemo").classList.toggle("hidden", !s.demo || finalShown(s) || jbTour);
+  $("tourreplay").classList.toggle("hidden", !jbTour || finalShown(s));
+  $("preview").classList.toggle("hidden", !finalNow && !tourRunning);
   ["room", "world"].forEach(function (v) {
     var a = $("v-" + v), p = query();
     p.set("view", v);
@@ -1780,7 +1789,7 @@ function showLevelUp() {
   }
   playLevelSound();
   clearTimeout(lvlTimer);
-  lvlTimer = setTimeout(hideLevelUp, 2500);
+  lvlTimer = setTimeout(function () { hideLevelUp(); if (tourRunning) endTour(); }, 2500);
 }
 
 // ---------- cards ----------
@@ -2133,6 +2142,9 @@ var JB_RANK = {merged_after_review: 6, closed_with_reason: 5, review_given: 4,
   comment_given: 3, blocked_with_reason: 2, sent_to_tsc: 1};
 var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null;
 var jbDemoCursor = 0, jbAutoPending = params.get("jailbreak") === "demo" || params.get("jailbreak") === "1";
+// ?jailbreak=tour: one sample of every celebration (see startTour)
+// tourStamp: the tour still ends with the level stamp (false when no level is shown)
+var jbTour = params.get("jailbreak") === "tour", tourRunning = false, tourWaiting = false, tourStamp = false;
 
 function safeAvatarUrl(u) {
   if (typeof u !== "string" || !u) return "";
@@ -2539,7 +2551,7 @@ function endJailbreak() {
   if (host) { clear(host); host.classList.add("hidden"); }
   // A short empty gap before the next queued one, so two never overlap.
   // jbPlaying stays true in the gap, so a poll that lands now only queues.
-  if (!jbQueue.length) { jbPlaying = false; showLevelUp(); return; }
+  if (!jbQueue.length) { jbPlaying = false; showLevelUp(); if (tourRunning && !tourStamp) endTour(); return; }
   jbTimer = setTimeout(function () { jbPlaying = false; pumpJailbreak(); }, JB_GAP_MS);
 }
 function pumpJailbreak() {
@@ -2554,6 +2566,7 @@ function stopJailbreaks() {
   stopSound(true);
   var host = $("jb");
   if (host && !host.classList.contains("hidden")) { clear(host); host.classList.add("hidden"); }
+  if (jbTour) endTour();
 }
 function checkJailbreaks(s, vm) {
   if (!s) return;
@@ -2567,6 +2580,7 @@ function checkJailbreaks(s, vm) {
       jbAutoPending = false;
       setTimeout(function () { triggerSampleJailbreak(); }, 450);
     }
+    if (jbTour && !vm.final) setTimeout(beginTour, 450);
     return;
   }
   if (vm.final) { stopJailbreaks(); return; }
@@ -2851,6 +2865,87 @@ document.addEventListener("touchend", sndGesture, true);
 document.addEventListener("click", sndGesture, true);
 $("sndbtn").addEventListener("click", sndToggle);
 renderSoundBtn();
+
+// ---------- ?jailbreak=tour ----------
+// A preview of every celebration for a screen with no keyboard (an iPad):
+// one sample of each variant through the normal queue, then the level-up
+// stamp. The samples are made up here (PR #0001-#0007, no avatar, so the
+// warden is the SVG silhouette, no points) and never enter state, jbSeen,
+// the level stores or any count. The PREVIEW tag shows while it runs. With
+// sound on but not started yet, it waits for one tap (the tap that starts the
+// audio), so the sound lines up with the first animation. It is placed after
+// the sound listeners, so on that tap the audio is unlocked first.
+var TOUR_SAMPLES = [
+  {kind: "merged_after_review", title: "Sample: a merge after review"},
+  {kind: "review_given", review_state: "CHANGES_REQUESTED", title: "Sample: a review with actionable feedback"},
+  {kind: "comment_given", title: "Sample: a substantial comment"},
+  {kind: "closed_with_reason", title: "Sample: closed with a reason"},
+  {kind: "blocked_with_reason", title: "Sample: blocked with a reason"},
+  {kind: "sent_to_tsc", title: "Sample: sent to the TSC with a reason"},
+  {kind: "sample_unknown_kind", title: "Sample: any other next step"}
+];
+var tourTry = null;
+// The tour's events: the samples in order, without one whose celebration
+// (variant and title) is the same as the one before it (a comment plays
+// the same "key handed over" as a review).
+function tourEvents(s) {
+  var out = [], last = null;
+  TOUR_SAMPLES.forEach(function (x, i) {
+    var e = {repo: s && s.primary_repo, number: ("000" + (i + 1)).slice(-4), kind: x.kind, title: x.title};
+    if (x.review_state) e.review_state = x.review_state;
+    var v = jailbreakVariant(e), sig = v + "|" + jailbreakTitle(e, v);
+    if (sig !== last) out.push(e);
+    last = sig;
+  });
+  return out;
+}
+// (a browser with no Web Audio never needs the tap)
+function tourNeedsTap() { return sndOn && sndCtx !== false && !sndReady() && !!(window.AudioContext || window.webkitAudioContext); }
+// First run, after the first state.json load: start now, or wait for a tap.
+function beginTour() {
+  if (!state || finalShown(state) || tourRunning) return;
+  if (tourNeedsTap()) { tourWaiting = true; $("tourhint").classList.remove("hidden"); }
+  else startTour();
+}
+function startTour() {
+  if (!state || finalShown(state) || tourRunning) return;
+  tourWaiting = false;
+  $("tourhint").classList.add("hidden");
+  tourRunning = true;
+  $("preview").classList.remove("hidden");
+  tourEvents(state).forEach(function (e) { jbQueue.push(e); });
+  pumpJailbreak();
+  // then the level-up stamp, at the level shown now (showLevelUp writes no store)
+  var lv = num((viewModel(state, currentView()).levels || {}).level);
+  // (with no level, endJailbreak ends the tour after the last sample)
+  tourStamp = lv !== null;
+  if (tourStamp) lvlPending = lv;
+}
+function endTour() {
+  tourRunning = false; tourWaiting = false; tourStamp = false;
+  clearTimeout(tourTry);
+  $("tourhint").classList.add("hidden");
+  if (state) renderHeader(); else $("preview").classList.add("hidden");
+}
+// Start after the audio is running (resume() is async), at most about 1 s.
+function startTourSoon(n) {
+  clearTimeout(tourTry);
+  if (sndReady() || !sndOn || sndCtx === false || n <= 0) { startTour(); return; }
+  tourTry = setTimeout(function () { startTourSoon(n - 1); }, 50);
+}
+function onTourGesture(e) {
+  if (!tourWaiting) return;
+  // a modifier or Tab alone is not a "tap"; S also counts (it starts or turns off the sound)
+  if (e && e.type === "keydown" && /^(Shift|Control|Alt|Meta|Tab)$/.test(e.key || "")) return;
+  startTourSoon(20);
+}
+document.addEventListener("click", onTourGesture, true);
+document.addEventListener("keydown", onTourGesture, true);
+$("tourreplay").addEventListener("click", function () {
+  if (!state || finalShown(state) || tourRunning) return;
+  sndUnlock();   // the button press is a gesture: start the audio too
+  startTourSoon(20);
+});
 
 // ---------- prison theme (opt-in) ----------
 // Labels only: the same data, numbers and layout. ?theme=prison turns it on,

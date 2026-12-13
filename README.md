@@ -486,6 +486,18 @@ cell door clank when sound is on. It waits until the Jail Breaks from the
 same update have played, never fires on the first load of the page, and
 never on the final-results screen.
 
+### Preview every celebration
+
+Open [?jailbreak=tour](https://valkey-rainfall.github.io/pr-prison/?jailbreak=tour)
+(add `&theme=prison` for the prison theme, `&sound=on` for sound) to see one
+of each celebration in turn, then the level-up stamp, with no keyboard: jail
+break, key handed over, case closed, on hold, sent to the TSC and the general
+next step. It uses made-up sample PRs (#0001 to #0007) and changes no data,
+count, level or "already seen" list. The PREVIEW tag shows while it runs, and
+a **Replay tour** button in the corner plays it again. With sound on, the
+page shows "Tap to start" and starts the tour on that tap, so the sound and
+the animation line up. It does nothing on the final-results screen.
+
 After the room window ends, the room view shows its final results: the
 window's totals (PRs with a clear next step, each outcome kind, points,
 "Level N reached" or prison "Cell Block X unlocked", PRs waiting on a

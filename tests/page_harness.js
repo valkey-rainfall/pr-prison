@@ -74,7 +74,7 @@ El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); if (k =
 El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
 El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
 El.prototype.getBBox = function () { return {x: 0, y: 0, width: 10 * this._text.length, height: 20}; };
-El.prototype.addEventListener = function () {};
+El.prototype.addEventListener = function (type, f) { this._ls = this._ls || {}; (this._ls[type] = this._ls[type] || []).push(f); };
 var listeners = {};
 function matches(el, sel) {   // "tag", ".cls", "#id", "tag.cls"
   var m = /^([a-z0-9]*)(?:#([\w-]+))?(?:\.([\w-]+))?$/i.exec(sel.trim());
@@ -116,6 +116,21 @@ global.requestAnimationFrame = function () { return 0; };
 global.setInterval = function () { return 0; };
 global.setTimeout = function () { return 0; };
 global.clearTimeout = function () {};
+// PAGE_CLOCK=<ms>: timers run on a fake clock up to that time (else they never
+// fire). A PAGE_KEYS entry may carry "at" (ms) to happen at that time.
+var clock = 0, timers = [], tid = 0, useClock = !!process.env.PAGE_CLOCK;
+if (useClock) {
+  global.setTimeout = function (f, ms) { timers.push({id: ++tid, at: clock + (ms || 0), f: f}); return tid; };
+  global.clearTimeout = function (id) { timers = timers.filter(function (x) { return x.id !== id; }); };
+}
+function advance(to) {
+  for (;;) {
+    timers.sort(function (a, b) { return a.at - b.at || a.id - b.id; });
+    if (!timers.length || timers[0].at > to) break;
+    var x = timers.shift(); clock = x.at; x.f();
+  }
+  clock = Math.max(clock, to);
+}
 // PAGE_STORE: localStorage at load (JSON object). PAGE_KEYS: keys pressed after
 // the first render (JSON list of {key, tag}), tag being the focused element.
 var local = JSON.parse(process.env.PAGE_STORE || "{}");
@@ -166,14 +181,34 @@ global.fetch = function (url) {
 // Indirect eval in sloppy mode makes the page's top-level vars globals, so they
 // can be read back below; strict eval code would keep them local.
 (0, eval)(pageJs.replace(/^\s*"use strict";/, ""));
+// What the overlay played and when the level stamp showed, by clock time.
+var jbLog = [], lvlLog = [];
+(function () {
+  var show = global.showJailbreak, lvl = global.showLevelUp;
+  global.showJailbreak = function (e) { jbLog.push([clock, String(e.number), e.kind, global.jailbreakVariant(e)]); return show(e); };
+  global.showLevelUp = function () {
+    // the stub DOM does not read the HTML: a stamp never shown is empty, not hidden
+    var st = getById("lvlstamp"), was = st.classList.contains("hidden") || !st.textContent;
+    lvl();
+    if (was && !st.classList.contains("hidden") && st.textContent) lvlLog.push([clock, getById("lvlstamp").textContent]);
+  };
+})();
 
 setImmediate(function () { setImmediate(function () {
   JSON.parse(process.env.PAGE_KEYS || "[]").forEach(function (k) {
-    // {event: "touchend"} (or pointerdown, click) is a tap; anything else is a key press
+    if (useClock) advance(k.at || 0);
+    // {event: "touchend"} (or pointerdown, click) is a tap; anything else is a key press.
+    // A tap on an element by id ({event: "click", id: "tourreplay"}) also runs that element's listeners.
     if (k.hidden !== undefined) document.hidden = k.hidden;   // with {event: "visibilitychange"}
-    if (k.event) { (listeners[k.event] || []).forEach(function (f) { f({target: k.tag === "sndbtn" ? getById("sndbtn") : new El(k.tag || "body")}); }); return; }
-    (listeners.keydown || []).forEach(function (f) { f({key: k.key, target: new El(k.tag || "body"), ctrlKey: !!k.ctrl}); });
+    if (k.event) {
+      var tg = k.id ? getById(k.id) : k.tag === "sndbtn" ? getById("sndbtn") : new El(k.tag || "body"), ev = {type: k.event, target: tg};
+      (listeners[k.event] || []).forEach(function (f) { f(ev); });
+      ((tg._ls || {})[k.event] || []).forEach(function (f) { f(ev); });
+      return;
+    }
+    (listeners.keydown || []).forEach(function (f) { f({type: "keydown", key: k.key, target: new El(k.tag || "body"), ctrlKey: !!k.ctrl}); });
   });
+  if (useClock) advance(Number(process.env.PAGE_CLOCK));
   function text(id) { return getById(id).textContent; }
   function hidden(id) { return getById(id).classList.contains("hidden"); }
   // Page text without the data (data-raw) parts, one entry per text node.
@@ -192,7 +227,9 @@ setImmediate(function () { setImmediate(function () {
   } else report();
   function report() {
   process.stdout.write(JSON.stringify({
-    prison: document.documentElement.classList.contains("prison"), store: local,
+    prison: document.documentElement.classList.contains("prison"), store: local, session: store,
+    stateHash: require("crypto").createHash("sha256").update(JSON.stringify(global.state)).digest("hex"), jbLog: jbLog, lvlLog: lvlLog, clock: clock,
+    previewShown: !hidden("preview"), tourHint: !hidden("tourhint"), tourReplay: !hidden("tourreplay"),
     light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent, labelText: labelText(root, []),
     pageError: g.pageError, loadError: g.loadError, fetched: fetched,
     big: text("big"), bigNote: getById("big").classList.contains("bignote"), biglabel: text("biglabel"),
