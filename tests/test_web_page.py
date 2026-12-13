@@ -485,7 +485,7 @@ def _script():
 HARNESS = Path(__file__).resolve().parent / "page_harness.js"
 
 
-def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=None, session=None):
+def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=None, session=None, clock=None):
     """Run the page's own script in node (stub DOM) on one state; return what it showed.
     store: localStorage at load; keys: keys pressed after the first render, [{key, tag}];
     audio: None (no AudioContext), "run" or "blocked" (a stub AudioContext)."""
@@ -494,8 +494,10 @@ def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=Non
     page_js.write_text(_script())
     state_json.write_text(json.dumps(state))
     env = dict(os.environ, PAGE_STORE=json.dumps(store or {}), PAGE_KEYS=json.dumps(keys or []))
-    for k in ("PAGE_AUDIO", "PAGE_STATE2", "PAGE_SESSION"):
+    for k in ("PAGE_AUDIO", "PAGE_STATE2", "PAGE_SESSION", "PAGE_CLOCK"):
         env.pop(k, None)
+    if clock is not None:   # run timers on a fake clock up to this many ms
+        env["PAGE_CLOCK"] = str(clock)
     if audio:
         env["PAGE_AUDIO"] = audio
     if state2 is not None:   # the next poll returns this state (after the keys)
@@ -1750,7 +1752,7 @@ def test_jailbreak_detects_new_completions_and_ignores_nudges(tmp_path):
     parts = [
         'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
         re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
-        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false;",
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false;",
         "var store = {}, shown = [];",
         "function ss(k, v) { if (v === undefined) return store[k] || null; store[k] = v; }",
         "function roomName() { return 'room'; } function phaseOf() { return 'during'; }",
@@ -1797,7 +1799,7 @@ def test_jailbreak_queue_plays_all_in_order_with_gaps_and_appends(tmp_path):
         'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
         re.search(r"^var JB_GAP_MS = .*;$", js, re.M).group(0),
         re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
-        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false;",
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false;",
         "var store = {}, shown = [], now = 0, timers = [], tid = 0;",
         "function setTimeout(f, ms) { timers.push({id: ++tid, at: now + ms, f: f}); return tid; }",
         "function clearTimeout(id) { timers = timers.filter(function (t) { return t.id !== id; }); }",
@@ -1963,6 +1965,87 @@ def test_level_up_clanks_only_with_sound_on_and_not_on_the_final_screen(tmp_path
     fin = _after()
     fin_page = render(tmp_path, fin, "now=2026-12-11T23:20:00Z", keys=[{"key": "x"}], state2=_level_up(fin))
     assert fin_page["final"] is True and fin_page["lvlStamp"] is None
+
+
+# ---------- ?jailbreak=tour ----------
+
+TOUR_ORDER = [["0001", "merged_after_review", "break"], ["0002", "review_given", "key"],
+              ["0004", "closed_with_reason", "closed"], ["0005", "blocked_with_reason", "hold"],
+              ["0006", "sent_to_tsc", "hold"], ["0007", "sample_unknown_kind", "general"]]
+
+
+@node_only
+@pytest.mark.parametrize("theme,stamp", [("plain", "LEVEL UP"), ("prison", "UNLOCKED")])
+def test_tour_plays_every_celebration_then_the_level_stamp(tmp_path, theme, stamp):
+    q = NOW_DURING + "&jailbreak=tour&theme=" + theme
+    page = render(tmp_path, _fixture(), q, clock=40000)
+    assert page["pageError"] is None
+    # one of each celebration in order; the comment (#0003) plays the same
+    # "key handed over" as the review, so it is left out
+    assert [r[1:] for r in page["jbLog"]] == TOUR_ORDER
+    times = [r[0] for r in page["jbLog"]]
+    assert times[0] == 450 and all(b - a == 2600 + 700 for a, b in zip(times, times[1:]))   # reduced motion in the harness
+    assert page["lvlLog"] == [[times[-1] + 2600, stamp]]
+    assert page["previewShown"] is False and page["tourReplay"] is True   # the tour has ended
+    mid = render(tmp_path, _fixture(), q, clock=1000)
+    assert mid["previewShown"] is True and mid["jbRunner"] == "#0001" and mid["jbWardenImg"] is None
+    assert "jb-pts-pill" not in json.dumps(mid["jbText"]) and mid["jbVariant"] == "break"
+
+
+@node_only
+def test_tour_changes_no_state_store_or_level(tmp_path):
+    s = _fixture()
+    plain = render(tmp_path, s, NOW_DURING, clock=40000)
+    tour = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=40000)
+    assert tour["jbLog"] and not plain["jbLog"]
+    assert tour["session"] == plain["session"]   # prp-jb-seen and the level last-seen keys
+    assert tour["store"] == plain["store"]
+    assert tour["stateHash"] == plain["stateHash"]
+    assert tour["lvl"] == plain["lvl"] and tour["facts"] == plain["facts"] and tour["feed"] == plain["feed"]
+    assert "0001" not in tour["session"].get("prp-jb-seen", "")
+
+
+@node_only
+def test_tour_replay_button_plays_it_again_but_not_while_it_runs(tmp_path):
+    q = NOW_DURING + "&jailbreak=tour"
+    again = render(tmp_path, _fixture(), q, clock=60000, keys=[{"event": "click", "id": "tourreplay", "at": 30000}])
+    assert len(again["jbLog"]) == 12 and again["jbLog"][6][0] == 30000 and len(again["lvlLog"]) == 2
+    busy = render(tmp_path, _fixture(), q, clock=60000, keys=[{"event": "click", "id": "tourreplay", "at": 5000}])
+    assert len(busy["jbLog"]) == 6
+    css = re.search(r"\.tour-btn\{[^}]*\}", PAGE).group(0)
+    assert "min-width:44px" in css and "min-height:44px" in css
+    assert render(tmp_path, _fixture(), NOW_DURING, clock=1000)["tourReplay"] is False   # tour mode only
+
+
+@node_only
+def test_tour_does_nothing_on_the_final_results_screen(tmp_path):
+    page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z&jailbreak=tour&sound=on", clock=40000,
+                  keys=[{"event": "click", "at": 1000}, {"event": "click", "id": "tourreplay", "at": 2000}], audio="run")
+    assert page["pageError"] is None and page["final"] is True
+    assert page["jbLog"] == [] and page["lvlLog"] == [] and page["jbHidden"] is True
+    assert page["tourHint"] is False and page["tourReplay"] is False and page["audio"]["created"] == 0
+
+
+@node_only
+def test_tour_with_sound_blocked_waits_for_one_tap(tmp_path):
+    q = NOW_DURING + "&jailbreak=tour&sound=on"
+    wait = render(tmp_path, _fixture(), q, clock=20000, audio="run")
+    assert wait["jbLog"] == [] and wait["tourHint"] is True and wait["audio"]["created"] == 0
+    tap = render(tmp_path, _fixture(), q, clock=3100, audio="run", keys=[{"event": "click", "at": 3000}])
+    assert tap["tourHint"] is False and tap["jbLog"][0][:2] == [3000, "0001"]
+    freqs = [f for o in tap["audio"]["osc"] for f in o["freqs"]]
+    assert tap["audio"]["created"] == 1 and 1500 in freqs   # the jail break bell, in time with it
+    # sound off: the tour starts by itself, with no hint
+    off = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&sound=off", clock=1000, audio="run")
+    assert off["tourHint"] is False and off["jbLog"][0][:2] == [450, "0001"]
+
+
+@node_only
+def test_tour_works_in_the_world_view_and_demo_still_works(tmp_path):
+    world = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&view=world", clock=40000)
+    assert world["pageError"] is None and [r[1:] for r in world["jbLog"]] == TOUR_ORDER and len(world["lvlLog"]) == 1
+    demo = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=demo", clock=2000)
+    assert len(demo["jbLog"]) == 1 and demo["jbLog"][0][1] == "5650" and demo["tourReplay"] is False
 
 
 # ---------- searchlight ----------
