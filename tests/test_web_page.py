@@ -1752,7 +1752,7 @@ def test_jailbreak_detects_new_completions_and_ignores_nudges(tmp_path):
     parts = [
         'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
         re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
-        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false;",
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false, tourRunning = false, tourStamp = false;",
         "var store = {}, shown = [];",
         "function ss(k, v) { if (v === undefined) return store[k] || null; store[k] = v; }",
         "function roomName() { return 'room'; } function phaseOf() { return 'during'; }",
@@ -1799,7 +1799,7 @@ def test_jailbreak_queue_plays_all_in_order_with_gaps_and_appends(tmp_path):
         'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
         re.search(r"^var JB_GAP_MS = .*;$", js, re.M).group(0),
         re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
-        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false;",
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false, tourRunning = false, tourStamp = false;",
         "var store = {}, shown = [], now = 0, timers = [], tid = 0;",
         "function setTimeout(f, ms) { timers.push({id: ++tid, at: now + ms, f: f}); return tid; }",
         "function clearTimeout(id) { timers = timers.filter(function (t) { return t.id !== id; }); }",
@@ -2038,6 +2038,30 @@ def test_tour_with_sound_blocked_waits_for_one_tap(tmp_path):
     # sound off: the tour starts by itself, with no hint
     off = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&sound=off", clock=1000, audio="run")
     assert off["tourHint"] is False and off["jbLog"][0][:2] == [450, "0001"]
+
+
+@node_only
+def test_tour_ends_without_a_level_and_needs_no_tap_without_web_audio(tmp_path):
+    s = _fixture()
+    for w in s["windows"].values():
+        if isinstance(w, dict) and "levels" in w:
+            w["levels"] = {}
+    page = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=60000,
+                  keys=[{"event": "click", "id": "tourreplay", "at": 30000}])
+    assert page["pageError"] is None and page["lvlLog"] == []
+    assert len(page["jbLog"]) == 12 and page["jbLog"][6][0] == 30000   # it ended, so Replay works
+    done = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=25000)
+    assert done["previewShown"] is False
+    # sound on, but this browser has no Web Audio: no hint, it starts by itself
+    none = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&sound=on", clock=1000)
+    assert none["tourHint"] is False and none["jbLog"][0][:2] == [450, "0001"]
+    # Shift alone is not a tap; S is (it starts the audio, then the tour)
+    shift = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&sound=on", clock=2000, audio="run",
+                   keys=[{"key": "Shift", "at": 1000}])
+    assert shift["jbLog"] == [] and shift["tourHint"] is True
+    skey = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&sound=on", clock=2000, audio="run",
+                  keys=[{"key": "s", "at": 1000}])
+    assert skey["jbLog"] and skey["jbLog"][0][0] == 1000 and skey["sndState"] == "on"
 
 
 @node_only

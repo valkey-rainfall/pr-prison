@@ -2143,7 +2143,8 @@ var JB_RANK = {merged_after_review: 6, closed_with_reason: 5, review_given: 4,
 var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null;
 var jbDemoCursor = 0, jbAutoPending = params.get("jailbreak") === "demo" || params.get("jailbreak") === "1";
 // ?jailbreak=tour: one sample of every celebration (see startTour)
-var jbTour = params.get("jailbreak") === "tour", tourRunning = false, tourWaiting = false;
+// tourStamp: the tour still ends with the level stamp (false when no level is shown)
+var jbTour = params.get("jailbreak") === "tour", tourRunning = false, tourWaiting = false, tourStamp = false;
 
 function safeAvatarUrl(u) {
   if (typeof u !== "string" || !u) return "";
@@ -2550,7 +2551,7 @@ function endJailbreak() {
   if (host) { clear(host); host.classList.add("hidden"); }
   // A short empty gap before the next queued one, so two never overlap.
   // jbPlaying stays true in the gap, so a poll that lands now only queues.
-  if (!jbQueue.length) { jbPlaying = false; showLevelUp(); return; }
+  if (!jbQueue.length) { jbPlaying = false; showLevelUp(); if (tourRunning && !tourStamp) endTour(); return; }
   jbTimer = setTimeout(function () { jbPlaying = false; pumpJailbreak(); }, JB_GAP_MS);
 }
 function pumpJailbreak() {
@@ -2898,7 +2899,8 @@ function tourEvents(s) {
   });
   return out;
 }
-function tourNeedsTap() { return sndOn && sndCtx !== false && !sndReady(); }
+// (a browser with no Web Audio never needs the tap)
+function tourNeedsTap() { return sndOn && sndCtx !== false && !sndReady() && !!(window.AudioContext || window.webkitAudioContext); }
 // First run, after the first state.json load: start now, or wait for a tap.
 function beginTour() {
   if (!state || finalShown(state) || tourRunning) return;
@@ -2915,12 +2917,12 @@ function startTour() {
   pumpJailbreak();
   // then the level-up stamp, at the level shown now (showLevelUp writes no store)
   var lv = num((viewModel(state, currentView()).levels || {}).level);
-  if (lv !== null) lvlPending = lv;
-  showLevelUp();
-  if (lv === null && !jbPlaying) endTour();
+  // (with no level, endJailbreak ends the tour after the last sample)
+  tourStamp = lv !== null;
+  if (tourStamp) lvlPending = lv;
 }
 function endTour() {
-  tourRunning = false; tourWaiting = false;
+  tourRunning = false; tourWaiting = false; tourStamp = false;
   clearTimeout(tourTry);
   $("tourhint").classList.add("hidden");
   if (state) renderHeader(); else $("preview").classList.add("hidden");
@@ -2933,7 +2935,8 @@ function startTourSoon(n) {
 }
 function onTourGesture(e) {
   if (!tourWaiting) return;
-  if (e && e.type === "keydown" && (e.key === "s" || e.key === "S")) return;   // S is the sound toggle
+  // a modifier or Tab alone is not a "tap"; S also counts (it starts or turns off the sound)
+  if (e && e.type === "keydown" && /^(Shift|Control|Alt|Meta|Tab)$/.test(e.key || "")) return;
   startTourSoon(20);
 }
 document.addEventListener("click", onTourGesture, true);
