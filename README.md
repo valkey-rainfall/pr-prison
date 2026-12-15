@@ -373,8 +373,10 @@ which repeats the commit sha as the build version, so Pages can keep
 the old files: actions/deploy-pages#383). Each run creates one commit
 object with the same files as the run's commit, on no branch, and uses
 its sha as the build version; this is why the deploy job has
-`contents: write`. The run fails when the live `state.json` does not
-show the new `generated_at` within about a minute and a half. Scheduled runs do nothing until the repository
+`contents: write`. The run fails when the live `state.json`, as the
+Pages CDN serves it (the CDN ignores query strings, so this is the copy
+readers get, not the origin), does not show the new `generated_at`
+within about a minute and a half. Scheduled runs do nothing until the repository
 variable `PR_PRISON_PUBLISH` is `true`. The config is `config.yaml`
 when committed, else `config.example.yaml`; `rules.yaml` and
 `assignments.yaml` are read from the repo when present, so a committed

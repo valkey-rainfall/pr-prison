@@ -17,9 +17,14 @@ So each run:
 2. creates the Pages deployment with that sha, the artifact id and the
    job's OIDC token, as actions/deploy-pages does;
 3. polls the deployment until it succeeds or fails;
-4. fetches the live state.json with a query string no cache has seen and
-   fails unless its generated_at is the one the build wrote, retrying for
-   a short time while the new files reach the origin.
+4. fetches the live state.json and fails unless its generated_at is the
+   one the build wrote, retrying for a short time. The GitHub Pages CDN
+   ignores the query string (a random query still gets x-cache: HIT,
+   seen 2026-12-15), so this reads the CDN copy that readers get, not
+   the origin. Pages refreshes the CDN when a deploy finishes, but one
+   edge can still serve the old copy for a short time (about 40 s was
+   seen). If it serves the old copy for longer than the retries (about
+   80 s; max-age is 600 s), the run fails although the deploy is fine.
 
 Standard library only: the deploy job checks out the repository but
 does not install the package. Run it as `python3 -m pr_prison.pages_deploy`.
@@ -192,7 +197,9 @@ def check_live(page_url: str, expected: str, *, tries: int = 8, interval_s: floa
     base = page_url if page_url.endswith("/") else page_url + "/"
     seen: Optional[str] = None
     for n in range(1, tries + 1):
-        # A query string no one used before cannot be a CDN cache hit.
+        # The CDN ignores the query string, so this reads the CDN copy, not
+        # the origin. The random query is kept only as a cheap guard, in
+        # case something on the path caches by the full URL.
         url = f"{base}state.json?deploy-check={uuid.uuid4().hex}"
         try:
             seen = fetch(url)
