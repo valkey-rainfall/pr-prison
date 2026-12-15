@@ -28,6 +28,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+      generated_at: ${{ steps.built.outputs.generated_at }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,6 +84,12 @@ jobs:
           CONFIG_FILE: ${{ steps.config.outputs.file }}
         run: pr-prison build-site --config "$CONFIG_FILE" --out _site
 
+      # The deploy job checks that the live site serves this value.
+      - name: Read generated_at
+        id: built
+        run: |
+          python -c 'import json; print("generated_at=" + json.load(open("_site/state.json"))["generated_at"])' >> "$GITHUB_OUTPUT"
+
       - name: Save collector cache
         if: always() && hashFiles('cache.json') != ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -89,22 +98,42 @@ jobs:
           key: pr-prison-cache-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload site
+        id: upload
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
           retention-days: 1
 
+  # Not actions/deploy-pages: it always sends GITHUB_SHA as the build
+  # version, and Pages often keeps the old files when a deployment repeats
+  # a build version (actions/deploy-pages#383). This job deploys under a
+  # new commit object per run (same tree as GITHUB_SHA, on no branch),
+  # then checks that the live state.json is the one just built. See
+  # pr_prison/pages_deploy.py.
   deploy:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      # contents: write only to create the commit object for the build
+      # version. The job creates no ref and moves no branch.
+      contents: write
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
+      - name: Check out the deploy script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: pr_prison
+
+      - name: Deploy to GitHub Pages and check the live site
         id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          EXPECTED_GENERATED_AT: ${{ needs.build.outputs.generated_at }}
+        run: python3 -m pr_prison.pages_deploy

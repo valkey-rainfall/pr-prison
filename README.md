@@ -367,8 +367,14 @@ Source).
 `.github/workflows/publish.yml` runs every 10 minutes and on manual
 dispatch: it takes a snapshot with the run's `GITHUB_TOKEN` (or the
 secret `PR_PRISON_TOKEN` when set, a read-only fine-grained token),
-builds the site and deploys it with `actions/upload-pages-artifact` and
-`actions/deploy-pages`. Scheduled runs do nothing until the repository
+builds the site, uploads it with `actions/upload-pages-artifact` and
+deploys it with `pr_prison/pages_deploy.py` (not `actions/deploy-pages`,
+which repeats the commit sha as the build version, so Pages can keep
+the old files: actions/deploy-pages#383). Each run creates one commit
+object with the same files as the run's commit, on no branch, and uses
+its sha as the build version; this is why the deploy job has
+`contents: write`. The run fails when the live `state.json` does not
+show the new `generated_at` within about a minute and a half. Scheduled runs do nothing until the repository
 variable `PR_PRISON_PUBLISH` is `true`. The config is `config.yaml`
 when committed, else `config.example.yaml`; `rules.yaml` and
 `assignments.yaml` are read from the repo when present, so a committed
