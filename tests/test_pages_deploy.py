@@ -139,7 +139,7 @@ def test_live_check_retries_until_the_new_file_is_served():
     pd.check_live("https://o.github.io/r", "2026-12-13T22:09:11Z", fetch=fetch, sleep=no_sleep)
     assert len(urls) == 3
     assert all(urlparse(u).path == "/r/state.json" for u in urls)
-    # Every request has its own query string, so none is a cache hit.
+    # Every request has its own query string.
     assert len({urlparse(u).query for u in urls}) == 3
 
 
