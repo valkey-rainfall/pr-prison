@@ -138,6 +138,39 @@ html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflo
 .lvlstamp.slam{animation:lvl-stamp 0.45s ease-out 1}
 @keyframes lvl-stamp{0%{opacity:0;transform:rotate(-12deg) scale(2.4)}70%{opacity:1;transform:rotate(-6deg) scale(0.94)}
   100%{opacity:1;transform:rotate(-7deg) scale(1)}}
+/* Unlock scene (about 7 s, full screen) when the group reaches a level: the
+   block sign, five cell doors that open one after another, the lights come
+   on, then the UNLOCKED / LEVEL UP stamp. Group only: no names, no numbers
+   per person. No sirens (those are the merge's). Paused while the tab is
+   hidden (sl-paused); reduced motion shows the last frame, still. */
+.lvl-scene{position:fixed;inset:0;z-index:9998;pointer-events:none;overflow:hidden;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.6rem;
+  animation:lvl-fade 7s linear forwards}
+.lvl-scrim{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 55%,rgba(10,16,28,0.88) 0%,rgba(4,8,14,0.96) 100%)}
+.lvl-note{position:relative;color:#d8e1ee;font-size:1.2rem}
+.lvl-glow{position:absolute;inset:0;box-shadow:inset 0 0 7rem var(--lvl);opacity:0.5}
+.lvl-sign{position:relative;padding:0.5rem 2.2rem;border-radius:0.4rem;background:#f2c230;color:#15120a;
+  border:0.3rem solid #15120a;box-shadow:0 0 0 0.25rem #f2c230,0 0.8rem 2rem rgba(0,0,0,0.7);text-align:center}
+.lvl-sign-big{font-size:3rem;font-weight:900;letter-spacing:0.16em;line-height:1.05}
+.lvl-sign-sub{font-size:1.05rem;font-weight:800;letter-spacing:0.12em}
+.lvl-cells{position:relative;display:flex;gap:1.2rem}
+.lvl-cell{position:relative;width:8rem;height:12rem;overflow:hidden;border:0.3rem solid #48546b;border-radius:0.2rem;background:#0b1018}
+.lvl-light{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at 50% 20%,rgba(255,236,170,0.85) 0%,rgba(255,236,170,0.15) 70%)}
+.lvl-door{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 1.1rem,#8a98b0 1.1rem 1.5rem),
+  linear-gradient(180deg,transparent 0 30%,#6c7a92 30% 33%,transparent 33%);transform:translateY(0)}
+.lvl-title{position:relative;font-size:2.4rem;font-weight:900;letter-spacing:0.12em;color:#fff5d6;
+  text-shadow:0 0 1.2rem var(--lvl),0 3px 0 #10151f;text-align:center}
+.lvl-bigstamp{position:absolute;left:50%;top:50%;margin:-3rem 0 0 -13rem;width:26rem;padding:0.4rem 0;text-align:center;
+  border:0.45rem solid var(--lvl);border-radius:0.6rem;color:var(--lvl);background:rgba(12,18,30,0.92);
+  font-size:3.6rem;font-weight:900;letter-spacing:0.18em;box-shadow:0 0 2.4rem var(--lvl);
+  opacity:0;transform:rotate(-12deg) scale(2.4);animation:lvl-slam 0.5s ease-out 3.8s forwards}
+html.sl-paused .lvl-scene,html.sl-paused .lvl-scene *{animation-play-state:paused}
+html.final .lvl-scene{display:none}
+@keyframes lvl-fade{0%{opacity:0}6%{opacity:1}92%{opacity:1}100%{opacity:0}}
+@keyframes lvl-door{0%{transform:translateY(0)}100%{transform:translateY(-100%)}}
+@keyframes lvl-light{0%{opacity:0}100%{opacity:1}}
+@keyframes lvl-slam{0%{opacity:0;transform:rotate(-12deg) scale(2.4)}70%{opacity:1;transform:rotate(-6deg) scale(0.94)}
+  100%{opacity:1;transform:rotate(-7deg) scale(1)}}
 @keyframes glow{0%{box-shadow:0 0 0 0 var(--lvl)}25%{box-shadow:0 0 0 0.35rem var(--lvl)}100%{box-shadow:0 0 0 0 transparent}}
 
 /* cards */
@@ -659,6 +692,47 @@ html.final .sndbtn{display:none}
   filter:drop-shadow(0 0 0.7rem rgba(242,194,48,0.8));animation:jb-key-fly 3.45s linear forwards}
 .jb-key svg{width:100%;height:100%;display:block}
 .v-key .jb-sparks{left:calc(14% + 8rem);bottom:calc(17% + 4rem)}
+/* Styles of one variant (data-style): only how the key or the stamp arrives
+   changes. The length (3.45 s), the door, the tag, the glow, the banner and
+   the stamp words stay the same, so no style is a smaller moment. */
+.jb-overlay[data-style="drop"] .jb-key{animation-name:jb-key-drop}
+.jb-overlay[data-style="drop"] .jb-key::before{content:"";position:absolute;left:1.05rem;bottom:2.2rem;width:0.3rem;
+  height:60rem;background:repeating-linear-gradient(180deg,#c9d4e6 0 0.5rem,transparent 0.5rem 0.8rem)}
+.jb-overlay[data-style="note"] .jb-key{animation-name:jb-key-note}
+.jb-note{position:absolute;left:60%;bottom:calc(17% + 0.4rem);width:7rem;height:5rem;z-index:5;padding:0.45rem 0.6rem;
+  background:#f4f1e6;border-radius:0.25rem;box-shadow:0 0.4rem 1rem rgba(0,0,0,0.5);color:#2a1e08;
+  font-size:0.8rem;font-weight:900;letter-spacing:0.1em;opacity:0;animation:jb-note-slide 3.45s linear forwards}
+.jb-note-lines{margin-top:0.3rem;height:2.6rem;
+  background:repeating-linear-gradient(180deg,rgba(42,30,8,0.35) 0 2px,transparent 2px 0.65rem)}
+.jb-file-stamp.seal{right:1rem;bottom:0.9rem;width:8.5rem;height:8.5rem;padding:0;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:1.45rem;color:#fff3e0;border-color:#7a1410;
+  background:radial-gradient(circle at 40% 30%,#d8453a 0%,#a3221a 60%,#7a1410 100%)}
+.jb-file-ribbon{position:absolute;top:-3px;bottom:-3px;right:4.75rem;width:1.5rem;background:#b3261e;
+  transform-origin:50% 0;transform:scaleY(0);animation:jb-ribbon 3.45s linear forwards}
+@keyframes jb-key-drop{
+  0%,8%{left:calc(14% + 7.4rem);bottom:calc(17% + 32rem);transform:rotate(-90deg);opacity:0}
+  14%{opacity:1}
+  32%{left:calc(14% + 7.4rem);bottom:calc(17% + 5.4rem);transform:rotate(-90deg)}
+  38%{bottom:calc(17% + 6.8rem);transform:rotate(-120deg)}
+  46%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-360deg) scale(1);opacity:1}
+  54%,62%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:1}
+  72%,100%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:0}
+}
+@keyframes jb-key-note{
+  0%,38%{left:calc(14% + 10.5rem);bottom:calc(17% + 2rem);transform:rotate(0deg) scale(0.4);opacity:0}
+  42%{opacity:1;transform:rotate(-180deg) scale(1.1)}
+  46%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-360deg) scale(1);opacity:1}
+  54%,62%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:1}
+  72%,100%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:0}
+}
+@keyframes jb-note-slide{
+  0%,6%{left:60%;opacity:0;transform:rotate(4deg)}
+  12%{opacity:1}
+  36%{left:calc(14% + 10rem);opacity:1;transform:rotate(-3deg)}
+  40%{opacity:1;transform:rotate(0deg) scale(1.08)}
+  44%,100%{left:calc(14% + 10rem);opacity:0;transform:scale(0.6)}
+}
+@keyframes jb-ribbon{0%,32%{transform:scaleY(0)}38%,100%{transform:scaleY(1)}}
 .jb-file{position:absolute;left:20%;bottom:calc(17% + 0.6rem);width:26rem;height:15rem;z-index:2;
   padding:2.2rem 1.4rem 1rem;border-radius:0.3rem 0.6rem 0.6rem 0.6rem;background:#d9b779;
   border:3px solid #6b5326;box-shadow:0 0.8rem 2rem rgba(0,0,0,0.7);color:#2a1e08;
@@ -738,6 +812,13 @@ html.final .sndbtn{display:none}
   .jb-key{display:none}
   .jb-file-stamp{opacity:1;transform:rotate(-12deg)}
   .jb-notice{opacity:1;transform:none}
+  .jb-note{display:none}
+  .jb-file-ribbon{transform:scaleY(1)}
+  /* the unlock scene holds still on its last frame */
+  .lvl-scene{opacity:1}
+  .lvl-door{transform:translateY(-100%)}
+  .lvl-light{opacity:1}
+  .lvl-bigstamp{opacity:1;transform:rotate(-7deg)}
 }
 </style>
 </head>
@@ -856,6 +937,7 @@ html.final .sndbtn{display:none}
     <path class="mute" d="M15 9l6 6M21 9l-6 6"/></svg></span>
 </button>
 <div class="jb-overlay hidden" id="jb" data-raw="" aria-live="polite" aria-atomic="true"></div>
+<div class="lvl-scene hidden" id="lvlscene" data-raw="" aria-live="polite" aria-atomic="true"></div>
 
 <script>
 "use strict";
@@ -1704,6 +1786,7 @@ function reachedText(i) { i = num(i); return i === null ? "-" : i === 0 ? "No le
 // waiting for the Jail Break queue (null: none)
 var lvlTimer = null, lvlMem = {}, lvlPending = null;
 function hideLevelUp() {
+  stopLevelScene();
   clearTimeout(lvlTimer);
   $("lvlup").classList.add("hidden");
   $("lvlstamp").classList.add("hidden");
@@ -1770,26 +1853,110 @@ function renderLevel(vm, s, ph) {
     ss(k, String(level));
   }
 }
-// Show a pending level-up once no Jail Break is playing or queued. The stamp
-// says UNLOCKED in the prison theme, LEVEL UP in plain, and the cell door
-// clanks when sound is on.
+// Show a pending level-up once no Jail Break is playing or queued: first the
+// unlock scene (about 7 s, full screen), then the stamp on the level panel
+// for 2.5 s. The stamp says UNLOCKED in the prison theme, LEVEL UP in plain.
 function showLevelUp() {
-  if (lvlPending === null || jbPlaying || jbQueue.length) return;
+  if (lvlPending === null || jbPlaying || jbQueue.length || lvlScene) return;
   if (state && finalShown(state)) { lvlPending = null; return; }
-  var level = lvlPending, p = $("levelp"), up = $("lvlup"), st = $("lvlstamp");
+  var level = lvlPending;
   lvlPending = null;
+  showLevelScene(level);
+}
+function lvlStampWord() { return skin === "prison" ? "UNLOCKED" : "LEVEL UP"; }
+function showLevelStamp(level) {
+  var p = $("levelp"), up = $("lvlup"), st = $("lvlstamp");
   up.textContent = "Level " + shownLevel(level) + " reached";
   up.classList.remove("hidden");
-  st.textContent = skin === "prison" ? "UNLOCKED" : "LEVEL UP";
+  st.textContent = lvlStampWord();
   st.classList.remove("hidden");
   if (skin === "prison") skinPage();   // the badge text, as render() does
   if (!reduced()) {
     p.classList.remove("glow"); st.classList.remove("slam"); void p.offsetWidth;
     p.classList.add("glow"); st.classList.add("slam");
   }
-  playLevelSound();
   clearTimeout(lvlTimer);
   lvlTimer = setTimeout(function () { hideLevelUp(); if (tourRunning) endTour(); }, 2500);
+}
+// The words of the scene for level index `level` ("Level 3 reached" is
+// "Cell Block B unlocked", as reachedText and the prison labels say).
+function lvlSceneWords(level) {
+  var b = skin === "prison" ? blockOf(level) : null;
+  return b ? {sign: "BLOCK " + b, sub: "VALKEY CORRECTIONAL", title: "CELL BLOCK " + b + " UNLOCKED", stamp: lvlStampWord(), note: "Unlocked together"}
+    : {sign: "LEVEL " + shownLevel(level), sub: "GROUP LEVEL", title: "LEVEL " + shownLevel(level) + " REACHED", stamp: lvlStampWord(), note: "Reached together"};
+}
+var LVL_SCENE_MS = 7000, LVL_SCENE_REDUCED_MS = 5000, LVL_TICK_MS = 250, LVL_DOORS = 5;
+// lvlScene: the scene on screen, {level, left (ms still to show), timer}, or null
+var lvlScene = null;
+function showLevelScene(level) {
+  // a stamp from the scene before (a second level right after) goes first,
+  // with its timer, so that timer cannot cut this scene short
+  hideLevelUp();
+  var host = $("lvlscene");
+  if (!host) { showLevelStamp(level); return; }
+  clear(host);
+  host.appendChild(el("div", "lvl-scrim"));
+  host.appendChild(el("div", "lvl-glow"));
+  var sign = el("div", "lvl-sign");
+  sign.appendChild(el("div", "lvl-sign-big"));
+  sign.appendChild(el("div", "lvl-sign-sub"));
+  host.appendChild(sign);
+  var cells = el("div", "lvl-cells");
+  for (var i = 0; i < LVL_DOORS; i++) {
+    var c = el("div", "lvl-cell"), light = el("div", "lvl-light"), door = el("div", "lvl-door");
+    // doors open one after another, 1.0 s to 2.6 s, each light right after
+    door.style.animation = "lvl-door 0.6s ease-in " + (1 + i * 0.4).toFixed(1) + "s forwards";
+    light.style.animation = "lvl-light 0.5s ease-out " + (1.4 + i * 0.4).toFixed(1) + "s forwards";
+    c.appendChild(light); c.appendChild(door); cells.appendChild(c);
+  }
+  host.appendChild(cells);
+  host.appendChild(el("div", "lvl-title"));
+  host.appendChild(el("div", "lvl-sign-sub lvl-note"));
+  host.appendChild(el("div", "lvl-bigstamp"));
+  lvlScene = {level: level, left: reduced() ? LVL_SCENE_REDUCED_MS : LVL_SCENE_MS, timer: null};
+  fillLevelScene();
+  host.classList.remove("hidden");
+  if (!document.hidden) playLevelSound();   // a hidden tab would hear it before seeing it
+  lvlSceneTick();
+}
+function fillLevelScene() {
+  var host = $("lvlscene");
+  if (!lvlScene || !host) return;
+  var w = lvlSceneWords(lvlScene.level);
+  [["lvl-sign-big", w.sign], ["lvl-title", w.title], ["lvl-bigstamp", w.stamp], ["lvl-note", w.note]].forEach(function (x) {
+    var n = host.querySelector("." + x[0]);
+    if (n) n.textContent = x[1];
+  });
+  var sub = host.querySelector(".lvl-sign-sub");
+  if (sub) sub.textContent = w.sub;
+}
+// A plain timer that counts only while the tab is shown, so a hidden tab
+// does not lose the scene (its CSS animations pause too, with sl-paused).
+function lvlSceneTick() {
+  lvlScene.timer = setTimeout(function () {
+    if (!lvlScene) return;
+    if (!document.hidden) lvlScene.left -= LVL_TICK_MS;
+    if (lvlScene.left > 0) { lvlSceneTick(); return; }
+    var level = lvlScene.level;
+    stopLevelScene();
+    showLevelStamp(level);
+    pumpJailbreak();   // outcomes that arrived during the scene
+    showLevelUp();     // or a further level reached during it
+  }, LVL_TICK_MS);
+}
+function stopLevelScene() {
+  if (!lvlScene) return;
+  clearTimeout(lvlScene.timer);
+  lvlScene = null;
+  stopLevelSound();
+  var host = $("lvlscene");
+  if (host) { clear(host); host.classList.add("hidden"); }
+}
+// T switches the theme: the stamp and the scene follow at once.
+function refreshLevelWords() {
+  var st = $("lvlstamp");
+  if (st && !st.classList.contains("hidden") && st.textContent) st.textContent = lvlStampWord();
+  fillLevelScene();
 }
 
 // ---------- cards ----------
@@ -2170,6 +2337,33 @@ var JB_VARIANT = {merged_after_review: "break", review_given: "key", comment_giv
   closed_with_reason: "closed", blocked_with_reason: "hold", sent_to_tsc: "hold"};
 var JB_BUBBLE = {break: "HEY!!", key: "HERE!", closed: "DONE.", hold: "NOTED.", general: "DONE."};
 function jailbreakVariant(e) { return (e && JB_VARIANT.hasOwnProperty(e.kind)) ? JB_VARIANT[e.kind] : "general"; }
+// The variants that play most often (reviews and comments, then closes; see
+// by_kind in state.json) have more than one style, picked at random for each
+// celebration and never the same one twice in a row. Only how the key or the
+// stamp arrives changes (CSS data-style); length, glow, banner, stamp words
+// and sound strength stay the same. A merge has one style, the only one with
+// sirens. ?jbseed=<n> makes the picks repeatable (tests, screenshots).
+var JB_STYLES = {key: ["fly", "drop", "note"], closed: ["stamp", "seal"]};
+function seededRng(seed) {
+  var a = Number(seed) >>> 0;
+  return function () {   // mulberry32
+    a = (a + 0x6D2B79F5) >>> 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+var jbRng = params.get("jbseed") !== null && params.get("jbseed") !== "" ? seededRng(params.get("jbseed")) : Math.random;
+var jbLastStyle = {};
+function jailbreakStyle(e, v) {
+  var list = JB_STYLES[v];
+  if (!list) return "main";
+  if (e && e.jbStyle && list.indexOf(e.jbStyle) >= 0) return e.jbStyle;   // the tour picks its own
+  var opts = list.filter(function (x) { return x !== jbLastStyle[v]; });
+  var pick = opts[Math.min(opts.length - 1, Math.floor(jbRng() * opts.length))];
+  jbLastStyle[v] = pick;
+  return pick;
+}
 function jailbreakTitle(e, v) {
   if (v === "break") return "JAIL BREAK!";
   if (v === "key") return "KEY HANDED OVER";
@@ -2405,8 +2599,9 @@ function showJailbreak(e) {
   var host = $("jb");
   if (!host || !e) return;
   clear(host);
-  var act = jailbreakAction(e), v = jailbreakVariant(e);
+  var act = jailbreakAction(e), v = jailbreakVariant(e), sty = jailbreakStyle(e, v);
   host.setAttribute("data-variant", v);
+  host.setAttribute("data-style", sty);
   host.appendChild(el("div", "jb-scrim"));
   if (v === "break") {
     host.appendChild(el("div", "jb-alarm"));
@@ -2438,15 +2633,16 @@ function showJailbreak(e) {
   banner.appendChild(body);
   banner.appendChild(el("div", "jb-tape"));
   host.appendChild(banner);
-  host.appendChild(v === "break" ? buildBreakStage(e, act) : v === "key" ? buildKeyStage(e, act)
-    : v === "hold" ? buildHoldStage(e, act) : buildFileStage(e, act, v));
+  host.appendChild(v === "break" ? buildBreakStage(e, act) : v === "key" ? buildKeyStage(e, act, sty)
+    : v === "hold" ? buildHoldStage(e, act) : buildFileStage(e, act, v, sty));
 
   host.classList.remove("hidden");
   void host.offsetWidth;
   jbPlaying = true;
   clearTimeout(jbTimer);
+  // one length for every variant and style
   jbTimer = setTimeout(endJailbreak, reduced() ? JB_REDUCED_MS : JB_DURATION_MS);
-  playJbSound(e);
+  playJbSound(e, sty);
 }
 // The PR number on its orange tag, standing still (the key, file and hold variants).
 function buildPrTag(e, cls) {
@@ -2478,7 +2674,9 @@ function buildBreakStage(e, act) {
 }
 // Review or comment: the warden hands the PR its key. The key flies to the
 // cell lock, turns, the door swings open and the PR steps forward.
-function buildKeyStage(e, act) {
+// Styles: "fly" (the key flies over from the warden), "drop" (it comes down
+// on a chain), "note" (a review note slides over and the key comes out of it).
+function buildKeyStage(e, act, sty) {
   var stage = el("div", "jb-stage v-key");
   stage.appendChild(el("div", "jb-ground"));
   stage.appendChild(buildPrTag(e, "in-cell"));
@@ -2503,6 +2701,11 @@ function buildKeyStage(e, act) {
   k.appendChild(svg("rect", {x: 102, y: 28, width: 7, height: 16, fill: "#f2c230"}));
   key.appendChild(k);
   stage.appendChild(key);
+  if (sty === "note") {
+    var note = el("div", "jb-note", "REVIEW");
+    note.appendChild(el("div", "jb-note-lines"));
+    stage.appendChild(note);
+  }
   stage.appendChild(buildWarden(e));
   var spk = el("div", "jb-sparks"); spk.appendChild(buildSparksSvg()); stage.appendChild(spk);
   stage.appendChild(el("div", "jb-freed", act.stamp));
@@ -2510,7 +2713,8 @@ function buildKeyStage(e, act) {
 }
 // Closed with a reason, or an outcome kind this page does not know: the
 // case file gets its stamp.
-function buildFileStage(e, act, v) {
+// Styles for a close: "stamp" (a rubber stamp) or "seal" (a ribbon and a round seal).
+function buildFileStage(e, act, v, sty) {
   var stage = el("div", "jb-stage v-file");
   stage.appendChild(el("div", "jb-ground"));
   var file = el("div", "jb-file");
@@ -2520,7 +2724,8 @@ function buildFileStage(e, act, v) {
   file.appendChild(num);
   if (e.title) file.appendChild(el("div", "jb-file-title", e.title));
   file.appendChild(el("div", "jb-file-lines"));
-  file.appendChild(el("div", "jb-file-stamp", v === "closed" ? "CLOSED" : "DONE"));
+  if (sty === "seal") file.appendChild(el("div", "jb-file-ribbon"));
+  file.appendChild(el("div", "jb-file-stamp" + (sty === "seal" ? " seal" : ""), v === "closed" ? "CLOSED" : "DONE"));
   stage.appendChild(file);
   var d = el("div", "jb-dust stamp"); d.appendChild(buildDustSvg()); stage.appendChild(d);
   stage.appendChild(buildWarden(e));
@@ -2555,7 +2760,8 @@ function endJailbreak() {
   jbTimer = setTimeout(function () { jbPlaying = false; pumpJailbreak(); }, JB_GAP_MS);
 }
 function pumpJailbreak() {
-  if (jbPlaying || !jbQueue.length) return;
+  // an unlock scene plays to its end; outcomes that arrive meanwhile wait
+  if (jbPlaying || lvlScene || !jbQueue.length) return;
   showJailbreak(jbQueue.shift());
 }
 // The final-results screen owns the page: drop the queue and hide the overlay.
@@ -2777,7 +2983,7 @@ function sndCreak(t, dur) {
 // One celebration's sound, timed to its variant's 3.45 s action (the CSS
 // keyframe percent times 3.45 s). endJailbreak cuts it, so with reduced
 // motion (a shorter overlay) it ends with the overlay.
-function playJbSound(e) {
+function playJbSound(e, sty) {
   if (!sndOn || !sndReady() || !e) return;
   if (state && finalShown(state)) return;
   stopSound();   // one celebration's sound at a time
@@ -2792,7 +2998,10 @@ function playJbSound(e) {
   } else if (v === "key") {
     // key jingle in flight (8-46%), click as it turns (54%), creak as the
     // door opens (52-66%), a bright two-note chime with the stamp (70%)
-    for (i = 0; i < 6; i++) sndNote(t + 0.3 + i * 0.2, [1319, 1760, 2093][i % 3], 0.07, 0.5);
+    // (drop: a falling chain rattle; note: paper sliding, then a jingle)
+    if (sty === "drop") for (i = 0; i < 6; i++) sndNote(t + 0.3 + i * 0.13, [1760, 1568, 1397, 1319, 1175, 1047][i], 0.06, 0.5);
+    else if (sty === "note") { sndSteps(t + 0.3, t + 1.25, 0.16); sndNote(t + 1.38, 1760, 0.07, 0.5); sndNote(t + 1.5, 2093, 0.07, 0.5); }
+    else for (i = 0; i < 6; i++) sndNote(t + 0.3 + i * 0.2, [1319, 1760, 2093][i % 3], 0.07, 0.5);
     sndSteps(t + 1.86, t + 1.87, 0.1);
     sndCreak(t + 1.95, 0.35);
     sndNote(t + 2.42, 2093, 0.12, 0.6);
@@ -2807,21 +3016,16 @@ function playJbSound(e) {
     // closed or general: paper shuffle, the stamp lands (40%), a short
     // rising chirp with the second stamp (70%)
     sndSteps(t + 0.2, t + 0.6, 0.12);
+    if (sty === "seal") sndNote(t + 1.15, 523, 0.18, 0.5);   // the ribbon pulled tight
     sndThud(t + 1.38);
     sndSteps(t + 1.38, t + 1.39, 0.1);
     sndNote(t + 2.42, 1047, 0.08, 0.5);
     sndNote(t + 2.52, 1568, 0.14, 0.5);
   }
 }
-// Level up: a cell door clank (a burst of low noise and a falling square
-// tone, then the latch). Its nodes are kept apart from the celebration's, so
-// a jail break that starts on the same update does not cut it off.
-var sndLvlNodes = [];
-function playLevelSound() {
-  if (!sndOn || !sndReady()) return;
-  if (state && finalShown(state)) return;
-  var keep = sndNodes, t = sndCtx.currentTime + 0.02;
-  sndNodes = [];
+// One cell door clank: a burst of low noise and a falling square tone, then
+// the latch.
+function sndClank(t) {
   sndSteps(t, t + 0.01, 0.1);
   var v = sndVoice(t, t + 0.16);
   v.o.frequency.setValueAtTime(220, t);
@@ -2830,8 +3034,25 @@ function playLevelSound() {
   v.g.gain.setValueAtTime(0, t + 0.14);
   sndNote(t + 0.2, 330, 0.05, 0.7);
   sndSteps(t + 0.2, t + 0.21, 0.1);
+}
+// The unlock scene's sound: one clank per cell door as it opens (1.0 s,
+// then every 0.4 s), a thud and a rising three-note chime with the stamp
+// (3.8 s). Its nodes are kept apart from the celebration's.
+var sndLvlNodes = [];
+function playLevelSound() {
+  if (!sndOn || !sndReady()) return;
+  if (state && finalShown(state)) return;
+  var keep = sndNodes, t = sndCtx.currentTime + 0.02;
+  sndNodes = [];
+  for (var i = 0; i < LVL_DOORS; i++) sndClank(t + 1 + i * 0.4);
+  sndThud(t + 3.8);
+  [1047, 1319, 1568].forEach(function (f, j) { sndNote(t + 3.9 + j * 0.14, f, 0.16, 0.5); });
   sndLvlNodes = sndNodes;
   sndNodes = keep;
+}
+function stopLevelSound() {
+  (sndLvlNodes || []).forEach(function (n) { try { n.stop(0); } catch (err) {} try { n.disconnect(); } catch (err) {} });
+  sndLvlNodes = [];
 }
 function onSoundKey(e) {
   if ((e.key !== "s" && e.key !== "S") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -2868,8 +3089,9 @@ renderSoundBtn();
 
 // ---------- ?jailbreak=tour ----------
 // A preview of every celebration for a screen with no keyboard (an iPad):
-// one sample of each variant through the normal queue, then the level-up
-// stamp. The samples are made up here (PR #0001-#0007, no avatar, so the
+// one sample of each variant, in each of its styles, through the normal
+// queue, then the unlock scene and the level-up
+// stamp. The samples are made up here (PR #0001 up, no avatar, so the
 // warden is the SVG silhouette, no points) and never enter state, jbSeen,
 // the level stores or any count. The PREVIEW tag shows while it runs. With
 // sound on but not started yet, it waits for one tap (the tap that starts the
@@ -2885,16 +3107,25 @@ var TOUR_SAMPLES = [
   {kind: "sample_unknown_kind", title: "Sample: any other next step"}
 ];
 var tourTry = null;
-// The tour's events: the samples in order, without one whose celebration
-// (variant and title) is the same as the one before it (a comment plays
-// the same "key handed over" as a review).
+// The tour's events: the samples in order, each in every style of its
+// variant, without a sample whose celebration (variant and title) is the
+// same as the one before it (a comment plays the same "key handed over" as a
+// review). Numbered #0001 up in the order they play.
 function tourEvents(s) {
   var out = [], last = null;
-  TOUR_SAMPLES.forEach(function (x, i) {
-    var e = {repo: s && s.primary_repo, number: ("000" + (i + 1)).slice(-4), kind: x.kind, title: x.title};
+  TOUR_SAMPLES.forEach(function (x) {
+    var e = {repo: s && s.primary_repo, kind: x.kind, title: x.title};
     if (x.review_state) e.review_state = x.review_state;
     var v = jailbreakVariant(e), sig = v + "|" + jailbreakTitle(e, v);
-    if (sig !== last) out.push(e);
+    if (sig !== last) {
+      (JB_STYLES[v] || [null]).forEach(function (sty) {
+        var c = {};
+        for (var k in e) c[k] = e[k];
+        if (sty) c.jbStyle = sty;
+        c.number = ("000" + (out.length + 1)).slice(-4);
+        out.push(c);
+      });
+    }
     last = sig;
   });
   return out;
@@ -3136,6 +3367,7 @@ function onSkinKey(e) {
   skin = skin === "prison" ? "plain" : "prison";
   ls(SKIN_KEY, skin);
   if (state) { resetLists(); render(); } else skinPage();
+  refreshLevelWords();
 }
 document.addEventListener("keydown", onSkinKey);
 raw($("commentary"));
@@ -3151,7 +3383,10 @@ setInterval(function () {
   shownView = currentView();
 }, 5000);
 document.addEventListener("visibilitychange", function () {
-  document.documentElement.classList.toggle("sl-paused", !!document.hidden);   // the searchlight
+  // the searchlight and the unlock scene pause; the scene's sound cannot
+  // pause, so it stops and the scene goes on silent when the tab is back
+  document.documentElement.classList.toggle("sl-paused", !!document.hidden);
+  if (document.hidden && lvlScene) stopLevelSound();
   if (!document.hidden) refresh();
 });
 var rsz = null;

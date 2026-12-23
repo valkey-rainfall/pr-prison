@@ -181,22 +181,37 @@ global.fetch = function (url) {
 // Indirect eval in sloppy mode makes the page's top-level vars globals, so they
 // can be read back below; strict eval code would keep them local.
 (0, eval)(pageJs.replace(/^\s*"use strict";/, ""));
-// What the overlay played and when the level stamp showed, by clock time.
-var jbLog = [], lvlLog = [];
+// What the overlay played (with its style), when an unlock scene started
+// (sceneLog: [time, title, stamp]) and when the level stamp showed (lvlLog),
+// by clock time.
+var jbLog = [], lvlLog = [], sceneLog = [];
 (function () {
-  var show = global.showJailbreak, lvl = global.showLevelUp;
-  global.showJailbreak = function (e) { jbLog.push([clock, String(e.number), e.kind, global.jailbreakVariant(e)]); return show(e); };
-  global.showLevelUp = function () {
-    // the stub DOM does not read the HTML: a stamp never shown is empty, not hidden
-    var st = getById("lvlstamp"), was = st.classList.contains("hidden") || !st.textContent;
-    lvl();
-    if (was && !st.classList.contains("hidden") && st.textContent) lvlLog.push([clock, getById("lvlstamp").textContent]);
+  var show = global.showJailbreak, stamp = global.showLevelStamp, scene = global.showLevelScene;
+  global.showJailbreak = function (e) {
+    var r = show(e);
+    jbLog.push([clock, String(e.number), e.kind, global.jailbreakVariant(e), getById("jb").getAttribute("data-style"),
+      getById("jb").querySelectorAll(".jb-siren").length]);
+    return r;
+  };
+  global.showLevelStamp = function (level) {
+    stamp(level);
+    lvlLog.push([clock, getById("lvlstamp").textContent]);
+  };
+  global.showLevelScene = function (level) {
+    scene(level);
+    var h = getById("lvlscene");
+    sceneLog.push([clock, (h.querySelector(".lvl-title") || {}).textContent || null,
+      (h.querySelector(".lvl-bigstamp") || {}).textContent || null]);
   };
 })();
 
 setImmediate(function () { setImmediate(function () {
-  JSON.parse(process.env.PAGE_KEYS || "[]").forEach(function (k) {
+  // A key with "after2": true is pressed after the PAGE_STATE2 poll instead.
+  var allKeys = JSON.parse(process.env.PAGE_KEYS || "[]");
+  allKeys.filter(function (k) { return !k.after2; }).forEach(press);
+  function press(k) {
     if (useClock) advance(k.at || 0);
+    if (k.js) { (0, eval)(k.js); return; }   // {js: "..."}: run page code at that time
     // {event: "touchend"} (or pointerdown, click) is a tap; anything else is a key press.
     // A tap on an element by id ({event: "click", id: "tourreplay"}) also runs that element's listeners.
     if (k.hidden !== undefined) document.hidden = k.hidden;   // with {event: "visibilitychange"}
@@ -207,7 +222,7 @@ setImmediate(function () { setImmediate(function () {
       return;
     }
     (listeners.keydown || []).forEach(function (f) { f({type: "keydown", key: k.key, target: new El(k.tag || "body"), ctrlKey: !!k.ctrl}); });
-  });
+  }
   if (useClock) advance(Number(process.env.PAGE_CLOCK));
   function text(id) { return getById(id).textContent; }
   function hidden(id) { return getById(id).classList.contains("hidden"); }
@@ -223,12 +238,19 @@ setImmediate(function () { setImmediate(function () {
   // PAGE_STATE2: a second state.json the next poll returns (after the keys).
   if (process.env.PAGE_STATE2) {
     stateText = fs.readFileSync(process.env.PAGE_STATE2, "utf8");
-    global.refresh().then(report);
+    // PAGE_CLOCK2: run the fake clock on to this time after that poll
+    global.refresh().then(function () {
+      allKeys.filter(function (k) { return k.after2; }).forEach(press);
+      if (useClock && process.env.PAGE_CLOCK2) advance(Number(process.env.PAGE_CLOCK2));
+      report();
+    });
   } else report();
   function report() {
   process.stdout.write(JSON.stringify({
     prison: document.documentElement.classList.contains("prison"), store: local, session: store,
-    stateHash: require("crypto").createHash("sha256").update(JSON.stringify(global.state)).digest("hex"), jbLog: jbLog, lvlLog: lvlLog, clock: clock,
+    stateHash: require("crypto").createHash("sha256").update(JSON.stringify(global.state)).digest("hex"), jbLog: jbLog, lvlLog: lvlLog, sceneLog: sceneLog, clock: clock,
+    sceneShown: !hidden("lvlscene") && !!getById("lvlscene").children.length,
+    sceneText: getById("lvlscene").textContent,
     previewShown: !hidden("preview"), tourHint: !hidden("tourhint"), tourReplay: !hidden("tourreplay"),
     light: document.documentElement.getAttribute("data-theme") === "light", allText: root.textContent, labelText: labelText(root, []),
     pageError: g.pageError, loadError: g.loadError, fetched: fetched,

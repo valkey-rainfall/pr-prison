@@ -468,7 +468,13 @@ jail break is for a merge. Every other kind gets its own moment of the same
 length, with the same warden: a review or comment is **Key handed over** (the
 warden's key opens the PR's cell), a close is **Case closed** (a stamp on the
 PR's case file), blocked or sent to TSC is a notice pinned to a board, and a
-kind the page does not know gets a general **Next step** stamp. When one
+kind the page does not know gets a general **Next step** stamp. The kinds
+that happen most have more than one style, picked at random (never the same
+one twice in a row): a review or comment gets its key thrown over, lowered on
+a chain, or out of a review note; a close gets a rubber stamp or a ribbon and
+seal. Only the way the key or stamp arrives changes: the length, words and
+glow stay the same, and the sirens stay with a merge. `?jbseed=<n>` makes the
+picks repeatable. When one
 update brings several outcomes, each one plays in turn, oldest first, with a
 short gap between them (one per PR per update, the strongest outcome). The
 outcomes already in the feed when the page loads do not play, and the
@@ -487,20 +493,25 @@ start audio after a click or key press on the page, so a saved "on" shows
 as a dashed amber button until then. To share the sound over Zoom, tick
 **Share sound** in the screen share dialog.
 
-When the group's level rises while the page is open, the level panel shows
-"Level N reached" and a stamp across the level sign for about 2.5 s:
-**UNLOCKED** in the prison theme, **LEVEL UP** in the plain theme, with a
-cell door clank when sound is on. It waits until the Jail Breaks from the
-same update have played, never fires on the first load of the page, and
-never on the final-results screen.
+When the group's level rises while the page is open, an unlock scene plays
+for about 7 s: the block sign, five cell doors that open one after another
+(a clank for each when sound is on), the lights, then **CELL BLOCK X
+UNLOCKED** with an **UNLOCKED** stamp in the prison theme, or **LEVEL N
+REACHED** with **LEVEL UP** in the plain theme. It is for the group only: no
+names and no numbers per person. After it, the level panel shows "Level N
+reached" and the stamp for 2.5 s. It plays once per rise, waits until the
+Jail Breaks in the queue have played (outcomes that arrive during it wait for
+it), pauses while the tab is hidden, holds still with reduced motion, and
+never plays on the first load of the page or on the final-results screen.
 
 ### Preview every celebration
 
 Open [?jailbreak=tour](https://valkey-rainfall.github.io/pr-prison/?jailbreak=tour)
-(add `&theme=prison` for the prison theme, `&sound=on` for sound) to see one
-of each celebration in turn, then the level-up stamp, with no keyboard: jail
-break, key handed over, case closed, on hold, sent to the TSC and the general
-next step. It uses made-up sample PRs (#0001 to #0007) and changes no data,
+(add `&theme=prison` for the prison theme, `&sound=on` for sound) to see
+every celebration in every style in turn, then the unlock scene and the
+level-up stamp, with no keyboard: jail break, key handed over (three styles),
+case closed (two styles), on hold, sent to the TSC and the general next step.
+It uses made-up sample PRs (#0001 to #0009) and changes no data,
 count, level or "already seen" list. The PREVIEW tag shows while it runs, and
 a **Replay tour** button in the corner plays it again. With sound on, the
 page shows "Tap to start" and starts the tour on that tap, so the sound and

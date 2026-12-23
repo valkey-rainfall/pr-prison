@@ -485,7 +485,7 @@ def _script():
 HARNESS = Path(__file__).resolve().parent / "page_harness.js"
 
 
-def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=None, session=None, clock=None):
+def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=None, session=None, clock=None, clock2=None):
     """Run the page's own script in node (stub DOM) on one state; return what it showed.
     store: localStorage at load; keys: keys pressed after the first render, [{key, tag}];
     audio: None (no AudioContext), "run" or "blocked" (a stub AudioContext)."""
@@ -494,8 +494,10 @@ def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=Non
     page_js.write_text(_script())
     state_json.write_text(json.dumps(state))
     env = dict(os.environ, PAGE_STORE=json.dumps(store or {}), PAGE_KEYS=json.dumps(keys or []))
-    for k in ("PAGE_AUDIO", "PAGE_STATE2", "PAGE_SESSION", "PAGE_CLOCK"):
+    for k in ("PAGE_AUDIO", "PAGE_STATE2", "PAGE_SESSION", "PAGE_CLOCK", "PAGE_CLOCK2"):
         env.pop(k, None)
+    if clock2 is not None:   # and on to this time after the state2 poll
+        env["PAGE_CLOCK2"] = str(clock2)
     if clock is not None:   # run timers on a fake clock up to this many ms
         env["PAGE_CLOCK"] = str(clock)
     if audio:
@@ -1752,7 +1754,7 @@ def test_jailbreak_detects_new_completions_and_ignores_nudges(tmp_path):
     parts = [
         'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
         re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
-        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false, tourRunning = false, tourStamp = false;",
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false, tourRunning = false, tourStamp = false, lvlScene = null;",
         "var store = {}, shown = [];",
         "function ss(k, v) { if (v === undefined) return store[k] || null; store[k] = v; }",
         "function roomName() { return 'room'; } function phaseOf() { return 'during'; }",
@@ -1799,7 +1801,7 @@ def test_jailbreak_queue_plays_all_in_order_with_gaps_and_appends(tmp_path):
         'var JB_SEEN_KEY = "prp-jb-seen", JB_DURATION_MS = 3900, JB_REDUCED_MS = 2600;',
         re.search(r"^var JB_GAP_MS = .*;$", js, re.M).group(0),
         re.search(r"^var JB_RANK = .*?;$", js, re.S | re.M).group(0),
-        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false, tourRunning = false, tourStamp = false;",
+        "var jbSeen = null, jbInitialized = false, jbQueue = [], jbPlaying = false, jbTimer = null, jbAutoPending = false, jbTour = false, tourRunning = false, tourStamp = false, lvlScene = null;",
         "var store = {}, shown = [], now = 0, timers = [], tid = 0;",
         "function setTimeout(f, ms) { timers.push({id: ++tid, at: now + ms, f: f}); return tid; }",
         "function clearTimeout(id) { timers = timers.filter(function (t) { return t.id !== id; }); }",
@@ -1909,6 +1911,77 @@ def test_jailbreak_variants_share_one_duration():
         assert re.search(r"animation:" + anim + r" 3\.45s linear forwards", PAGE), anim
 
 
+# ---------- celebration styles ----------
+
+def _style_picker(tmp_path, seed, calls):
+    js = _script()
+    parts = [
+        "var params = new URLSearchParams(" + json.dumps("jbseed=" + str(seed) if seed is not None else "") + ");",
+        re.search(r"^var JB_VARIANT = .*?;$", js, re.S | re.M).group(0),
+        re.search(r"^var JB_STYLES = .*;$", js, re.M).group(0),
+        re.search(r"^function jailbreakVariant\(.*$", js, re.M).group(0),
+        re.search(r"^function seededRng\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^var jbRng = .*;$", js, re.M).group(0),
+        "var jbLastStyle = {};",
+        re.search(r"^function jailbreakStyle\(.*?\n\}", js, re.S | re.M).group(0),
+        "var out = " + json.dumps(calls) + ".map(function (k) { var e = {kind: k}; return jailbreakStyle(e, jailbreakVariant(e)); });",
+        "console.log(JSON.stringify(out));",
+    ]
+    script = tmp_path / "sty.js"
+    script.write_text("\n".join(parts))
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    return json.loads(out.stdout)
+
+
+@node_only
+def test_style_choice_is_random_but_seedable_and_never_twice_in_a_row(tmp_path):
+    calls = ["review_given"] * 30 + ["comment_given"] * 10 + ["closed_with_reason"] * 10 + ["merged_after_review"] * 3
+    a, b = _style_picker(tmp_path, 7, calls), _style_picker(tmp_path, 7, calls)
+    assert a == b                                    # same seed, same picks
+    assert _style_picker(tmp_path, 8, calls) != a    # another seed, other picks
+    keys = a[:40]
+    assert set(keys) == {"fly", "drop", "note"} and all(x != y for x, y in zip(keys, keys[1:]))
+    assert set(a[40:50]) == {"stamp", "seal"} and all(x != y for x, y in zip(a[40:50], a[41:50]))
+    assert a[50:] == ["main"] * 3                    # a merge has one style
+    # unseeded: Math.random, still one of the styles
+    assert set(_style_picker(tmp_path, None, ["review_given"] * 5)) <= {"fly", "drop", "note"}
+
+
+@node_only
+@pytest.mark.parametrize("kind,styles", [("review_given", ["fly", "drop", "note"]), ("comment_given", ["fly", "drop", "note"]),
+                                         ("closed_with_reason", ["stamp", "seal"])])
+def test_every_style_plays_with_the_same_banner_stamp_and_no_sirens(tmp_path, kind, styles):
+    seen = []
+    for seed in range(12):
+        s = _fixture()
+        s["feed"][0].update(kind=kind)
+        page = render(tmp_path, s, NOW_DURING + "&jbseed=" + str(seed), keys=[{"key": "j"}], clock=500)
+        r = page["jbLog"][0]
+        assert r[5] == 0   # sirens are the merge's only
+        seen.append((r[4], page["jbTitle"], page["jbStamp"], page["jbBadge"]))
+    assert {x[0] for x in seen} == set(styles)
+    assert len({x[1:] for x in seen}) == 1   # title, stamp and badge never depend on the style
+
+
+def test_styles_keep_one_length_and_the_same_end_frame():
+    # every style animation runs over the same 3.45 s action, in the one overlay
+    for anim in ("jb-key-drop", "jb-key-note", "jb-note-slide", "jb-ribbon"):
+        assert re.search(r"@keyframes " + anim + r"\{", PAGE), anim
+    assert ".jb-overlay[data-style=\"drop\"] .jb-key{animation-name:jb-key-drop}" in PAGE
+    assert ".jb-overlay[data-style=\"note\"] .jb-key{animation-name:jb-key-note}" in PAGE
+    assert re.search(r"\.jb-note\{[^}]*animation:jb-note-slide 3\.45s linear forwards", PAGE)
+    assert re.search(r"\.jb-file-ribbon\{[^}]*animation:jb-ribbon 3\.45s linear forwards", PAGE)
+    # the lock turns, the door opens and the key fades at the same percents in every key style
+    for anim in ("jb-key-fly", "jb-key-drop", "jb-key-note"):
+        frames = re.search(r"@keyframes " + anim + r"\{(.*?)\n\}", PAGE, re.S).group(1)
+        assert "54%,62%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg)" in frames, anim
+        assert "72%,100%" in frames, anim
+    # reduced motion: the new pieces hold their last frame
+    red = PAGE[PAGE.index("@media (prefers-reduced-motion:reduce){"):]
+    assert ".jb-note{display:none}" in red and ".jb-file-ribbon{transform:scaleY(1)}" in red
+    assert ".lvl-door{transform:translateY(-100%)}" in red and ".lvl-bigstamp{opacity:1" in red
+
+
 # ---------- level-up stamp ----------
 
 def _level_up(s):
@@ -1921,27 +1994,99 @@ def _level_up(s):
 
 
 @node_only
-@pytest.mark.parametrize("theme,stamp", [("plain", "LEVEL UP"), ("prison", "UNLOCKED")])
-def test_level_up_stamps_the_level_sign_once_per_rise(tmp_path, theme, stamp):
+@pytest.mark.parametrize("theme,title,stamp", [("plain", "LEVEL 4 REACHED", "LEVEL UP"),
+                                               ("prison", "CELL BLOCK C UNLOCKED", "UNLOCKED")])
+def test_level_up_plays_the_unlock_scene_then_the_stamp_once_per_rise(tmp_path, theme, title, stamp):
     s = _fixture()
     q = NOW_DURING + "&theme=" + theme
     page = render(tmp_path, s, q, state2=_level_up(s))
-    assert page["pageError"] is None and page["lvlStamp"] == stamp and page["lvlUp"]
+    assert page["pageError"] is None and page["sceneShown"] is True and page["sceneLog"] == [[0, title, stamp]]
+    assert "Unlocked together" in page["sceneText"] or "Reached together" in page["sceneText"]
+    assert page["lvlStamp"] is None   # the stamp comes after the scene
+    # The scene lasts 5 s with reduced motion (the harness), 7 s otherwise;
+    # then the stamp shows once, and the scene is gone.
+    done = render(tmp_path, s, q, state2=_level_up(s), clock=0, clock2=20000)
+    assert done["sceneLog"] == [[0, title, stamp]] and done["lvlLog"] == [[5000, stamp]] and done["sceneShown"] is False
+    # A hidden tab pauses it: hidden at 1 s, shown again at 30 s, so it ends 4 s later.
+    paused = render(tmp_path, s, q, state2=_level_up(s), clock=0, clock2=40000,
+                    keys=[{"event": "visibilitychange", "hidden": True, "after2": True, "at": 1000},
+                          {"event": "visibilitychange", "hidden": False, "after2": True, "at": 30000}])
+    assert paused["lvlLog"] == [[34000, stamp]] and paused["slPaused"] is False
     # Same level on the next poll: nothing.
-    same = render(tmp_path, s, q, state2=s)
-    assert same["lvlStamp"] is None and same["lvlUp"] is None
+    same = render(tmp_path, s, q, state2=s, clock=0, clock2=20000)
+    assert same["sceneLog"] == [] and same["lvlLog"] == []
+    assert re.search(r"LVL_SCENE_MS = 7000, LVL_SCENE_REDUCED_MS = 5000", PAGE)
+
+
+@node_only
+def test_unlock_scene_never_sticks_mid_scene(tmp_path):
+    # The final-results screen arrives while the scene plays: it is gone at
+    # once, no stamp follows, and nothing is left waiting.
+    # (the harness has no third poll, so the final branch is checked in the code)
+    s = _fixture()
+    js = _script()
+    final_branch = re.search(r"if \(vm\.final\) \{ stopJailbreaks\(\); lvlPending = null; hideLevelUp\(\); \}", js)
+    assert final_branch
+    hide = re.search(r"^function hideLevelUp\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "stopLevelScene()" in hide
+    # A further level reached during the scene plays right after it, not at the next poll.
+    tick = re.search(r"^function lvlSceneTick\(.*?\n\}", js, re.S | re.M).group(0)
+    assert tick.index("pumpJailbreak()") < tick.index("showLevelUp()")
+    # Run it: a further level arrives 1 s into the first scene (as a poll's
+    # renderLevel would set it). The second scene starts when the first ends
+    # and runs its full 5 s (reduced motion); its stamp follows.
+    page = render(tmp_path, s, NOW_DURING, state2=_level_up(s), clock=0, clock2=30000,
+                  keys=[{"js": "lvlPending = 4;", "after2": True, "at": 1000}])
+    assert [r[0] for r in page["sceneLog"]] == [0, 5000]
+    assert page["lvlLog"] == [[5000, "LEVEL UP"], [10000, "LEVEL UP"]] and page["sceneShown"] is False
+
+
+@node_only
+def test_unlock_scene_is_group_only_and_has_no_sirens():
+    js = _script()
+    body = re.search(r"^function showLevelScene\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "buildSiren" not in body and "warden" not in body.lower() and "avatar" not in body
+    words = re.search(r"^function lvlSceneWords\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "login" not in words and "name" not in words
 
 
 @node_only
 def test_level_up_waits_for_the_jail_break_queue(tmp_path):
     # The update that raises the level also brings the outcome: the Jail
-    # Break plays first, and the stamp waits (the stub never ends the overlay).
+    # Break plays first, and the scene waits until the queue is empty.
     s = _fixture()
     up = _level_up(s)
     up["feed"].insert(0, dict(s["feed"][0], number=5700, at="2026-12-11T21:05:30Z", windows=["room", "global"]))
     page = render(tmp_path, s, NOW_DURING, state2=up)
     assert page["pageError"] is None and page["jbHidden"] is False and page["jbRunner"] == "#5700"
-    assert page["lvlStamp"] is None
+    assert page["sceneLog"] == [] and page["lvlStamp"] is None
+    # with time: the Jail Break (2.6 s reduced) ends, then the scene starts
+    later = render(tmp_path, s, NOW_DURING, state2=up, clock=0, clock2=20000)
+    assert [r[1] for r in later["jbLog"]] == ["5700"] and later["sceneLog"][0][0] == 2600
+    assert later["lvlLog"] == [[7600, "LEVEL UP"]]
+
+
+@node_only
+def test_unlock_scene_holds_outcomes_and_the_stamp_follows_t(tmp_path):
+    # An outcome that arrives during the scene waits for the scene to end.
+    js = _script()
+    pump = re.search(r"^function pumpJailbreak\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "lvlScene" in pump
+    gate = re.search(r"^function showLevelUp\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "jbPlaying" in gate and "jbQueue.length" in gate and "lvlScene" in gate
+    # T while the scene is up: its words switch at once (the known stamp note)
+    s = _fixture()
+    plain = render(tmp_path, s, NOW_DURING + "&theme=plain", state2=_level_up(s))
+    assert "LEVEL 4 REACHED" in plain["sceneText"]
+    toggled = render(tmp_path, s, NOW_DURING + "&theme=plain", state2=_level_up(s), keys=[{"key": "t", "after2": True}])
+    assert toggled["prison"] is True and "CELL BLOCK C UNLOCKED" in toggled["sceneText"]
+    assert "UNLOCKED" in toggled["sceneText"] and "LEVEL UP" not in toggled["sceneText"]
+    # and the panel stamp, when T comes while it shows
+    st = render(tmp_path, s, NOW_DURING + "&theme=plain", state2=_level_up(s), clock=0, clock2=6000,
+                keys=[{"key": "t", "after2": True, "at": 5500}])
+    assert st["lvlStamp"] == "UNLOCKED"
+    words = re.search(r"^function onSkinKey\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "refreshLevelWords()" in words
 
 
 @node_only
@@ -1959,33 +2104,41 @@ def test_level_up_clanks_only_with_sound_on_and_not_on_the_final_screen(tmp_path
     s = _fixture()
     loud = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}], audio="run", state2=_level_up(s))
     freqs = [f for o in loud["audio"]["osc"] for f in o["freqs"]]
-    assert loud["lvlStamp"] == "LEVEL UP" and 220 in freqs and 110 in freqs and 330 in freqs
+    assert loud["sceneShown"] is True and 220 in freqs and 110 in freqs and 330 in freqs
+    assert freqs.count(220) == 5 and 1568 in freqs   # one clank per door, then the chime
     quiet = render(tmp_path, s, NOW_DURING, audio="run", state2=_level_up(s))
-    assert quiet["lvlStamp"] == "LEVEL UP" and quiet["audio"]["created"] == 0
+    assert quiet["sceneShown"] is True and quiet["audio"]["created"] == 0
     fin = _after()
     fin_page = render(tmp_path, fin, "now=2026-12-11T23:20:00Z", keys=[{"key": "x"}], state2=_level_up(fin))
-    assert fin_page["final"] is True and fin_page["lvlStamp"] is None
+    assert fin_page["final"] is True and fin_page["lvlStamp"] is None and fin_page["sceneLog"] == []
 
 
 # ---------- ?jailbreak=tour ----------
 
-TOUR_ORDER = [["0001", "merged_after_review", "break"], ["0002", "review_given", "key"],
-              ["0004", "closed_with_reason", "closed"], ["0005", "blocked_with_reason", "hold"],
-              ["0006", "sent_to_tsc", "hold"], ["0007", "sample_unknown_kind", "general"]]
+# [number, kind, variant, style, sirens]: every style of every variant once
+TOUR_ORDER = [["0001", "merged_after_review", "break", "main", 8],
+              ["0002", "review_given", "key", "fly", 0], ["0003", "review_given", "key", "drop", 0],
+              ["0004", "review_given", "key", "note", 0],
+              ["0005", "closed_with_reason", "closed", "stamp", 0], ["0006", "closed_with_reason", "closed", "seal", 0],
+              ["0007", "blocked_with_reason", "hold", "main", 0], ["0008", "sent_to_tsc", "hold", "main", 0],
+              ["0009", "sample_unknown_kind", "general", "main", 0]]
+TOUR_END = 450 + 9 * 3300 - 700   # the last celebration ends (reduced motion: 2.6 s + 0.7 s gap)
 
 
 @node_only
 @pytest.mark.parametrize("theme,stamp", [("plain", "LEVEL UP"), ("prison", "UNLOCKED")])
 def test_tour_plays_every_celebration_then_the_level_stamp(tmp_path, theme, stamp):
     q = NOW_DURING + "&jailbreak=tour&theme=" + theme
-    page = render(tmp_path, _fixture(), q, clock=40000)
+    page = render(tmp_path, _fixture(), q, clock=60000)
     assert page["pageError"] is None
-    # one of each celebration in order; the comment (#0003) plays the same
-    # "key handed over" as the review, so it is left out
+    # every style of every celebration in order; the comment sample plays
+    # the same "key handed over" as the review, so it is left out
     assert [r[1:] for r in page["jbLog"]] == TOUR_ORDER
     times = [r[0] for r in page["jbLog"]]
     assert times[0] == 450 and all(b - a == 2600 + 700 for a, b in zip(times, times[1:]))   # reduced motion in the harness
-    assert page["lvlLog"] == [[times[-1] + 2600, stamp]]
+    # then the unlock scene (5 s still, reduced motion), then the stamp
+    assert [r[0] for r in page["sceneLog"]] == [TOUR_END] and page["sceneLog"][0][2] == stamp
+    assert page["lvlLog"] == [[TOUR_END + 5000, stamp]]
     assert page["previewShown"] is False and page["tourReplay"] is True   # the tour has ended
     mid = render(tmp_path, _fixture(), q, clock=1000)
     assert mid["previewShown"] is True and mid["jbRunner"] == "#0001" and mid["jbWardenImg"] is None
@@ -1995,8 +2148,9 @@ def test_tour_plays_every_celebration_then_the_level_stamp(tmp_path, theme, stam
 @node_only
 def test_tour_changes_no_state_store_or_level(tmp_path):
     s = _fixture()
-    plain = render(tmp_path, s, NOW_DURING, clock=40000)
-    tour = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=40000)
+    plain = render(tmp_path, s, NOW_DURING, clock=60000)
+    tour = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=60000)
+    assert tour["sceneLog"] and tour["lvlLog"]   # the scene and stamp ran, and still wrote nothing
     assert tour["jbLog"] and not plain["jbLog"]
     assert tour["session"] == plain["session"]   # prp-jb-seen and the level last-seen keys
     assert tour["store"] == plain["store"]
@@ -2008,10 +2162,11 @@ def test_tour_changes_no_state_store_or_level(tmp_path):
 @node_only
 def test_tour_replay_button_plays_it_again_but_not_while_it_runs(tmp_path):
     q = NOW_DURING + "&jailbreak=tour"
-    again = render(tmp_path, _fixture(), q, clock=60000, keys=[{"event": "click", "id": "tourreplay", "at": 30000}])
-    assert len(again["jbLog"]) == 12 and again["jbLog"][6][0] == 30000 and len(again["lvlLog"]) == 2
-    busy = render(tmp_path, _fixture(), q, clock=60000, keys=[{"event": "click", "id": "tourreplay", "at": 5000}])
-    assert len(busy["jbLog"]) == 6
+    again = render(tmp_path, _fixture(), q, clock=100000, keys=[{"event": "click", "id": "tourreplay", "at": 40000}])
+    assert len(again["jbLog"]) == 18 and again["jbLog"][9][0] == 40000 and len(again["lvlLog"]) == 2
+    assert len(again["sceneLog"]) == 2
+    busy = render(tmp_path, _fixture(), q, clock=100000, keys=[{"event": "click", "id": "tourreplay", "at": 5000}])
+    assert len(busy["jbLog"]) == 9
     css = re.search(r"\.tour-btn\{[^}]*\}", PAGE).group(0)
     assert "min-width:44px" in css and "min-height:44px" in css
     assert render(tmp_path, _fixture(), NOW_DURING, clock=1000)["tourReplay"] is False   # tour mode only
@@ -2022,7 +2177,7 @@ def test_tour_does_nothing_on_the_final_results_screen(tmp_path):
     page = render(tmp_path, _after(), "now=2026-12-11T23:20:00Z&jailbreak=tour&sound=on", clock=40000,
                   keys=[{"event": "click", "at": 1000}, {"event": "click", "id": "tourreplay", "at": 2000}], audio="run")
     assert page["pageError"] is None and page["final"] is True
-    assert page["jbLog"] == [] and page["lvlLog"] == [] and page["jbHidden"] is True
+    assert page["jbLog"] == [] and page["lvlLog"] == [] and page["sceneLog"] == [] and page["jbHidden"] is True
     assert page["tourHint"] is False and page["tourReplay"] is False and page["audio"]["created"] == 0
 
 
@@ -2046,11 +2201,11 @@ def test_tour_ends_without_a_level_and_needs_no_tap_without_web_audio(tmp_path):
     for w in s["windows"].values():
         if isinstance(w, dict) and "levels" in w:
             w["levels"] = {}
-    page = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=60000,
-                  keys=[{"event": "click", "id": "tourreplay", "at": 30000}])
-    assert page["pageError"] is None and page["lvlLog"] == []
-    assert len(page["jbLog"]) == 12 and page["jbLog"][6][0] == 30000   # it ended, so Replay works
-    done = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=25000)
+    page = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=80000,
+                  keys=[{"event": "click", "id": "tourreplay", "at": 35000}])
+    assert page["pageError"] is None and page["lvlLog"] == [] and page["sceneLog"] == []
+    assert len(page["jbLog"]) == 18 and page["jbLog"][9][0] == 35000   # it ended, so Replay works
+    done = render(tmp_path, s, NOW_DURING + "&jailbreak=tour", clock=TOUR_END + 100)
     assert done["previewShown"] is False
     # sound on, but this browser has no Web Audio: no hint, it starts by itself
     none = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&sound=on", clock=1000)
@@ -2066,8 +2221,9 @@ def test_tour_ends_without_a_level_and_needs_no_tap_without_web_audio(tmp_path):
 
 @node_only
 def test_tour_works_in_the_world_view_and_demo_still_works(tmp_path):
-    world = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&view=world", clock=40000)
+    world = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&view=world", clock=60000)
     assert world["pageError"] is None and [r[1:] for r in world["jbLog"]] == TOUR_ORDER and len(world["lvlLog"]) == 1
+    assert len(world["sceneLog"]) == 1
     demo = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=demo", clock=2000)
     assert len(demo["jbLog"]) == 1 and demo["jbLog"][0][1] == "5650" and demo["tourReplay"] is False
 
