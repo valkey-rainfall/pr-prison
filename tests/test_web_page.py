@@ -2019,6 +2019,25 @@ def test_level_up_plays_the_unlock_scene_then_the_stamp_once_per_rise(tmp_path, 
 
 
 @node_only
+def test_unlock_scene_never_sticks_mid_scene(tmp_path):
+    # The final-results screen arrives while the scene plays: it is gone at
+    # once, no stamp follows, and nothing is left waiting.
+    # (the harness has no third poll, so the final branch is checked in the code)
+    s = _fixture()
+    js = _script()
+    final_branch = re.search(r"if \(vm\.final\) \{ stopJailbreaks\(\); lvlPending = null; hideLevelUp\(\); \}", js)
+    assert final_branch
+    hide = re.search(r"^function hideLevelUp\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "stopLevelScene()" in hide
+    # A further level reached during the scene plays right after it, not at the next poll.
+    tick = re.search(r"^function lvlSceneTick\(.*?\n\}", js, re.S | re.M).group(0)
+    assert tick.index("pumpJailbreak()") < tick.index("showLevelUp()")
+    page = render(tmp_path, s, NOW_DURING, state2=_level_up(s), clock=0, clock2=20000,
+                  keys=[{"event": "click", "after2": True, "at": 1000}])
+    assert page["sceneLog"] and page["sceneShown"] is False and page["lvlLog"] == [[5000, "LEVEL UP"]]
+
+
+@node_only
 def test_unlock_scene_is_group_only_and_has_no_sirens():
     js = _script()
     body = re.search(r"^function showLevelScene\(.*?\n\}", js, re.S | re.M).group(0)

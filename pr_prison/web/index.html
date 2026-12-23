@@ -1913,7 +1913,7 @@ function showLevelScene(level) {
   lvlScene = {level: level, left: reduced() ? LVL_SCENE_REDUCED_MS : LVL_SCENE_MS, timer: null};
   fillLevelScene();
   host.classList.remove("hidden");
-  playLevelSound();
+  if (!document.hidden) playLevelSound();   // a hidden tab would hear it before seeing it
   lvlSceneTick();
 }
 function fillLevelScene() {
@@ -1938,6 +1938,7 @@ function lvlSceneTick() {
     stopLevelScene();
     showLevelStamp(level);
     pumpJailbreak();   // outcomes that arrived during the scene
+    showLevelUp();     // or a further level reached during it
   }, LVL_TICK_MS);
 }
 function stopLevelScene() {
