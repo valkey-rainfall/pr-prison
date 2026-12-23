@@ -1889,6 +1889,9 @@ var LVL_SCENE_MS = 7000, LVL_SCENE_REDUCED_MS = 5000, LVL_TICK_MS = 250, LVL_DOO
 // lvlScene: the scene on screen, {level, left (ms still to show), timer}, or null
 var lvlScene = null;
 function showLevelScene(level) {
+  // a stamp from the scene before (a second level right after) goes first,
+  // with its timer, so that timer cannot cut this scene short
+  hideLevelUp();
   var host = $("lvlscene");
   if (!host) { showLevelStamp(level); return; }
   clear(host);

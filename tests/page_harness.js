@@ -211,6 +211,7 @@ setImmediate(function () { setImmediate(function () {
   allKeys.filter(function (k) { return !k.after2; }).forEach(press);
   function press(k) {
     if (useClock) advance(k.at || 0);
+    if (k.js) { (0, eval)(k.js); return; }   // {js: "..."}: run page code at that time
     // {event: "touchend"} (or pointerdown, click) is a tap; anything else is a key press.
     // A tap on an element by id ({event: "click", id: "tourreplay"}) also runs that element's listeners.
     if (k.hidden !== undefined) document.hidden = k.hidden;   // with {event: "visibilitychange"}

@@ -2032,9 +2032,13 @@ def test_unlock_scene_never_sticks_mid_scene(tmp_path):
     # A further level reached during the scene plays right after it, not at the next poll.
     tick = re.search(r"^function lvlSceneTick\(.*?\n\}", js, re.S | re.M).group(0)
     assert tick.index("pumpJailbreak()") < tick.index("showLevelUp()")
-    page = render(tmp_path, s, NOW_DURING, state2=_level_up(s), clock=0, clock2=20000,
-                  keys=[{"event": "click", "after2": True, "at": 1000}])
-    assert page["sceneLog"] and page["sceneShown"] is False and page["lvlLog"] == [[5000, "LEVEL UP"]]
+    # Run it: a further level arrives 1 s into the first scene (as a poll's
+    # renderLevel would set it). The second scene starts when the first ends
+    # and runs its full 5 s (reduced motion); its stamp follows.
+    page = render(tmp_path, s, NOW_DURING, state2=_level_up(s), clock=0, clock2=30000,
+                  keys=[{"js": "lvlPending = 4;", "after2": True, "at": 1000}])
+    assert [r[0] for r in page["sceneLog"]] == [0, 5000]
+    assert page["lvlLog"] == [[5000, "LEVEL UP"], [10000, "LEVEL UP"]] and page["sceneShown"] is False
 
 
 @node_only
