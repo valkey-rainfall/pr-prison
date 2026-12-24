@@ -108,7 +108,8 @@ global.document = {
 };
 global.location = {search: query ? "?" + query : ""};
 global.getComputedStyle = function () { return {fontSize: "22px", getPropertyValue: function () { return "#808080"; }}; };
-global.matchMedia = function () { return {matches: true}; };   // reduced motion: no animation frames
+// reduced motion: no animation frames; PAGE_MOTION=1 turns reduced motion off
+global.matchMedia = function (q) { return {matches: !(process.env.PAGE_MOTION && /reduced-motion/.test(q))}; };
 // PAGE_SESSION: sessionStorage at load (JSON object).
 var store = JSON.parse(process.env.PAGE_SESSION || "{}");
 global.sessionStorage = {getItem: function (k) { return k in store ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); }};
@@ -184,7 +185,7 @@ global.fetch = function (url) {
 // What the overlay played (with its style), when an unlock scene started
 // (sceneLog: [time, title, stamp]) and when the level stamp showed (lvlLog),
 // by clock time.
-var jbLog = [], lvlLog = [], sceneLog = [];
+var jbLog = [], lvlLog = [], sceneLog = [], soundLog = [];
 (function () {
   var show = global.showJailbreak, stamp = global.showLevelStamp, scene = global.showLevelScene;
   global.showJailbreak = function (e) {
@@ -197,6 +198,9 @@ var jbLog = [], lvlLog = [], sceneLog = [];
     stamp(level);
     lvlLog.push([clock, getById("lvlstamp").textContent]);
   };
+  var slide = global.sndDoorSlide, clank = global.sndClank;
+  global.sndDoorSlide = function (t, d, p) { soundLog.push(["slide", p]); return slide(t, d, p); };
+  global.sndClank = function (t) { soundLog.push(["clank"]); return clank(t); };
   global.showLevelScene = function (level) {
     scene(level);
     var h = getById("lvlscene");
@@ -248,7 +252,7 @@ setImmediate(function () { setImmediate(function () {
   function report() {
   process.stdout.write(JSON.stringify({
     prison: document.documentElement.classList.contains("prison"), store: local, session: store,
-    stateHash: require("crypto").createHash("sha256").update(JSON.stringify(global.state)).digest("hex"), jbLog: jbLog, lvlLog: lvlLog, sceneLog: sceneLog, clock: clock,
+    stateHash: require("crypto").createHash("sha256").update(JSON.stringify(global.state)).digest("hex"), jbLog: jbLog, lvlLog: lvlLog, sceneLog: sceneLog, soundLog: soundLog, clock: clock,
     sceneShown: !hidden("lvlscene") && !!getById("lvlscene").children.length,
     sceneText: getById("lvlscene").textContent,
     previewShown: !hidden("preview"), tourHint: !hidden("tourhint"), tourReplay: !hidden("tourreplay"),
@@ -303,6 +307,7 @@ setImmediate(function () { setImmediate(function () {
     })(),
     jbSirens: getById("jb").querySelectorAll(".jb-siren").length,
     jbVariant: getById("jb").getAttribute("data-variant"),
+    jbClasses: getById("jb").querySelectorAll("div").map(function (d) { return d.className; }).join(" "),
     slPaused: document.documentElement.classList.contains("sl-paused"),
     // the stub DOM does not read the HTML, so an element never shown is empty
     lvlStamp: hidden("lvlstamp") || !text("lvlstamp") ? null : text("lvlstamp"),

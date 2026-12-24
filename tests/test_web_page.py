@@ -485,7 +485,7 @@ def _script():
 HARNESS = Path(__file__).resolve().parent / "page_harness.js"
 
 
-def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=None, session=None, clock=None, clock2=None):
+def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=None, session=None, clock=None, clock2=None, motion=False):
     """Run the page's own script in node (stub DOM) on one state; return what it showed.
     store: localStorage at load; keys: keys pressed after the first render, [{key, tag}];
     audio: None (no AudioContext), "run" or "blocked" (a stub AudioContext)."""
@@ -494,8 +494,10 @@ def render(tmp_path, state, query, store=None, keys=None, audio=None, state2=Non
     page_js.write_text(_script())
     state_json.write_text(json.dumps(state))
     env = dict(os.environ, PAGE_STORE=json.dumps(store or {}), PAGE_KEYS=json.dumps(keys or []))
-    for k in ("PAGE_AUDIO", "PAGE_STATE2", "PAGE_SESSION", "PAGE_CLOCK", "PAGE_CLOCK2"):
+    for k in ("PAGE_AUDIO", "PAGE_STATE2", "PAGE_SESSION", "PAGE_CLOCK", "PAGE_CLOCK2", "PAGE_MOTION"):
         env.pop(k, None)
+    if motion:   # turn reduced motion off in the harness
+        env["PAGE_MOTION"] = "1"
     if clock2 is not None:   # and on to this time after the state2 poll
         env["PAGE_CLOCK2"] = str(clock2)
     if clock is not None:   # run timers on a fake clock up to this many ms
@@ -1922,7 +1924,8 @@ def _style_picker(tmp_path, seed, calls):
         re.search(r"^function jailbreakVariant\(.*$", js, re.M).group(0),
         re.search(r"^function seededRng\(.*?\n\}", js, re.S | re.M).group(0),
         re.search(r"^var jbRng = .*;$", js, re.M).group(0),
-        "var jbLastStyle = {};",
+        re.search(r"^var jbBag = .*;$", js, re.M).group(0),
+        re.search(r"^function jbRngInt\(.*$", js, re.M).group(0),
         re.search(r"^function jailbreakStyle\(.*?\n\}", js, re.S | re.M).group(0),
         "var out = " + json.dumps(calls) + ".map(function (k) { var e = {kind: k}; return jailbreakStyle(e, jailbreakVariant(e)); });",
         "console.log(JSON.stringify(out));",
@@ -1934,15 +1937,26 @@ def _style_picker(tmp_path, seed, calls):
 
 
 @node_only
-def test_style_choice_is_random_but_seedable_and_never_twice_in_a_row(tmp_path):
-    calls = ["review_given"] * 30 + ["comment_given"] * 10 + ["closed_with_reason"] * 10 + ["merged_after_review"] * 3
+def test_style_choice_is_a_seedable_shuffle_bag(tmp_path):
+    calls = ["review_given"] * 30 + ["comment_given"] * 12 + ["closed_with_reason"] * 10 + ["merged_after_review"] * 3
     a, b = _style_picker(tmp_path, 7, calls), _style_picker(tmp_path, 7, calls)
     assert a == b                                    # same seed, same picks
     assert _style_picker(tmp_path, 8, calls) != a    # another seed, other picks
-    keys = a[:40]
-    assert set(keys) == {"fly", "drop", "note"} and all(x != y for x, y in zip(keys, keys[1:]))
-    assert set(a[40:50]) == {"stamp", "seal"} and all(x != y for x, y in zip(a[40:50], a[41:50]))
-    assert a[50:] == ["main"] * 3                    # a merge has one style
+    keys, closes = a[:42], a[42:52]                  # reviews and comments share the "key" bag
+    for seq, styles in ((keys, {"fly", "drop", "note"}), (closes, {"stamp", "seal"})):
+        n = len(styles)
+        cycles = [seq[i:i + n] for i in range(0, len(seq), n)]
+        assert all(set(c) == styles for c in cycles)                  # each style once per cycle
+        assert all(x != y for x, y in zip(seq, seq[1:]))              # never back to back, also across a refill
+    assert a[52:] == ["main"] * 3                    # a merge has one style
+    # many seeds: the refill rule holds, and the order is really random
+    orders = set()
+    for seed in range(40):
+        seq = _style_picker(tmp_path, seed, ["review_given"] * 30)
+        assert all(x != y for x, y in zip(seq, seq[1:])), seed
+        assert all(set(seq[i:i + 3]) == {"fly", "drop", "note"} for i in range(0, 30, 3)), seed
+        orders.add(tuple(seq[:3]))
+    assert len(orders) == 6   # every order of three styles comes up
     # unseeded: Math.random, still one of the styles
     assert set(_style_picker(tmp_path, None, ["review_given"] * 5)) <= {"fly", "drop", "note"}
 
@@ -1961,6 +1975,70 @@ def test_every_style_plays_with_the_same_banner_stamp_and_no_sirens(tmp_path, ki
         seen.append((r[4], page["jbTitle"], page["jbStamp"], page["jbBadge"]))
     assert {x[0] for x in seen} == set(styles)
     assert len({x[1:] for x in seen}) == 1   # title, stamp and badge never depend on the style
+
+
+def _frames(anim):
+    """{percent: declarations} of one @keyframes block (a "0%,8%" stop counts for each)."""
+    body = re.search(r"@keyframes " + anim + r"\{(.*?)\n\}", PAGE, re.S).group(1)
+    out = {}
+    for m in re.finditer(r"([\d%,]+)\{([^}]*)\}", body):
+        for p in m.group(1).split(","):
+            out[int(p.strip().rstrip("%"))] = m.group(2)
+    return out
+
+
+def _rot(decl):
+    m = re.search(r"rotate\((-?\d+)deg\)", decl)
+    return int(m.group(1)) if m else None
+
+
+def test_chain_is_beside_the_key_and_gone_before_the_key_turns():
+    # not inside the turning key: no pseudo-element on .jb-key, its own element
+    assert ".jb-key::before" not in PAGE and ".jb-key::after" not in PAGE
+    assert re.search(r'if \(sty === "drop"\) stage\.appendChild\(el\("div", "jb-chain"\)\)', PAGE)
+    assert not re.search(r"\.jb-chain\{[^}]*rotate", PAGE)
+    key, chain = _frames("jb-key-drop"), _frames("jb-chain-drop")
+    assert all("rotate" not in d for d in chain.values())   # the chain never turns
+    stops = sorted(p for p in key if _rot(key[p]) is not None)
+    start = _rot(key[stops[0]])
+    turn = next(p for p in stops if _rot(key[p]) != start)   # first stop with another angle
+    hold = max(p for p in stops if p < turn)                 # the last upright stop: the turn starts here
+    gone = min(p for p, d in chain.items() if p > 14 and "opacity:0" in d)
+    assert gone < hold < turn
+    # and it stays gone: every chain stop from there on is opacity 0, scaled away
+    assert all("opacity:0" in chain[p] and "scaleY(0)" in chain[p] for p in chain if p >= gone)
+    assert 100 in chain
+    # reduced motion: no chain at all
+    red = PAGE[PAGE.index("@media (prefers-reduced-motion:reduce){"):]
+    assert ".jb-chain{display:none}" in red
+
+
+@node_only
+def test_chain_element_only_in_the_drop_style(tmp_path):
+    for seed in range(8):
+        s = _fixture()
+        s["feed"][0].update(kind="review_given")
+        page = render(tmp_path, s, NOW_DURING + "&jbseed=" + str(seed), keys=[{"key": "j"}], clock=500)
+        style = page["jbLog"][0][4]
+        assert ("jb-chain" in page["jbClasses"]) == (style == "drop"), style
+
+
+@node_only
+def test_unlock_scene_slides_and_clanks_each_door_only_with_sound_on(tmp_path):
+    s = _fixture()
+    on = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}], audio="run", state2=_level_up(s), motion=True)
+    slides = [x for x in on["soundLog"] if x[0] == "slide"]
+    clanks = [x for x in on["soundLog"] if x[0] == "clank"]
+    assert len(slides) == 5 and len(clanks) == 5
+    assert len({x[1] for x in slides}) == 5   # each door a little different
+    assert on["soundLog"][:2] == [["slide", slides[0][1]], ["clank"]]   # slide, then the clank as it stops
+    off = render(tmp_path, s, NOW_DURING, audio="run", state2=_level_up(s), motion=True)
+    assert off["sceneShown"] is True and off["soundLog"] == []
+    # reduced motion: the doors are already open, one clank only
+    red = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}], audio="run", state2=_level_up(s))
+    assert red["soundLog"] == [["clank"]]
+    # the slide fits the door's CSS slide, and the scene stays 7 s
+    assert re.search(r"LVL_SLIDE_S = 0\.4", PAGE) and re.search(r"LVL_SCENE_MS = 7000", PAGE)
 
 
 def test_styles_keep_one_length_and_the_same_end_frame():
@@ -2105,7 +2183,7 @@ def test_level_up_clanks_only_with_sound_on_and_not_on_the_final_screen(tmp_path
     loud = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}], audio="run", state2=_level_up(s))
     freqs = [f for o in loud["audio"]["osc"] for f in o["freqs"]]
     assert loud["sceneShown"] is True and 220 in freqs and 110 in freqs and 330 in freqs
-    assert freqs.count(220) == 5 and 1568 in freqs   # one clank per door, then the chime
+    assert freqs.count(220) == 1 and 1568 in freqs   # reduced motion (the harness): one clank, then the chime
     quiet = render(tmp_path, s, NOW_DURING, audio="run", state2=_level_up(s))
     assert quiet["sceneShown"] is True and quiet["audio"]["created"] == 0
     fin = _after()

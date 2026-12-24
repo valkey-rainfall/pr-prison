@@ -469,8 +469,9 @@ length, with the same warden: a review or comment is **Key handed over** (the
 warden's key opens the PR's cell), a close is **Case closed** (a stamp on the
 PR's case file), blocked or sent to TSC is a notice pinned to a board, and a
 kind the page does not know gets a general **Next step** stamp. The kinds
-that happen most have more than one style, picked at random (never the same
-one twice in a row): a review or comment gets its key thrown over, lowered on
+that happen most have more than one style, picked from a shuffle bag: every
+style plays once, in random order, before any style plays again, and a new
+round never starts with the style that just played: a review or comment gets its key thrown over, lowered on
 a chain, or out of a review note; a close gets a rubber stamp or a ribbon and
 seal. Only the way the key or stamp arrives changes: the length, words and
 glow stay the same, and the sirens stay with a merge. `?jbseed=<n>` makes the
@@ -495,7 +496,8 @@ as a dashed amber button until then. To share the sound over Zoom, tick
 
 When the group's level rises while the page is open, an unlock scene plays
 for about 7 s: the block sign, five cell doors that open one after another
-(a clank for each when sound is on), the lights, then **CELL BLOCK X
+(with sound on, each slides open with a low rattle, a little different per
+door, and clanks when it stops; with reduced motion, one clank), the lights, then **CELL BLOCK X
 UNLOCKED** with an **UNLOCKED** stamp in the prison theme, or **LEVEL N
 REACHED** with **LEVEL UP** in the plain theme. It is for the group only: no
 names and no numbers per person. After it, the level panel shows "Level N
