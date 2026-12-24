@@ -2452,6 +2452,8 @@ def test_tap_or_esc_skips_the_crowd_to_the_fade_and_line(tmp_path, skip):
     assert pr["cut"] is True and pr["n"] == 250 and pr["left"] == 3000
     starts = [r[0] for r in page["sceneLog"]]
     assert page["lvlLog"][-1][0] - starts[1] == 6000 + 3000   # skipped: 0.8 s to black, 2 s of the line (whole ticks)
+    # the scene takes taps only while there is something to skip
+    assert ".lvl-scene.crowd-done,.lvl-scene.crowd-cut{pointer-events:none}" in PAGE
 
 
 @node_only
