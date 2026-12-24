@@ -2003,10 +2003,14 @@ def test_chain_is_beside_the_key_and_gone_before_the_key_turns():
     start = _rot(key[stops[0]])
     turn = next(p for p in stops if _rot(key[p]) != start)   # first stop with another angle
     hold = max(p for p in stops if p < turn)                 # the last upright stop: the turn starts here
-    gone = min(p for p, d in chain.items() if p > 14 and "opacity:0" in d)
+    zero = re.compile(r"opacity:0(?![.\d])")
+    gone = min(p for p, d in chain.items() if p > 14 and zero.search(d))
     assert gone < hold < turn
     # and it stays gone: every chain stop from there on is opacity 0, scaled away
-    assert all("opacity:0" in chain[p] and "scaleY(0)" in chain[p] for p in chain if p >= gone)
+    assert all(zero.search(chain[p]) and "scaleY(0)" in chain[p] for p in chain if p >= gone)
+    # the quarter turn into the lock takes about 200-250 ms of the 3.45 s
+    assert 200 <= (turn - hold) / 100 * 3450 <= 260, (hold, turn)
+    assert _rot(key[turn]) == -360 and 54 in key and _rot(key[54]) == -270   # same lock turn as the other styles
     assert 100 in chain
     # reduced motion: no chain at all
     red = PAGE[PAGE.index("@media (prefers-reduced-motion:reduce){"):]
@@ -2039,6 +2043,29 @@ def test_unlock_scene_slides_and_clanks_each_door_only_with_sound_on(tmp_path):
     assert red["soundLog"] == [["clank"]]
     # the slide fits the door's CSS slide, and the scene stays 7 s
     assert re.search(r"LVL_SLIDE_S = 0\.4", PAGE) and re.search(r"LVL_SCENE_MS = 7000", PAGE)
+
+
+def test_door_slide_sound_has_no_short_loop_and_a_smooth_wobble():
+    js = _script()
+    noise = re.search(r"^function sndNoise\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "SND_NOISE_S" in noise and re.search(r"var SND_NOISE_S = 1;", js)
+    slide = re.search(r"^function sndDoorSlide\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "sndNoise()" in slide and "sndSteps" not in slide   # the shared helper, not a side effect
+    assert ".loop" not in slide                                  # the 1 s noise outlasts the 0.4 s slide: no loop buzz
+    assert "setValueAtTime(" in slide and "for (" not in slide   # no stepped cutoff
+    assert slide.count("sndWobble(") == 2                         # filter and rumble wobble, both smooth sines
+    wob = re.search(r"^function sndWobble\(.*?\n\}", js, re.S | re.M).group(0)
+    assert 'lfo.type = "sine"' in wob and "sndNodes.push(lfo)" in wob and "lfo.stop(t1)" in wob
+
+
+@node_only
+def test_door_slide_wobbles_are_scheduled_and_stopped(tmp_path):
+    s = _fixture()
+    on = render(tmp_path, s, NOW_DURING, keys=[{"key": "s"}], audio="run", state2=_level_up(s), motion=True)
+    oscs = on["audio"]["osc"]
+    sines = [o for o in oscs if o["type"] == "sine"]
+    assert len(sines) == 10 and sorted({o["freqs"][0] for o in sines}) == [5, 7]   # two wobbles per door
+    assert all(o["type"] in ("square", "sine") for o in oscs)
 
 
 def test_styles_keep_one_length_and_the_same_end_frame():
