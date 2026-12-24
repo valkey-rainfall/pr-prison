@@ -186,8 +186,13 @@ html.final .lvl-scene{display:none}
   box-shadow:0 0 0 0.15rem rgba(94,200,232,0.35),0 0.6rem 1.6rem rgba(0,0,0,0.6)}
 .crowd-words{display:flex;flex-direction:column;align-items:center;gap:0.3rem}
 .lvl-scene.with-crowd .lvl-title{font-size:2.2rem}
-.lvl-scene.with-crowd .lvl-bigstamp{position:relative;left:auto;top:auto;margin:0.3rem 0;width:auto;padding:0.15rem 1.3rem;
-  font-size:2.6rem;border-width:0.35rem}
+/* the stamp slams in inside the plate: it never grows past its own size and
+   tilts only a little, and its margin leaves room for the tilt, so it never
+   reaches past the plate onto the doors, the words or the crowd */
+.lvl-scene.with-crowd .lvl-bigstamp{position:relative;left:auto;top:auto;margin:0.7rem 0;width:auto;padding:0.15rem 1.3rem;
+  font-size:2.6rem;border-width:0.35rem;transform:rotate(-3deg) scale(1);animation-name:crowd-slam}
+@keyframes crowd-slam{0%{opacity:0;transform:rotate(-3deg) scale(1)}60%{opacity:1;transform:rotate(-3deg) scale(0.9)}
+  100%{opacity:1;transform:rotate(-3deg) scale(0.95)}}
 .crowd-black{position:absolute;inset:0;background:#000;opacity:0}
 .crowd-cut .crowd-black{animation:lvl-light 0.8s linear forwards}
 .crowd-line{position:absolute;left:0;right:0;bottom:4vh;text-align:center;font-size:2rem;font-weight:900;
@@ -869,6 +874,7 @@ html.final .sndbtn{display:none}
   .lvl-door{transform:translateY(-100%)}
   .lvl-light{opacity:1}
   .lvl-bigstamp{opacity:1;transform:rotate(-7deg)}
+  .lvl-scene.with-crowd .lvl-bigstamp{transform:rotate(-3deg) scale(0.95)}
   /* the crowd is one still frame at the gate (drawn once), with its line */
   .crowd-line{opacity:1}
 }
