@@ -2067,6 +2067,7 @@ function crowdSpawn(sim, i) {
   else if (sim.style === "ladder") { b.y = g.top + 0.3 * g.fh; b.intro = 0.4; b.drop = true; b.ladder = true; }
   else b.y += (rng() - 0.5) * g.gap * 0.4;
   b.x0 = b.x;
+  b.inIntro = b.intro > 0;   // a second one out in this same step sees its way down as taken
   b.wob = rng() * 6.283;
   b.dur = (g.exitX - b.x0) / g.speed;   // all run at one speed, so the gaps between them hold
   return b;
