@@ -2487,6 +2487,17 @@ def test_crowd_still_frame_fits_every_figure(tmp_path):
     assert res[0]["L"]["k"] == 1   # a small crowd stands at the runner's own size
 
 
+def test_crowd_stamp_slams_in_without_growing_past_the_plate():
+    # with a crowd the stamp sits in the plate under the doors; the normal
+    # slam (from scale 2.4) would cover the doors, the words and the crowd
+    rule = re.search(r"\.lvl-scene\.with-crowd \.lvl-bigstamp\{([^}]*)\}", PAGE).group(1)
+    assert "animation-name:crowd-slam" in rule and "margin:0.7rem 0" in rule
+    frames = re.search(r"@keyframes crowd-slam\{(.*?)\}\}", PAGE, re.S).group(1)
+    scales = [float(x) for x in re.findall(r"scale\(([\d.]+)\)", frames)]
+    tilts = [abs(float(x)) for x in re.findall(r"rotate\((-?[\d.]+)deg\)", frames)]
+    assert len(scales) == 3 and max(scales) <= 1 and max(tilts) <= 3, (scales, tilts)
+
+
 @node_only
 def test_crowd_words_never_say_escaped_and_the_crowd_has_no_sirens(tmp_path):
     res = _crowd_fn(tmp_path, "[1, 250].map(function (n) { skin = 'plain'; var a = crowdWords(n); skin = 'prison'; return [a, crowdWords(n)]; })")
