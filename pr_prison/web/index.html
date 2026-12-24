@@ -166,6 +166,33 @@ html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflo
   opacity:0;transform:rotate(-12deg) scale(2.4);animation:lvl-slam 0.5s ease-out 3.8s forwards}
 html.sl-paused .lvl-scene,html.sl-paused .lvl-scene *{animation-play-state:paused}
 html.final .lvl-scene{display:none}
+/* Unlock crowd (preview, ?jailbreak=tour&crowd=on only): after the doors
+   open, one small pixel figure per PR with a clear next step walks out in
+   waves across the yard and out of the gate on the right. Every PR is the
+   same figure (no kind, no person). Only transform and opacity move. The
+   scene is 10 s with a crowd (lvl-fade runs over the scene's own length). */
+.lvl-scene.with-crowd{justify-content:flex-start;padding-top:5vh;gap:1rem}
+.lvl-scene.with-crowd .lvl-cell{height:8.5rem}
+.lvl-scene.with-crowd .lvl-bigstamp{top:36%}
+.crowd-yard{position:absolute;left:0;right:0;bottom:3vh;height:max(15vh,8.2rem);
+  border-top:0.25rem solid #4c5870;background:linear-gradient(180deg,rgba(37,45,60,0.85) 0%,rgba(21,27,38,0.9) 100%)}
+.crowd-gate{position:absolute;right:3vw;bottom:0;width:4.5rem;height:115%;border:0.3rem solid #8a98b0;border-bottom:none;
+  border-radius:2.2rem 2.2rem 0 0;background:rgba(255,236,170,0.12)}
+.crowd-fig{position:absolute;bottom:0.4rem;display:flex;flex-direction:column;align-items:center;opacity:0;
+  animation:crowd-walk 3.4s linear both}
+.crowd-px{position:relative;width:0.6rem;height:0.85rem;margin-top:0.5rem;background:#d8e1ee;border-radius:0.1rem}
+.crowd-px::before{content:"";position:absolute;left:0.08rem;top:-0.5rem;width:0.44rem;height:0.44rem;background:#f0c89c}
+.crowd-px::after{content:"";position:absolute;left:0.05rem;bottom:-0.4rem;width:0.18rem;height:0.4rem;background:#8a98b0;
+  box-shadow:0.32rem 0 0 #8a98b0}
+.crowd-tag{margin-top:0.45rem;padding:0 0.15rem;border-radius:0.15rem;background:#ff7e1a;color:#15120a;
+  font-size:0.55rem;font-weight:900;line-height:1.25;white-space:nowrap}
+.crowd-more{position:absolute;right:calc(3vw + 5rem);bottom:calc(100% + 0.4rem);padding:0.15rem 0.6rem;border-radius:0.3rem;
+  background:#f2c230;color:#15120a;font-size:1.1rem;font-weight:900;opacity:0;animation:lvl-light 0.5s ease-out 5.6s forwards}
+.crowd-line{position:absolute;left:0;right:0;bottom:calc(3vh + max(15vh,8.2rem) + 1rem);text-align:center;font-size:2rem;font-weight:900;
+  letter-spacing:0.08em;color:#fff5d6;text-shadow:0 0 1rem var(--lvl),0 3px 0 #10151f;opacity:0;
+  animation:lvl-light 0.6s ease-out 8.2s forwards}
+@keyframes crowd-walk{0%{transform:translateX(-66vw);opacity:0}6%{opacity:1}88%{transform:translateX(0);opacity:1}
+  100%{transform:translateX(9vw);opacity:0}}
 @keyframes lvl-fade{0%{opacity:0}6%{opacity:1}92%{opacity:1}100%{opacity:0}}
 @keyframes lvl-door{0%{transform:translateY(0)}100%{transform:translateY(-100%)}}
 @keyframes lvl-light{0%{opacity:0}100%{opacity:1}}
@@ -839,6 +866,8 @@ html.final .sndbtn{display:none}
   .lvl-door{transform:translateY(-100%)}
   .lvl-light{opacity:1}
   .lvl-bigstamp{opacity:1;transform:rotate(-7deg)}
+  /* the crowd holds still at the gate */
+  .crowd-fig,.crowd-more,.crowd-line{opacity:1;transform:none}
 }
 </style>
 </head>
@@ -1879,9 +1908,9 @@ function renderLevel(vm, s, ph) {
 function showLevelUp() {
   if (lvlPending === null || jbPlaying || jbQueue.length || lvlScene) return;
   if (state && finalShown(state)) { lvlPending = null; return; }
-  var level = lvlPending;
-  lvlPending = null;
-  showLevelScene(level);
+  var level = lvlPending, crowd = lvlPendingCrowd;
+  lvlPending = null; lvlPendingCrowd = null;
+  showLevelScene(level, crowd);
 }
 function lvlStampWord() { return skin === "prison" ? "UNLOCKED" : "LEVEL UP"; }
 function showLevelStamp(level) {
@@ -1908,7 +1937,58 @@ function lvlSceneWords(level) {
 var LVL_SCENE_MS = 7000, LVL_SCENE_REDUCED_MS = 5000, LVL_TICK_MS = 250, LVL_DOORS = 5;
 // lvlScene: the scene on screen, {level, left (ms still to show), timer}, or null
 var lvlScene = null;
-function showLevelScene(level) {
+// ---- unlock crowd (preview) ----
+// Only ?jailbreak=tour&crowd=on shows it; the live room and world screens
+// stay as they are until the owner approves (lvlPendingCrowd is only set by
+// the tour). One figure per PR that got a clear next step in the window so
+// far (state: windows.<w>.moved_prs, [[number, at]]), PRs added since the
+// previous unlock first, then the rest; at most CROWD_CAP figures and a
+// "+N more" sign. No kind is read, so every outcome is the same figure.
+function crowdPreviewOn() { return !!jbTour && params.get("crowd") === "on"; }
+// Three lanes that do not overlap; in one lane two figures leave at least
+// 3 x CROWD_SLOT_S apart (about 40 px at 1280 wide), so the tags stay apart.
+// shortcut: on narrow screens (768 wide) tags in one lane can touch while
+// walking, and the still frame (20 columns, about 48rem) is cut off at the
+// left; upgrade to more lanes if the owner wants the crowd on small screens.
+var CROWD_CAP = 60, CROWD_WAVE = 12, CROWD_SCENE_MS = 10000, CROWD_START_S = 3, CROWD_WAVE_S = 0.7,
+  CROWD_SLOT_S = 0.05, CROWD_WALK_S = 3.4, CROWD_LANES = 3;
+var lvlPendingCrowd = null;
+function crowdFromMoved(moved, sinceIso, cap) {
+  var list = (moved || []).filter(function (x) { return x && x[0] !== null && x[0] !== undefined; })
+    .map(function (x) { return {n: x[0], at: x[1] || ""}; });
+  var fresh = list.filter(function (p) { return !sinceIso || p.at > sinceIso; });
+  var older = list.filter(function (p) { return sinceIso && p.at <= sinceIso; }).reverse();   // newest first
+  var order = fresh.map(function (p) { return {n: p.n, fresh: true}; })
+    .concat(older.map(function (p) { return {n: p.n, fresh: false}; }));
+  var c = Math.max(0, cap === undefined ? CROWD_CAP : cap);
+  return {total: order.length, shown: order.slice(0, c), more: Math.max(0, order.length - c)};
+}
+function crowdWords(total) {
+  var prs = total === 1 ? " PR" : " PRs";
+  return skin === "prison" ? total + prs + " walked out of holding" : total + prs + " moved forward";
+}
+// The walk of figure i: waves of CROWD_WAVE, each wave CROWD_WAVE_S after the
+// one before, from CROWD_START_S (the last door is open at 3.0 s).
+function crowdDelay(i) { return CROWD_START_S + Math.floor(i / CROWD_WAVE) * CROWD_WAVE_S + (i % CROWD_WAVE) * CROWD_SLOT_S; }
+function buildCrowd(host, crowd) {
+  var yard = el("div", "crowd-yard"), still = reduced();
+  yard.appendChild(el("div", "crowd-gate"));
+  crowd.shown.forEach(function (p, i) {
+    var f = el("div", "crowd-fig");
+    // all walk to the gate; when still (reduced motion) they stand in
+    // columns of CROWD_LANES to the left of the gate
+    f.style.left = "calc(88vw - 4.5rem - " + (still ? Math.floor(i / CROWD_LANES) * 2.4 : 0) + "rem)";
+    f.style.bottom = (0.3 + (i % CROWD_LANES) * 2.5) + "rem";
+    f.style.animationDelay = crowdDelay(i).toFixed(2) + "s";
+    f.appendChild(el("div", "crowd-px"));
+    f.appendChild(el("span", "crowd-tag", "#" + p.n));
+    yard.appendChild(f);
+  });
+  if (crowd.more) yard.appendChild(el("div", "crowd-more", "+" + crowd.more + " more"));
+  host.appendChild(yard);
+  host.appendChild(el("div", "crowd-line"));
+}
+function showLevelScene(level, crowd) {
   // a stamp from the scene before (a second level right after) goes first,
   // with its timer, so that timer cannot cut this scene short
   hideLevelUp();
@@ -1934,7 +2014,11 @@ function showLevelScene(level) {
   host.appendChild(el("div", "lvl-title"));
   host.appendChild(el("div", "lvl-sign-sub lvl-note"));
   host.appendChild(el("div", "lvl-bigstamp"));
-  lvlScene = {level: level, left: reduced() ? LVL_SCENE_REDUCED_MS : LVL_SCENE_MS, timer: null};
+  host.classList.toggle("with-crowd", !!crowd);
+  host.style.animationDuration = crowd ? CROWD_SCENE_MS / 1000 + "s" : "";
+  if (crowd) buildCrowd(host, crowd);
+  lvlScene = {level: level, crowd: crowd || null, timer: null,
+    left: reduced() ? LVL_SCENE_REDUCED_MS : crowd ? CROWD_SCENE_MS : LVL_SCENE_MS};
   fillLevelScene();
   host.classList.remove("hidden");
   if (!document.hidden) playLevelSound();   // a hidden tab would hear it before seeing it
@@ -1950,6 +2034,8 @@ function fillLevelScene() {
   });
   var sub = host.querySelector(".lvl-sign-sub");
   if (sub) sub.textContent = w.sub;
+  var line = host.querySelector(".crowd-line");
+  if (line && lvlScene.crowd) line.textContent = crowdWords(lvlScene.crowd.total);
 }
 // A plain timer that counts only while the tab is shown, so a hidden tab
 // does not lose the scene (its CSS animations pause too, with sl-paused).
@@ -1962,6 +2048,9 @@ function lvlSceneTick() {
     stopLevelScene();
     showLevelStamp(level);
     pumpJailbreak();   // outcomes that arrived during the scene
+    if (tourRunning && tourCrowdNext && lvlPending === null) {   // the tour's second, bigger crowd
+      lvlPending = tourCrowdNext.level; lvlPendingCrowd = tourCrowdNext.crowd; tourCrowdNext = null;
+    }
     showLevelUp();     // or a further level reached during it
   }, LVL_TICK_MS);
 }
@@ -2333,6 +2422,7 @@ var jbDemoCursor = 0, jbAutoPending = params.get("jailbreak") === "demo" || para
 // ?jailbreak=tour: one sample of every celebration (see startTour)
 // tourStamp: the tour still ends with the level stamp (false when no level is shown)
 var jbTour = params.get("jailbreak") === "tour", tourRunning = false, tourWaiting = false, tourStamp = false;
+var tourCrowdNext = null;   // ?crowd=on: the tour's second unlock, {level, crowd}
 
 function safeAvatarUrl(u) {
   if (typeof u !== "string" || !u) return "";
@@ -3235,9 +3325,27 @@ function startTour() {
   // (with no level, endJailbreak ends the tour after the last sample)
   tourStamp = lv !== null;
   if (tourStamp) lvlPending = lv;
+  // ?crowd=on: two unlocks, a small crowd and then a big one (sample PRs)
+  if (tourStamp && crowdPreviewOn()) {
+    var c = tourCrowds();
+    lvlPendingCrowd = c[0];
+    tourCrowdNext = {level: lv + 1, crowd: c[1]};
+  }
+}
+// Sample crowds for the tour: 14 PRs at the first unlock (6 new since the
+// unlock before), 90 at the next (76 new): 60 figures and "+30 more". The
+// numbers (#0101 up) are clearly not real PRs.
+var TOUR_CROWD_SIZES = [[14, 8], [90, 14]];
+function tourCrowds() {
+  var moved = [];
+  for (var i = 0; i < 90; i++) moved.push(["0" + (101 + i), "2026-12-11T19:" + ("0" + Math.floor(i / 2)).slice(-2) + ":00Z"]);
+  return TOUR_CROWD_SIZES.map(function (x) {
+    var m = moved.slice(0, x[0]);
+    return crowdFromMoved(m, m[x[1] - 1][1] + "x");   // after the x[1]-th PR: the ones since are new
+  });
 }
 function endTour() {
-  tourRunning = false; tourWaiting = false; tourStamp = false;
+  tourRunning = false; tourWaiting = false; tourStamp = false; tourCrowdNext = null;
   clearTimeout(tourTry);
   $("tourhint").classList.add("hidden");
   if (state) renderHeader(); else $("preview").classList.add("hidden");

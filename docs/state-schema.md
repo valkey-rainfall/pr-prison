@@ -125,6 +125,11 @@ windows.<room|test_room|global|pre_meeting>:
                         any PR, assigned or not (monotonic). by_kind,
                         assigned_*, open_at_start and courts
                         are primary-repo numbers too
+  moved_prs             [[number, at], ...]: the primary-repo PRs counted in
+                        prs_with_outcome, each with the time of its first
+                        counted outcome, oldest first (ties by number).
+                        No kind and no login, on purpose (the unlock
+                        crowd preview shows every PR the same way)
   by_kind               {merged_after_review, review_given,
                          comment_given, closed_with_reason,
                          blocked_with_reason, sent_to_tsc}: the first

@@ -477,6 +477,30 @@ def test_points_count_every_pr_but_assigned_numbers_only_assigned(tmp_path):
     assert sum(room["courts"]["now"].values()) == 5  # PRs 1 and 3-6 still open
 
 
+def test_moved_prs_lists_the_counted_primary_prs_in_time_order(tmp_path):
+    # The crowd preview's source: one [number, first counted at] per PR
+    # behind prs_with_outcome, oldest first; no kind, no login.
+    clock = Clock(m(60))
+    gql, rest, c = make(tmp_path, clock, ASSIGN)
+    seed(gql)
+    gql.open[4] = gql.updated[4] = raw_pr(4, reviews=[("reviewer-x", "APPROVED", 20)])
+    gql.open[6] = gql.updated[6] = raw_pr(6, reviews=[("reviewer-z", "CHANGES_REQUESTED", 25)])
+    seed_docs(gql)  # a secondary-repo review: not in the primary list
+    state = c.poll(force_full=True)
+    room = state["windows"]["room"]
+    moved = room["moved_prs"]
+    assert len(moved) == room["prs_with_outcome"] == 4
+    assert sorted(n for n, _ in moved) == [1, 2, 4, 6]
+    assert [at for _, at in moved] == sorted(at for _, at in moved)
+    assert all(isinstance(n, int) and len(x) == 2 for x in moved for n in x[:1])
+    text = json.dumps(moved)
+    assert "reviewer" not in text and "login" not in text
+    # the same rule in every window that counts outcomes
+    for name, w in state["windows"].items():
+        if isinstance(w, dict) and "prs_with_outcome" in w:
+            assert len(w["moved_prs"]) == w["prs_with_outcome"], name
+
+
 def test_room_scope_assigned_counts_only_assigned_open_prs(tmp_path):
     # room_scope: assigned brings back the assigned-only room courts. Points,
     # levels and the assigned numbers are the same in both scopes.
