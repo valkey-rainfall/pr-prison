@@ -696,8 +696,15 @@ html.final .sndbtn{display:none}
    changes. The length (3.45 s), the door, the tag, the glow, the banner and
    the stamp words stay the same, so no style is a smaller moment. */
 .jb-overlay[data-style="drop"] .jb-key{animation-name:jb-key-drop}
-.jb-overlay[data-style="drop"] .jb-key::before{content:"";position:absolute;left:1.05rem;bottom:2.2rem;width:0.3rem;
-  height:60rem;background:repeating-linear-gradient(180deg,#c9d4e6 0 0.5rem,transparent 0.5rem 0.8rem)}
+/* The chain is its own element beside the key, never inside it, so it does
+   not turn with the key. It hangs still from the top, follows the key down,
+   then pulls up and fades; it is gone (opacity 0) at 42%, before the key
+   starts to turn at 44%, and stays gone. Its bottom sits 3.9rem above the
+   key's, just inside the key's ring while the key hangs ring up. */
+.jb-chain{position:absolute;top:-30%;left:calc(14% + 7.4rem + 3.1rem);width:0.3rem;z-index:6;opacity:0;
+  bottom:calc(17% + 35.9rem);transform-origin:50% 0;
+  background:repeating-linear-gradient(180deg,#c9d4e6 0 0.5rem,transparent 0.5rem 0.8rem);
+  animation:jb-chain-drop 3.45s linear forwards}
 .jb-overlay[data-style="note"] .jb-key{animation-name:jb-key-note}
 .jb-note{position:absolute;left:60%;bottom:calc(17% + 0.4rem);width:7rem;height:5rem;z-index:5;padding:0.45rem 0.6rem;
   background:#f4f1e6;border-radius:0.25rem;box-shadow:0 0.4rem 1rem rgba(0,0,0,0.5);color:#2a1e08;
@@ -709,14 +716,26 @@ html.final .sndbtn{display:none}
   background:radial-gradient(circle at 40% 30%,#d8453a 0%,#a3221a 60%,#7a1410 100%)}
 .jb-file-ribbon{position:absolute;top:-3px;bottom:-3px;right:4.75rem;width:1.5rem;background:#b3261e;
   transform-origin:50% 0;transform:scaleY(0);animation:jb-ribbon 3.45s linear forwards}
+/* the key hangs by its ring, ring up (rotate -270deg), and does not turn
+   until 44%; then a quarter turn into the lock (-360deg at 46%), and the
+   same lock turn as every key style (54%) */
 @keyframes jb-key-drop{
-  0%,8%{left:calc(14% + 7.4rem);bottom:calc(17% + 32rem);transform:rotate(-90deg);opacity:0}
+  0%,8%{left:calc(14% + 7.4rem);bottom:calc(17% + 32rem);transform:rotate(-270deg);opacity:0}
   14%{opacity:1}
-  32%{left:calc(14% + 7.4rem);bottom:calc(17% + 5.4rem);transform:rotate(-90deg)}
-  38%{bottom:calc(17% + 6.8rem);transform:rotate(-120deg)}
+  32%{left:calc(14% + 7.4rem);bottom:calc(17% + 5.4rem);transform:rotate(-270deg)}
+  38%{bottom:calc(17% + 6.8rem);transform:rotate(-270deg)}
+  44%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:1}
   46%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-360deg) scale(1);opacity:1}
   54%,62%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:1}
   72%,100%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:0}
+}
+@keyframes jb-chain-drop{
+  0%,8%{bottom:calc(17% + 35.9rem);opacity:0;transform:scaleY(1)}
+  14%{opacity:1}
+  32%{bottom:calc(17% + 9.3rem);opacity:1;transform:scaleY(1)}
+  36%{bottom:calc(17% + 10.2rem);opacity:1;transform:scaleY(1)}
+  38%{bottom:calc(17% + 10.7rem);opacity:1;transform:scaleY(0.6)}
+  42%,100%{bottom:calc(17% + 10.7rem);opacity:0;transform:scaleY(0)}
 }
 @keyframes jb-key-note{
   0%,38%{left:calc(14% + 10.5rem);bottom:calc(17% + 2rem);transform:rotate(0deg) scale(0.4);opacity:0}
@@ -813,6 +832,7 @@ html.final .sndbtn{display:none}
   .jb-file-stamp{opacity:1;transform:rotate(-12deg)}
   .jb-notice{opacity:1;transform:none}
   .jb-note{display:none}
+  .jb-chain{display:none}
   .jb-file-ribbon{transform:scaleY(1)}
   /* the unlock scene holds still on its last frame */
   .lvl-scene{opacity:1}
@@ -1904,8 +1924,9 @@ function showLevelScene(level) {
   var cells = el("div", "lvl-cells");
   for (var i = 0; i < LVL_DOORS; i++) {
     var c = el("div", "lvl-cell"), light = el("div", "lvl-light"), door = el("div", "lvl-door");
-    // doors open one after another, 1.0 s to 2.6 s, each light right after
-    door.style.animation = "lvl-door 0.6s ease-in " + (1 + i * 0.4).toFixed(1) + "s forwards";
+    // doors slide open one after another (0.4 s each, from 1.0 s to 3.0 s, in
+    // time with sndDoorSlide), each light right after
+    door.style.animation = "lvl-door " + LVL_SLIDE_S + "s ease-in " + (1 + i * 0.4).toFixed(1) + "s forwards";
     light.style.animation = "lvl-light 0.5s ease-out " + (1.4 + i * 0.4).toFixed(1) + "s forwards";
     c.appendChild(light); c.appendChild(door); cells.appendChild(c);
   }
@@ -2354,13 +2375,26 @@ function seededRng(seed) {
   };
 }
 var jbRng = params.get("jbseed") !== null && params.get("jbseed") !== "" ? seededRng(params.get("jbseed")) : Math.random;
-var jbLastStyle = {};
+// A shuffle bag per variant: every style plays once, in random order, before
+// any style plays again. When the bag is refilled, its first style is never
+// the one that just played. The bag is per variant (what is seen), so a
+// review and a comment, which share "key handed over", share one bag.
+var jbBag = {}, jbLastStyle = {};
+function jbRngInt(n) { return Math.min(n - 1, Math.floor(jbRng() * n)); }
 function jailbreakStyle(e, v) {
   var list = JB_STYLES[v];
   if (!list) return "main";
   if (e && e.jbStyle && list.indexOf(e.jbStyle) >= 0) return e.jbStyle;   // the tour picks its own
-  var opts = list.filter(function (x) { return x !== jbLastStyle[v]; });
-  var pick = opts[Math.min(opts.length - 1, Math.floor(jbRng() * opts.length))];
+  var bag = jbBag[v];
+  if (!bag || !bag.length) {
+    bag = list.slice();
+    for (var i = bag.length - 1; i > 0; i--) { var j = jbRngInt(i + 1), x = bag[i]; bag[i] = bag[j]; bag[j] = x; }
+    if (bag.length > 1 && bag[0] === jbLastStyle[v]) {
+      var k = 1 + jbRngInt(bag.length - 1), y = bag[0]; bag[0] = bag[k]; bag[k] = y;
+    }
+    jbBag[v] = bag;
+  }
+  var pick = bag.shift();
   jbLastStyle[v] = pick;
   return pick;
 }
@@ -2701,6 +2735,7 @@ function buildKeyStage(e, act, sty) {
   k.appendChild(svg("rect", {x: 102, y: 28, width: 7, height: 16, fill: "#f2c230"}));
   key.appendChild(k);
   stage.appendChild(key);
+  if (sty === "drop") stage.appendChild(el("div", "jb-chain"));   // beside the key, not in it
   if (sty === "note") {
     var note = el("div", "jb-note", "REVIEW");
     note.appendChild(el("div", "jb-note-lines"));
@@ -3035,16 +3070,46 @@ function sndClank(t) {
   sndNote(t + 0.2, 330, 0.05, 0.7);
   sndSteps(t + 0.2, t + 0.21, 0.1);
 }
-// The unlock scene's sound: one clank per cell door as it opens (1.0 s,
-// then every 0.4 s), a thud and a rising three-note chime with the stamp
-// (3.8 s). Its nodes are kept apart from the celebration's.
+// One cell door sliding open: a low metal rattle for `dur` seconds, 1-bit
+// noise through a low-pass filter whose cutoff wobbles, over a quiet low
+// square rumble; `shift` moves the pitch (Hz) so doors differ. One small
+// function, so it can be swapped later for a creak or a stone grind.
+function sndDoorSlide(t, dur, shift) {
+  if (!sndNoiseBuf) sndSteps(t, t, 1);   // makes the shared 1-bit noise buffer
+  var src = sndCtx.createBufferSource(), f = sndCtx.createBiquadFilter(), g = sndCtx.createGain();
+  src.buffer = sndNoiseBuf;
+  src.loop = true;
+  f.type = "lowpass";
+  for (var w = 0; w * 0.05 < dur; w++) f.frequency.setValueAtTime(380 + shift * 4 + (w % 2 ? 90 : 0), t + w * 0.05);
+  g.gain.setValueAtTime(0.35, t);
+  g.gain.setValueAtTime(0, t + dur);
+  src.connect(f); f.connect(g); g.connect(sndMaster);
+  src.start(t);
+  src.stop(t + dur);
+  sndNodes.push(src);
+  var v = sndVoice(t, t + dur);
+  v.o.frequency.setValueAtTime(70 + shift, t);
+  v.o.frequency.linearRampToValueAtTime(64 + shift, t + dur / 2);
+  v.o.frequency.linearRampToValueAtTime(72 + shift, t + dur);
+  v.g.gain.setValueAtTime(0.25, t);
+}
+// The unlock scene's sound: each cell door slides open (0.4 s, from 1.0 s,
+// one door every 0.4 s, each a little higher) and clanks when it stops;
+// then a thud and a rising three-note chime with the stamp (3.8 s). With
+// reduced motion the doors are already open: one clank only. Its nodes are
+// kept apart from the celebration's.
+var LVL_SLIDE_S = 0.4, LVL_DOOR_PITCH = [0, 6, -4, 10, 3];
 var sndLvlNodes = [];
 function playLevelSound() {
   if (!sndOn || !sndReady()) return;
   if (state && finalShown(state)) return;
   var keep = sndNodes, t = sndCtx.currentTime + 0.02;
   sndNodes = [];
-  for (var i = 0; i < LVL_DOORS; i++) sndClank(t + 1 + i * 0.4);
+  if (reduced()) sndClank(t + 1);
+  else for (var i = 0; i < LVL_DOORS; i++) {
+    sndDoorSlide(t + 1 + i * 0.4, LVL_SLIDE_S, LVL_DOOR_PITCH[i % LVL_DOOR_PITCH.length]);
+    sndClank(t + 1 + i * 0.4 + LVL_SLIDE_S);
+  }
   sndThud(t + 3.8);
   [1047, 1319, 1568].forEach(function (f, j) { sndNote(t + 3.9 + j * 0.14, f, 0.16, 0.5); });
   sndLvlNodes = sndNodes;
