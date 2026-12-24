@@ -229,6 +229,10 @@ def window_block(name, start, end, now, ctx, open_prs, details, assigned, turns,
         "end": iso(end),
         "status": status,
         "prs_with_outcome": len(primary),
+        # [[number, first counted at], ...] in time order (then number): the
+        # PRs behind prs_with_outcome. No kind and no person, on purpose: the
+        # unlock crowd shows every PR the same way. About 30 bytes a PR.
+        "moved_prs": [[n, iso(o["at"])] for n, o in sorted(primary.items(), key=lambda x: (x[1]["at"], x[0]))],
         "by_kind": by_kind,
         "by_repo": _repo_totals(cfg, counted, persisted["scored"][name]),
         "rereviews": rereviews,

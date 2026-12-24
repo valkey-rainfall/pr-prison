@@ -2333,6 +2333,107 @@ def test_tour_works_in_the_world_view_and_demo_still_works(tmp_path):
     assert len(demo["jbLog"]) == 1 and demo["jbLog"][0][1] == "5650" and demo["tourReplay"] is False
 
 
+# ---------- unlock crowd (preview: ?jailbreak=tour&crowd=on) ----------
+
+def _crowd_fn(tmp_path, calls):
+    js = _script()
+    parts = [
+        re.search(r"^var CROWD_CAP = .*?;$", js, re.S | re.M).group(0),
+        re.search(r"^function crowdFromMoved\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function crowdDelay\(.*$", js, re.M).group(0),
+        "console.log(JSON.stringify(" + calls + "));",
+    ]
+    script = tmp_path / "crowd.js"
+    script.write_text("\n".join(parts))
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    return json.loads(out.stdout)
+
+
+@node_only
+def test_crowd_count_cap_and_more_math(tmp_path):
+    res = _crowd_fn(tmp_path, """[0, 1, 59, 60, 61, 207].map(function (n) {
+      var m = []; for (var i = 0; i < n; i++) m.push([1000 + i, "2026-12-11T19:" + (10 + (i % 50)) + ":00Z"]);
+      var c = crowdFromMoved(m, null); return [c.total, c.shown.length, c.more];
+    }).concat([crowdFromMoved([[1, "a"], [2, "b"]], null, 1).more, crowdFromMoved(null, null).total])""")
+    assert res == [[0, 0, 0], [1, 1, 0], [59, 59, 0], [60, 60, 0], [61, 60, 1], [207, 60, 147], 1, 0]
+
+
+@node_only
+def test_crowd_puts_prs_since_the_last_unlock_first_and_ignores_kind(tmp_path):
+    res = _crowd_fn(tmp_path, """(function () {
+      var m = [[11, "2026-12-11T19:10:00Z", "merged_after_review"], [12, "2026-12-11T19:20:00Z", "review_given"],
+               [13, "2026-12-11T19:30:00Z", "closed_with_reason"], [14, "2026-12-11T19:40:00Z", "blocked_with_reason"]];
+      var c = crowdFromMoved(m, "2026-12-11T19:20:00Z");
+      return {order: c.shown.map(function (p) { return p.n; }), fresh: c.shown.map(function (p) { return p.fresh; }),
+              keys: Object.keys(c.shown[0]).sort(), delays: [0, 11, 12, 59].map(crowdDelay),
+              laneGap: Math.min.apply(null, Array.from({length: CROWD_CAP - CROWD_LANES}, function (_, i) {
+                return crowdDelay(i + CROWD_LANES) - crowdDelay(i); }))};
+    })()""")
+    assert res["order"] == [13, 14, 12, 11] and res["fresh"] == [True, True, False, False]
+    assert res["keys"] == ["fresh", "n"]   # no kind is carried, so no kind can rank a figure
+    # waves of 12, 0.7 s apart, from 3.0 s (the last door is open)
+    assert res["delays"][0] == 3 and res["delays"][2] == 3.7 and abs(res["delays"][3] - (3 + 4 * 0.7 + 11 * 0.05)) < 1e-9
+    # one lane is every 3rd figure: at least 0.15 s apart, so the walking tags do not overlap
+    assert res["laneGap"] >= 0.15 - 1e-9
+
+
+@node_only
+@pytest.mark.parametrize("theme,line", [("plain", "moved forward"), ("prison", "walked out of holding")])
+def test_tour_crowd_plays_a_small_then_a_big_crowd(tmp_path, theme, line):
+    q = NOW_DURING + "&jailbreak=tour&crowd=on&theme=" + theme
+    page = render(tmp_path, _fixture(), q, clock=80000)
+    assert page["pageError"] is None
+    assert len(page["sceneLog"]) == 2 and page["crowdLog"][0] and page["crowdLog"][1]
+    small, big = page["crowdLog"]
+    assert small["figs"] == 14 and small["more"] is None and small["line"] == "14 PRs " + line
+    assert big["figs"] == 60 and big["more"] == "+30 more" and big["line"] == "90 PRs " + line
+    # the 76 new ones walk first: #0115 up (PRs 0101-0114 were in the first crowd)
+    assert big["tags"][:3] == ["#0115", "#0116", "#0117"]
+    # one figure for every PR, whatever its outcome
+    assert small["shapes"] == big["shapes"] and len(big["shapes"]) == 1
+    assert "jb-siren" not in big["shapes"][0]
+    assert page["previewShown"] is False and page["tourReplay"] is True   # the tour ended after both
+    # and nothing is written: the tour samples never reach the stores
+    assert "0101" not in json.dumps(page["session"]) and "0101" not in json.dumps(page["store"])
+
+
+@node_only
+def test_crowd_scene_stays_within_ten_seconds(tmp_path):
+    page = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&crowd=on", clock=80000, motion=True)
+    big = page["crowdLog"][1]
+    assert big["left"] == 10000 and big["lastEnd"] <= 10.0   # the last figure is out before the scene ends
+    assert re.search(r"CROWD_SCENE_MS = 10000", PAGE)
+    starts = [r[0] for r in page["sceneLog"]]
+    assert starts[1] - starts[0] == 10000                     # the first crowd scene ran its 10 s
+
+
+@node_only
+def test_crowd_switch_is_off_by_default_and_only_in_the_tour(tmp_path):
+    tour = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour", clock=80000)
+    assert len(tour["sceneLog"]) == 1 and tour["crowdLog"] == [None]
+    s = _fixture()
+    live = render(tmp_path, s, NOW_DURING + "&crowd=on", state2=_level_up(s), clock=0, clock2=20000)
+    assert len(live["sceneLog"]) == 1 and live["crowdLog"] == [None]   # the live screen ignores ?crowd=on
+    js = _script()
+    assert re.search(r'function crowdPreviewOn\(\) \{ return !!jbTour && params\.get\("crowd"\) === "on"; \}', js)
+    # the live level-up path never sets a crowd
+    level = re.search(r"^function renderLevel\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "lvlPendingCrowd" not in level
+
+
+def test_crowd_reduced_motion_is_a_still_frame_at_the_gate():
+    red = PAGE[PAGE.index("@media (prefers-reduced-motion:reduce){"):]
+    assert ".crowd-fig,.crowd-more,.crowd-line{opacity:1;transform:none}" in red
+    assert re.search(r"html\.sl-paused \.lvl-scene,html\.sl-paused \.lvl-scene \*\{animation-play-state:paused\}", PAGE)
+    frames = re.search(r"@keyframes crowd-walk\{(.*?)\}\n", PAGE, re.S).group(1)
+    assert set(re.findall(r"([a-z-]+):", frames)) == {"transform", "opacity"}
+
+
+def test_state_schema_documents_moved_prs():
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "state-schema.md").read_text()
+    assert "moved_prs" in doc and "No kind and no login" in doc
+
+
 # ---------- searchlight ----------
 
 def test_searchlight_is_prison_only_background_decoration():
