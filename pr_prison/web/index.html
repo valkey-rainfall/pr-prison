@@ -1950,7 +1950,8 @@ function crowdPreviewOn() { return !!jbTour && params.get("crowd") === "on"; }
 // the line shows for CROWD_LINE_S; a crowd cut at the limit first fades to
 // black over CROWD_FADE_S. Lanes: figure i walks in lane i % CROWD_LANES, so
 // two in one lane are CROWD_LANES / CROWD_RATE s apart and their tags do not
-// touch.
+// touch (measured in Chrome: 78 px apart at 768 wide, 48 px at 480, with
+// tags at most 29 px).
 var CROWD_RATE = 8, CROWD_START_S = 3, CROWD_WALK_S = 3.4, CROWD_LIMIT_S = 25, CROWD_FADE_S = 0.8,
   CROWD_LINE_S = 2, CROWD_LANES = 3;
 var lvlPendingCrowd = null;
@@ -2016,8 +2017,8 @@ function crowdFrame(now) {
 }
 function crowdGateX(s) { return s.w - 0.03 * s.w - 2.25 * s.rem; }
 // One figure, feet at y: head, body, legs (step = which leg is up), the tag below.
-function crowdFigure(s, i, x, y, alpha, step, tag) {
-  var c = s.ctx, r = s.rem;
+function crowdFigure(s, i, x, y, alpha, step, tag, k) {
+  var c = s.ctx, r = s.rem * (k || 1);   // k: scale (the still frame of a big crowd)
   c.globalAlpha = alpha;
   if (tag) {
     var label = "#" + s.crowd.prs[i].n;
@@ -2053,21 +2054,30 @@ function crowdDraw(s) {
   c.globalAlpha = 1;
 }
 // Reduced motion: one still frame, the crowd standing at the gate in columns
-// of CROWD_LANES with their tags. When that is wider than the yard they stand
-// closer, without tags; the line says the number.
-// shortcut: past about 200 figures at 1280 wide the leftmost do not fit and
-// are not drawn; the line still counts all of them.
+// of CROWD_LANES with their tags. When that is wider than the yard (gx px
+// from the left edge to the column nearest the gate, h px high) they stand
+// closer in more rows, without tags, and smaller (scale k) until all fit;
+// the line says the number.
+// shortcut: below scale 0.35 (thousands of PRs) the leftmost do not
+// fit and are not drawn; the line still counts all of them.
+function crowdStillLayout(n, gx, h, rem) {
+  // the leftmost column's centre must leave room for half a tag (1.2rem)
+  if ((Math.ceil(n / CROWD_LANES) - 1) * 2.4 * rem <= gx - 1.2 * rem) return {tags: true, rows: CROWD_LANES, col: 2.4 * rem, k: 1, fits: true};
+  for (var k = 1; ; k *= 0.9) {
+    var rows = Math.max(1, Math.floor((h - 0.3 * rem) / (1.9 * rem * k))), col = 0.9 * rem * k;
+    var fits = rows * (Math.floor((gx - 0.3 * rem * k) / col) + 1) >= n;   // half a figure on the left
+    if (fits || k * 0.9 < 0.35) return {tags: false, rows: rows, col: col, k: k, fits: fits};
+  }
+}
 function crowdStill(s) {
-  var n = s.crowd.prs.length, gx = crowdGateX(s) - 4 * s.rem, col = 2.4 * s.rem;   // clear of the gate
-  var tags = Math.ceil(n / CROWD_LANES) * col <= gx;
-  if (!tags) col = 0.9 * s.rem;
-  var rows = tags ? CROWD_LANES : Math.max(1, Math.floor((s.h - 0.3 * s.rem) / (1.9 * s.rem)));
+  var n = s.crowd.prs.length, gx = crowdGateX(s) - 4 * s.rem;   // clear of the gate
+  var L = crowdStillLayout(n, gx, s.h, s.rem);
   s.ctx.clearRect(0, 0, s.w, s.h);
   for (var i = 0; i < n; i++) {
-    var x = gx - Math.floor(i / rows) * col;
-    if (x < 0) break;
-    var y = tags ? crowdLaneY(s, i) : s.h - (0.3 + (i % rows) * 1.9) * s.rem;
-    crowdFigure(s, i, x, y, 1, 0, tags);
+    var x = gx - Math.floor(i / L.rows) * L.col;
+    if (x < 0.3 * s.rem * L.k) break;
+    var y = L.tags ? crowdLaneY(s, i) : s.h - (0.3 + (i % L.rows) * 1.9 * L.k) * s.rem;
+    crowdFigure(s, i, x, y, 1, 0, L.tags, L.k);
   }
   s.ctx.globalAlpha = 1;
 }
