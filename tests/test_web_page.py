@@ -2343,6 +2343,7 @@ def _crowd_fn(tmp_path, calls):
         re.search(r"^function crowdFromMoved\(.*?\n\}", js, re.S | re.M).group(0),
         re.search(r"^function crowdDepart\(.*$", js, re.M).group(0),
         re.search(r"^function crowdPlan\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function crowdStillLayout\(.*?\n\}", js, re.S | re.M).group(0),
         "console.log(JSON.stringify(" + calls + "));",
     ]
     script = tmp_path / "crowd.js"
@@ -2495,6 +2496,31 @@ def test_crowd_reduced_motion_is_one_still_frame_with_the_line(tmp_path):
     js = _script()
     start = re.search(r"^function startCrowd\(.*?\n\}", js, re.S | re.M).group(0)
     assert "if (reduced()) { crowdStill(s); return; }" in start   # drawn once, no frames
+
+
+@node_only
+def test_crowd_still_frame_fits_every_figure_at_768_and_1280_wide(tmp_path):
+    # yard sizes measured in Chrome: 768x1024 (yard 753 x 151 px, rem 15) and
+    # 1280x720 (1280 x 117, rem 14.688); gx = gate centre - 4rem
+    sizes = {"768": [753 - 0.03 * 753 - 2.25 * 15 - 60, 151, 15],
+             "1280": [1280 - 0.03 * 1280 - 2.25 * 14.688 - 4 * 14.688, 117, 14.688]}
+    calls = "{" + ",".join('"%s_%d": crowdStillLayout(%d, %r, %r, %r)' % (k, n, n, g, h, r)
+                           for k, (g, h, r) in sizes.items() for n in (15, 60, 250, 400)) + \
+        ', "768_5000": crowdStillLayout(5000, %r, %r, %r)}' % tuple(sizes["768"])
+    res = _crowd_fn(tmp_path, calls)
+    for k, (g, h, r) in sizes.items():
+        assert res[k + "_15"]["tags"] is True   # a small crowd keeps its tags
+        for n in (15, 60, 250, 400):
+            L = res["%s_%d" % (k, n)]
+            assert L["fits"] is True, (k, n)
+            cols = -(-n // L["rows"])
+            # the leftmost column is fully on screen, and the rows fit the yard
+            left = g - (cols - 1) * L["col"]
+            assert left >= (1.2 * r if L["tags"] else 0.3 * r * L["k"]) - 1e-9, (k, n)
+            tall = 2.5 if L["tags"] else 1.75   # with a tag; else legs 0.4 + body 0.85 + 0.06 + head 0.44 (rem)
+            assert 0.3 * r + (L["rows"] - 1) * (2.5 if L["tags"] else 1.9 * L["k"]) * r + tall * r * L["k"] <= h + 1e-9, (k, n)
+    assert res["1280_250"]["k"] == 1 and res["768_250"]["tags"] is False
+    assert res["768_5000"]["fits"] is False and res["768_5000"]["k"] >= 0.35 * 0.9   # past the shortcut: drawn as far as fits
 
 
 @node_only
