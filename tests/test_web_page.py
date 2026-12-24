@@ -2338,9 +2338,11 @@ def test_tour_works_in_the_world_view_and_demo_still_works(tmp_path):
 def _crowd_fn(tmp_path, calls):
     js = _script()
     parts = [
-        re.search(r"^var CROWD_CAP = .*?;$", js, re.S | re.M).group(0),
+        re.search(r"^var LVL_SCENE_MS = .*?;$", js, re.M).group(0),
+        re.search(r"^var CROWD_RATE = .*?;$", js, re.S | re.M).group(0),
         re.search(r"^function crowdFromMoved\(.*?\n\}", js, re.S | re.M).group(0),
-        re.search(r"^function crowdDelay\(.*$", js, re.M).group(0),
+        re.search(r"^function crowdDepart\(.*$", js, re.M).group(0),
+        re.search(r"^function crowdPlan\(.*?\n\}", js, re.S | re.M).group(0),
         "console.log(JSON.stringify(" + calls + "));",
     ]
     script = tmp_path / "crowd.js"
@@ -2350,61 +2352,149 @@ def _crowd_fn(tmp_path, calls):
 
 
 @node_only
-def test_crowd_count_cap_and_more_math(tmp_path):
-    res = _crowd_fn(tmp_path, """[0, 1, 59, 60, 61, 207].map(function (n) {
+def test_crowd_shows_every_pr_with_no_cap(tmp_path):
+    res = _crowd_fn(tmp_path, """[0, 1, 60, 61, 250, 600].map(function (n) {
       var m = []; for (var i = 0; i < n; i++) m.push([1000 + i, "2026-12-11T19:" + (10 + (i % 50)) + ":00Z"]);
-      var c = crowdFromMoved(m, null); return [c.total, c.shown.length, c.more];
-    }).concat([crowdFromMoved([[1, "a"], [2, "b"]], null, 1).more, crowdFromMoved(null, null).total])""")
-    assert res == [[0, 0, 0], [1, 1, 0], [59, 59, 0], [60, 60, 0], [61, 60, 1], [207, 60, 147], 1, 0]
+      var c = crowdFromMoved(m, null); return [c.total, c.prs.length, Object.keys(c).sort()];
+    }).concat([crowdFromMoved(null, null).total])""")
+    assert res[:-1] == [[n, n, ["prs", "total"]] for n in (0, 1, 60, 61, 250, 600)] and res[-1] == 0
+    assert "+N more" not in PAGE and "crowd-more" not in PAGE and "CROWD_CAP" not in PAGE
 
 
 @node_only
-def test_crowd_puts_prs_since_the_last_unlock_first_and_ignores_kind(tmp_path):
+def test_crowd_puts_prs_since_the_last_unlock_first_and_schedules_every_pr(tmp_path):
     res = _crowd_fn(tmp_path, """(function () {
       var m = [[11, "2026-12-11T19:10:00Z", "merged_after_review"], [12, "2026-12-11T19:20:00Z", "review_given"],
                [13, "2026-12-11T19:30:00Z", "closed_with_reason"], [14, "2026-12-11T19:40:00Z", "blocked_with_reason"]];
       var c = crowdFromMoved(m, "2026-12-11T19:20:00Z");
-      return {order: c.shown.map(function (p) { return p.n; }), fresh: c.shown.map(function (p) { return p.fresh; }),
-              keys: Object.keys(c.shown[0]).sort(), delays: [0, 11, 12, 59].map(crowdDelay),
-              laneGap: Math.min.apply(null, Array.from({length: CROWD_CAP - CROWD_LANES}, function (_, i) {
-                return crowdDelay(i + CROWD_LANES) - crowdDelay(i); }))};
+      var d = Array.from({length: 250}, function (_, i) { return crowdDepart(i); });
+      return {order: c.prs.map(function (p) { return p.n; }), fresh: c.prs.map(function (p) { return p.fresh; }),
+              keys: Object.keys(c.prs[0]).sort(), departs: d, laneGap: CROWD_LANES / CROWD_RATE};
     })()""")
     assert res["order"] == [13, 14, 12, 11] and res["fresh"] == [True, True, False, False]
-    assert res["keys"] == ["fresh", "n"]   # no kind is carried, so no kind can rank a figure
-    # waves of 12, 0.7 s apart, from 3.0 s (the last door is open)
-    assert res["delays"][0] == 3 and res["delays"][2] == 3.7 and abs(res["delays"][3] - (3 + 4 * 0.7 + 11 * 0.05)) < 1e-9
-    # one lane is every 3rd figure: at least 0.15 s apart, so the walking tags do not overlap
-    assert res["laneGap"] >= 0.15 - 1e-9
+    assert res["keys"] == ["fresh", "n"]   # no kind is carried, so every outcome is the same figure
+    d = res["departs"]
+    # every PR has a start time: from 3.0 s (the last door is open), one every 1/8 s
+    assert len(d) == 250 and d[0] == 3 and all(abs(b - a - 0.125) < 1e-9 for a, b in zip(d, d[1:]))
+    assert res["laneGap"] == 0.375   # two figures in one lane are 3/8 s apart: the tags do not touch
+
+
+@node_only
+def test_crowd_duration_is_the_limit_or_count_over_rate(tmp_path):
+    ns = [1, 15, 100, 173, 174, 250, 1000]
+    res = _crowd_fn(tmp_path, "[" + ",".join("crowdPlan(%d)" % n for n in ns) + "]")
+    for n, p in zip(ns, res):
+        walk = (n - 1) / 8 + 3.4   # the last one starts at (n-1)/8 s and walks 3.4 s
+        assert abs(p["crowdS"] - min(25, walk)) < 1e-9 and p["cut"] == (walk > 25), n
+        assert abs(p["lineAt"] - (3 + min(25, walk))) < 1e-9
+        ms = (p["lineAt"] + (0.8 if p["cut"] else 0) + 2) * 1000   # the line shows 2 s, after 0.8 s to black when cut
+        assert ms <= p["sceneMs"] < ms + 250 and p["sceneMs"] % 250 == 0 and p["sceneMs"] >= 7000
+    assert [p["cut"] for p in res] == [False, False, False, False, True, True, True]
+    assert res[-1]["sceneMs"] == 31000   # however many PRs, the scene is at most 31 s
+
+
+def _tour_crowds(tmp_path, keys_at=None, motion=True, theme="plain"):
+    """The crowd tour on the fake clock; keys_at(start_small, start_big) gives keys at those times."""
+    q = NOW_DURING + "&jailbreak=tour&crowd=on&theme=" + theme
+    page = render(tmp_path, _fixture(), q, clock=150000, motion=motion)
+    if keys_at:
+        starts = [r[0] for r in page["sceneLog"]]
+        page = render(tmp_path, _fixture(), q, keys=keys_at(*starts), clock=150000, motion=motion)
+    assert page["pageError"] is None
+    return page
+
+
+_CROWD_STATE = ('({cut: $("lvlscene").classList.contains("crowd-cut"), done: $("lvlscene").classList.contains("crowd-done"),'
+                ' left: lvlScene && lvlScene.left, n: lvlScene && lvlScene.crowd && lvlScene.crowd.total})')
 
 
 @node_only
 @pytest.mark.parametrize("theme,line", [("plain", "moved forward"), ("prison", "walked out of holding")])
 def test_tour_crowd_plays_a_small_then_a_big_crowd(tmp_path, theme, line):
-    q = NOW_DURING + "&jailbreak=tour&crowd=on&theme=" + theme
-    page = render(tmp_path, _fixture(), q, clock=80000)
-    assert page["pageError"] is None
+    page = _tour_crowds(tmp_path, theme=theme)
     assert len(page["sceneLog"]) == 2 and page["crowdLog"][0] and page["crowdLog"][1]
     small, big = page["crowdLog"]
-    assert small["figs"] == 14 and small["more"] is None and small["line"] == "14 PRs " + line
-    assert big["figs"] == 60 and big["more"] == "+30 more" and big["line"] == "90 PRs " + line
-    # the 76 new ones walk first: #0115 up (PRs 0101-0114 were in the first crowd)
-    assert big["tags"][:3] == ["#0115", "#0116", "#0117"]
-    # one figure for every PR, whatever its outcome
-    assert small["shapes"] == big["shapes"] and len(big["shapes"]) == 1
-    assert "jb-siren" not in big["shapes"][0]
+    assert len(small["prs"]) == 15 and small["line"] == "15 PRs " + line
+    assert len(big["prs"]) == 250 and big["line"] == "250 PRs " + line
+    assert small["prs"][:6] == ["0110", "0111", "0112", "0113", "0114", "0115"]   # the 6 new ones first
+    # the 235 new ones walk first: #0116 up (0101-0115 were in the first crowd)
+    assert big["prs"][:3] == ["0116", "0117", "0118"] and len(set(big["prs"])) == 250
+    assert small["keys"] == big["keys"] == ["fresh", "n"]
+    # one canvas draws them all: no DOM node per figure
+    assert small["canvases"] == big["canvases"] == 1 and small["nodes"] == big["nodes"] < 40
+    assert small["plan"]["cut"] is False and big["plan"]["cut"] is True
+    starts = [r[0] for r in page["sceneLog"]]
+    assert starts[1] - starts[0] == small["plan"]["sceneMs"] == 10250
+    assert page["lvlLog"][-1][0] - starts[1] == big["plan"]["sceneMs"] == 31000
     assert page["previewShown"] is False and page["tourReplay"] is True   # the tour ended after both
     # and nothing is written: the tour samples never reach the stores
     assert "0101" not in json.dumps(page["session"]) and "0101" not in json.dumps(page["store"])
 
 
 @node_only
-def test_crowd_scene_stays_within_ten_seconds(tmp_path):
-    page = render(tmp_path, _fixture(), NOW_DURING + "&jailbreak=tour&crowd=on", clock=80000, motion=True)
-    big = page["crowdLog"][1]
-    assert big["left"] == 10000 and big["lastEnd"] <= 10.0   # the last figure is out before the scene ends
-    assert re.search(r"CROWD_SCENE_MS = 10000", PAGE)
+def test_small_crowd_ends_with_the_line_and_big_crowd_fades_to_black_at_the_limit(tmp_path):
+    def keys(s0, s1):
+        return [{"js": _CROWD_STATE, "probe": True, "at": t} for t in
+                (s0 + 8000, s0 + 8250, s1 + 27750, s1 + 28000, s1 + 30500)]
+    pr = [p[1] for p in _tour_crowds(tmp_path, keys)["probes"]]
+    assert pr[0]["done"] is False and pr[1]["done"] is True and pr[1]["cut"] is False   # at 8.15 s: the line
+    assert pr[2]["cut"] is False and pr[3]["cut"] is True and pr[3]["n"] == 250         # at 25 s of walking: to black
+    assert pr[4]["cut"] is True and pr[4]["left"] == 500                                 # the line on black, then the end
+
+
+@node_only
+@pytest.mark.parametrize("skip", [{"key": "Escape"}, {"event": "click", "id": "lvlscene"}])
+def test_tap_or_esc_skips_the_crowd_to_the_fade_and_line(tmp_path, skip):
+    def keys(s0, s1):
+        return [dict(skip, at=s1 + 6000), {"js": _CROWD_STATE, "probe": True, "at": s1 + 6000}]
+    page = _tour_crowds(tmp_path, keys)
+    pr = page["probes"][0][1]
+    assert pr["cut"] is True and pr["n"] == 250 and pr["left"] == 3000
     starts = [r[0] for r in page["sceneLog"]]
-    assert starts[1] - starts[0] == 10000                     # the first crowd scene ran its 10 s
+    assert page["lvlLog"][-1][0] - starts[1] == 6000 + 3000   # skipped: 0.8 s to black, 2 s of the line (whole ticks)
+    # the scene takes taps only while there is something to skip
+    assert ".lvl-scene.crowd-done,.lvl-scene.crowd-cut{pointer-events:none}" in PAGE
+
+
+@node_only
+def test_outcomes_that_arrive_during_the_crowd_wait_and_play_in_order(tmp_path):
+    def keys(s0, s1):
+        return [{"js": "jbQueue.push.apply(jbQueue, tourEvents(state).slice(0, 2)); pumpJailbreak();", "at": s1 + 5000}]
+    page = _tour_crowds(tmp_path, keys)
+    starts = [r[0] for r in page["sceneLog"]]
+    end = starts[1] + 31000
+    late = [r for r in page["jbLog"] if r[0] > starts[1]]
+    assert [r[1] for r in late] == ["0001", "0002"] and late[0][0] >= end
+
+
+@node_only
+def test_crowd_pauses_while_the_tab_is_hidden(tmp_path):
+    def keys(s0, s1):
+        return [{"event": "visibilitychange", "hidden": True, "at": s0 + 1000},
+                {"event": "visibilitychange", "hidden": False, "at": s0 + 41000}]
+    page = _tour_crowds(tmp_path, keys)
+    starts = [r[0] for r in page["sceneLog"]]
+    assert starts[1] - starts[0] == 10250 + 40000   # the scene clock stood still for the 40 s hidden
+    js = _script()
+    frame = re.search(r"^function crowdFrame\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "!document.hidden" in frame and "Math.min(100," in frame   # and so does the crowd clock
+
+
+@node_only
+def test_crowd_reduced_motion_is_one_still_frame_with_the_line(tmp_path):
+    def keys(s0, s1):
+        return [{"js": _CROWD_STATE, "probe": True, "at": s0}, {"key": "Escape", "at": s0 + 1000},
+                {"js": _CROWD_STATE, "probe": True, "at": s0 + 1000}]
+    page = _tour_crowds(tmp_path, keys, motion=False)
+    pr = [p[1] for p in page["probes"]]
+    assert pr[0]["done"] is True and pr[0]["left"] == 5000   # the line at once, the short scene
+    assert pr[1]["cut"] is False                             # nothing to skip in a still frame
+    red = PAGE[PAGE.index("@media (prefers-reduced-motion:reduce){"):]
+    assert "  .crowd-line{opacity:1}" in red
+    assert re.search(r"html\.sl-paused \.lvl-scene,html\.sl-paused \.lvl-scene \*\{animation-play-state:paused\}", PAGE)
+    js = _script()
+    start = re.search(r"^function startCrowd\(.*?\n\}", js, re.S | re.M).group(0)
+    assert "if (reduced()) { crowdStill(s); return; }" in start   # drawn once, no frames
 
 
 @node_only
@@ -2419,14 +2509,6 @@ def test_crowd_switch_is_off_by_default_and_only_in_the_tour(tmp_path):
     # the live level-up path never sets a crowd
     level = re.search(r"^function renderLevel\(.*?\n\}", js, re.S | re.M).group(0)
     assert "lvlPendingCrowd" not in level
-
-
-def test_crowd_reduced_motion_is_a_still_frame_at_the_gate():
-    red = PAGE[PAGE.index("@media (prefers-reduced-motion:reduce){"):]
-    assert ".crowd-fig,.crowd-more,.crowd-line{opacity:1;transform:none}" in red
-    assert re.search(r"html\.sl-paused \.lvl-scene,html\.sl-paused \.lvl-scene \*\{animation-play-state:paused\}", PAGE)
-    frames = re.search(r"@keyframes crowd-walk\{(.*?)\}\n", PAGE, re.S).group(1)
-    assert set(re.findall(r"([a-z-]+):", frames)) == {"transform", "opacity"}
 
 
 def test_state_schema_documents_moved_prs():

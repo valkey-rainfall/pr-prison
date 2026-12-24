@@ -167,32 +167,31 @@ html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflo
 html.sl-paused .lvl-scene,html.sl-paused .lvl-scene *{animation-play-state:paused}
 html.final .lvl-scene{display:none}
 /* Unlock crowd (preview, ?jailbreak=tour&crowd=on only): after the doors
-   open, one small pixel figure per PR with a clear next step walks out in
-   waves across the yard and out of the gate on the right. Every PR is the
-   same figure (no kind, no person). Only transform and opacity move. The
-   scene is 10 s with a crowd (lvl-fade runs over the scene's own length). */
-.lvl-scene.with-crowd{justify-content:flex-start;padding-top:5vh;gap:1rem}
+   open, one small pixel figure per PR with a clear next step walks across
+   the yard and out of the gate on the right, about 8 a second. Every PR is
+   the same figure (no kind, no person). The figures are drawn on one canvas
+   (crowdDraw), so a few hundred cost no DOM nodes and no layout per frame.
+   A crowd longer than CROWD_LIMIT_S fades to black while it still walks;
+   then the line shows on black. Tap or Esc skips to that end. */
+.lvl-scene.with-crowd{justify-content:flex-start;padding-top:5vh;gap:1rem;pointer-events:auto;cursor:pointer;
+  animation:lvl-in 0.4s linear forwards}
+.lvl-scene.with-crowd.lvl-out{animation:lvl-out 0.4s linear forwards}
+.lvl-scene.crowd-done,.lvl-scene.crowd-cut{pointer-events:none}   /* nothing left to skip */
 .lvl-scene.with-crowd .lvl-cell{height:8.5rem}
 .lvl-scene.with-crowd .lvl-bigstamp{top:36%}
 .crowd-yard{position:absolute;left:0;right:0;bottom:3vh;height:max(15vh,8.2rem);
   border-top:0.25rem solid #4c5870;background:linear-gradient(180deg,rgba(37,45,60,0.85) 0%,rgba(21,27,38,0.9) 100%)}
+.crowd-canvas{position:absolute;left:0;top:0;width:100%;height:100%}
 .crowd-gate{position:absolute;right:3vw;bottom:0;width:4.5rem;height:115%;border:0.3rem solid #8a98b0;border-bottom:none;
   border-radius:2.2rem 2.2rem 0 0;background:rgba(255,236,170,0.12)}
-.crowd-fig{position:absolute;bottom:0.4rem;display:flex;flex-direction:column;align-items:center;opacity:0;
-  animation:crowd-walk 3.4s linear both}
-.crowd-px{position:relative;width:0.6rem;height:0.85rem;margin-top:0.5rem;background:#d8e1ee;border-radius:0.1rem}
-.crowd-px::before{content:"";position:absolute;left:0.08rem;top:-0.5rem;width:0.44rem;height:0.44rem;background:#f0c89c}
-.crowd-px::after{content:"";position:absolute;left:0.05rem;bottom:-0.4rem;width:0.18rem;height:0.4rem;background:#8a98b0;
-  box-shadow:0.32rem 0 0 #8a98b0}
-.crowd-tag{margin-top:0.45rem;padding:0 0.15rem;border-radius:0.15rem;background:#ff7e1a;color:#15120a;
-  font-size:0.55rem;font-weight:900;line-height:1.25;white-space:nowrap}
-.crowd-more{position:absolute;right:calc(3vw + 5rem);bottom:calc(100% + 0.4rem);padding:0.15rem 0.6rem;border-radius:0.3rem;
-  background:#f2c230;color:#15120a;font-size:1.1rem;font-weight:900;opacity:0;animation:lvl-light 0.5s ease-out 5.6s forwards}
+.crowd-black{position:absolute;inset:0;background:#000;opacity:0}
+.crowd-cut .crowd-black{animation:lvl-light 0.8s linear forwards}
 .crowd-line{position:absolute;left:0;right:0;bottom:calc(3vh + max(15vh,8.2rem) + 1rem);text-align:center;font-size:2rem;font-weight:900;
-  letter-spacing:0.08em;color:#fff5d6;text-shadow:0 0 1rem var(--lvl),0 3px 0 #10151f;opacity:0;
-  animation:lvl-light 0.6s ease-out 8.2s forwards}
-@keyframes crowd-walk{0%{transform:translateX(-66vw);opacity:0}6%{opacity:1}88%{transform:translateX(0);opacity:1}
-  100%{transform:translateX(9vw);opacity:0}}
+  letter-spacing:0.08em;color:#fff5d6;text-shadow:0 0 1rem var(--lvl),0 3px 0 #10151f;opacity:0}
+.crowd-done .crowd-line{animation:lvl-light 0.6s ease-out forwards}
+.crowd-cut .crowd-line{bottom:auto;top:45%;font-size:2.6rem;animation:lvl-light 0.6s ease-out 0.8s forwards}
+@keyframes lvl-in{0%{opacity:0}100%{opacity:1}}
+@keyframes lvl-out{0%{opacity:1}100%{opacity:0}}
 @keyframes lvl-fade{0%{opacity:0}6%{opacity:1}92%{opacity:1}100%{opacity:0}}
 @keyframes lvl-door{0%{transform:translateY(0)}100%{transform:translateY(-100%)}}
 @keyframes lvl-light{0%{opacity:0}100%{opacity:1}}
@@ -866,8 +865,8 @@ html.final .sndbtn{display:none}
   .lvl-door{transform:translateY(-100%)}
   .lvl-light{opacity:1}
   .lvl-bigstamp{opacity:1;transform:rotate(-7deg)}
-  /* the crowd holds still at the gate */
-  .crowd-fig,.crowd-more,.crowd-line{opacity:1;transform:none}
+  /* the crowd is one still frame at the gate (drawn once), with its line */
+  .crowd-line{opacity:1}
 }
 </style>
 </head>
@@ -1942,52 +1941,157 @@ var lvlScene = null;
 // stay as they are until the owner approves (lvlPendingCrowd is only set by
 // the tour). One figure per PR that got a clear next step in the window so
 // far (state: windows.<w>.moved_prs, [[number, at]]), PRs added since the
-// previous unlock first, then the rest; at most CROWD_CAP figures and a
-// "+N more" sign. No kind is read, so every outcome is the same figure.
+// previous unlock first, then the rest. Every PR walks: there is no cap.
+// No kind is read, so every outcome is the same figure.
 function crowdPreviewOn() { return !!jbTour && params.get("crowd") === "on"; }
-// Three lanes that do not overlap; in one lane two figures leave at least
-// 3 x CROWD_SLOT_S apart (about 40 px at 1280 wide), so the tags stay apart.
-// shortcut: on narrow screens (768 wide) tags in one lane can touch while
-// walking, and the still frame (20 columns, about 48rem) is cut off at the
-// left; upgrade to more lanes if the owner wants the crowd on small screens.
-var CROWD_CAP = 60, CROWD_WAVE = 12, CROWD_SCENE_MS = 10000, CROWD_START_S = 3, CROWD_WAVE_S = 0.7,
-  CROWD_SLOT_S = 0.05, CROWD_WALK_S = 3.4, CROWD_LANES = 3;
+// Figure i starts to walk at CROWD_START_S + i / CROWD_RATE (the last door is
+// open at 3.0 s) and takes CROWD_WALK_S to reach the gate, so the crowd part
+// lasts (count - 1) / CROWD_RATE + CROWD_WALK_S, at most CROWD_LIMIT_S. Then
+// the line shows for CROWD_LINE_S; a crowd cut at the limit first fades to
+// black over CROWD_FADE_S. Lanes: figure i walks in lane i % CROWD_LANES, so
+// two in one lane are CROWD_LANES / CROWD_RATE s apart and their tags do not
+// touch.
+var CROWD_RATE = 8, CROWD_START_S = 3, CROWD_WALK_S = 3.4, CROWD_LIMIT_S = 25, CROWD_FADE_S = 0.8,
+  CROWD_LINE_S = 2, CROWD_LANES = 3;
 var lvlPendingCrowd = null;
-function crowdFromMoved(moved, sinceIso, cap) {
+function crowdFromMoved(moved, sinceIso) {
   var list = (moved || []).filter(function (x) { return x && x[0] !== null && x[0] !== undefined; })
     .map(function (x) { return {n: x[0], at: x[1] || ""}; });
   var fresh = list.filter(function (p) { return !sinceIso || p.at > sinceIso; });
   var older = list.filter(function (p) { return sinceIso && p.at <= sinceIso; }).reverse();   // newest first
-  var order = fresh.map(function (p) { return {n: p.n, fresh: true}; })
+  var prs = fresh.map(function (p) { return {n: p.n, fresh: true}; })
     .concat(older.map(function (p) { return {n: p.n, fresh: false}; }));
-  var c = Math.max(0, cap === undefined ? CROWD_CAP : cap);
-  return {total: order.length, shown: order.slice(0, c), more: Math.max(0, order.length - c)};
+  return {total: prs.length, prs: prs};
 }
 function crowdWords(total) {
   var prs = total === 1 ? " PR" : " PRs";
   return skin === "prison" ? total + prs + " walked out of holding" : total + prs + " moved forward";
 }
-// The walk of figure i: waves of CROWD_WAVE, each wave CROWD_WAVE_S after the
-// one before, from CROWD_START_S (the last door is open at 3.0 s).
-function crowdDelay(i) { return CROWD_START_S + Math.floor(i / CROWD_WAVE) * CROWD_WAVE_S + (i % CROWD_WAVE) * CROWD_SLOT_S; }
-function buildCrowd(host, crowd) {
-  var yard = el("div", "crowd-yard"), still = reduced();
+function crowdDepart(i) { return CROWD_START_S + i / CROWD_RATE; }
+// The scene's timeline for n PRs (seconds from the scene start, sceneMs in ms).
+function crowdPlan(n) {
+  var walk = n > 0 ? (n - 1) / CROWD_RATE + CROWD_WALK_S : 0, cut = walk > CROWD_LIMIT_S;
+  var crowdS = Math.min(CROWD_LIMIT_S, walk), lineAt = CROWD_START_S + crowdS;
+  var ms = (lineAt + (cut ? CROWD_FADE_S : 0) + CROWD_LINE_S) * 1000;
+  // in whole timer ticks, so the scene ends when the plan says
+  return {crowdS: crowdS, cut: cut, lineAt: lineAt, sceneMs: Math.max(LVL_SCENE_MS, Math.ceil(ms / LVL_TICK_MS - 1e-9) * LVL_TICK_MS)};
+}
+function buildCrowd(host) {
+  var yard = el("div", "crowd-yard");
+  yard.appendChild(el("canvas", "crowd-canvas"));
   yard.appendChild(el("div", "crowd-gate"));
-  crowd.shown.forEach(function (p, i) {
-    var f = el("div", "crowd-fig");
-    // all walk to the gate; when still (reduced motion) they stand in
-    // columns of CROWD_LANES to the left of the gate
-    f.style.left = "calc(88vw - 4.5rem - " + (still ? Math.floor(i / CROWD_LANES) * 2.4 : 0) + "rem)";
-    f.style.bottom = (0.3 + (i % CROWD_LANES) * 2.5) + "rem";
-    f.style.animationDelay = crowdDelay(i).toFixed(2) + "s";
-    f.appendChild(el("div", "crowd-px"));
-    f.appendChild(el("span", "crowd-tag", "#" + p.n));
-    yard.appendChild(f);
-  });
-  if (crowd.more) yard.appendChild(el("div", "crowd-more", "+" + crowd.more + " more"));
   host.appendChild(yard);
+  host.appendChild(el("div", "crowd-black"));
   host.appendChild(el("div", "crowd-line"));
 }
+// After the scene is on screen: size the canvas once (one layout read), then
+// draw every frame (or once, still, with reduced motion). The crowd clock (t,
+// ms) only runs while the tab is shown: a hidden tab gets no frames, and the
+// first frame back counts at most 100 ms.
+// shortcut: the canvas keeps the size it had when the scene started; a
+// window resized during the scene shows the yard scaled until the next scene.
+function startCrowd(s) {
+  var host = $("lvlscene"), cv = host && host.querySelector(".crowd-canvas");
+  s.t = 0; s.last = null; s.raf = 0; s.ctx = null;
+  if (!cv || !cv.getContext) return;
+  var w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  var ctx = cv.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var cs = getComputedStyle(document.documentElement);
+  s.ctx = ctx; s.w = w; s.h = h; s.rem = parseFloat(cs.fontSize) || 16;
+  s.font = "900 " + (0.55 * s.rem).toFixed(1) + "px " + (getComputedStyle(document.body).fontFamily || "sans-serif");
+  s.tagW = [];
+  if (reduced()) { crowdStill(s); return; }
+  s.raf = requestAnimationFrame(crowdFrame);
+}
+function crowdFrame(now) {
+  var s = lvlScene;
+  if (!s || !s.ctx) return;
+  if (s.last !== null && !document.hidden) s.t += Math.min(100, Math.max(0, now - s.last));
+  s.last = now;
+  crowdDraw(s);
+  s.raf = requestAnimationFrame(crowdFrame);
+}
+function crowdGateX(s) { return s.w - 0.03 * s.w - 2.25 * s.rem; }
+// One figure, feet at y: head, body, legs (step = which leg is up), the tag below.
+function crowdFigure(s, i, x, y, alpha, step, tag) {
+  var c = s.ctx, r = s.rem;
+  c.globalAlpha = alpha;
+  if (tag) {
+    var label = "#" + s.crowd.prs[i].n;
+    c.font = s.font;
+    if (s.tagW[i] === undefined) s.tagW[i] = c.measureText(label).width + 0.3 * r;
+    var tw = s.tagW[i], th = 0.7 * r;
+    c.fillStyle = "#ff7e1a"; c.fillRect(x - tw / 2, y - th, tw, th);
+    c.fillStyle = "#15120a"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(label, x, y - th / 2);
+    y -= th + 0.05 * r;
+  }
+  c.fillStyle = "#8a98b0";
+  c.fillRect(x - 0.25 * r, y - (step ? 0.3 : 0.4) * r, 0.18 * r, (step ? 0.3 : 0.4) * r);
+  c.fillRect(x + 0.07 * r, y - (step ? 0.4 : 0.3) * r, 0.18 * r, (step ? 0.4 : 0.3) * r);
+  y -= 0.4 * r;
+  c.fillStyle = "#d8e1ee"; c.fillRect(x - 0.3 * r, y - 0.85 * r, 0.6 * r, 0.85 * r);
+  y -= 0.91 * r;
+  c.fillStyle = "#f0c89c"; c.fillRect(x - 0.22 * r, y - 0.44 * r, 0.44 * r, 0.44 * r);
+}
+function crowdLaneY(s, i) { return s.h - (0.3 + (i % CROWD_LANES) * 2.5) * s.rem; }
+// Only the figures on the path now are drawn: about CROWD_RATE x CROWD_WALK_S.
+function crowdDraw(s) {
+  var c = s.ctx, t = s.t / 1000, n = s.crowd.prs.length, gx = crowdGateX(s), x0 = -s.rem;
+  c.clearRect(0, 0, s.w, s.h);
+  var first = Math.max(0, Math.ceil((t - CROWD_START_S - CROWD_WALK_S) * CROWD_RATE));
+  var last = Math.min(n - 1, Math.floor((t - CROWD_START_S) * CROWD_RATE));
+  for (var i = first; i <= last; i++) {
+    var p = (t - crowdDepart(i)) / CROWD_WALK_S;
+    if (p < 0 || p > 1) continue;
+    crowdFigure(s, i, x0 + p * (gx - x0), crowdLaneY(s, i), Math.max(0, Math.min(1, p / 0.06, (1 - p) / 0.12)),
+      Math.floor(s.t / 150 + i) % 2, true);
+  }
+  c.globalAlpha = 1;
+}
+// Reduced motion: one still frame, the crowd standing at the gate in columns
+// of CROWD_LANES with their tags. When that is wider than the yard they stand
+// closer, without tags; the line says the number.
+// shortcut: past about 200 figures at 1280 wide the leftmost do not fit and
+// are not drawn; the line still counts all of them.
+function crowdStill(s) {
+  var n = s.crowd.prs.length, gx = crowdGateX(s) - 4 * s.rem, col = 2.4 * s.rem;   // clear of the gate
+  var tags = Math.ceil(n / CROWD_LANES) * col <= gx;
+  if (!tags) col = 0.9 * s.rem;
+  var rows = tags ? CROWD_LANES : Math.max(1, Math.floor((s.h - 0.3 * s.rem) / (1.9 * s.rem)));
+  s.ctx.clearRect(0, 0, s.w, s.h);
+  for (var i = 0; i < n; i++) {
+    var x = gx - Math.floor(i / rows) * col;
+    if (x < 0) break;
+    var y = tags ? crowdLaneY(s, i) : s.h - (0.3 + (i % rows) * 1.9) * s.rem;
+    crowdFigure(s, i, x, y, 1, 0, tags);
+  }
+  s.ctx.globalAlpha = 1;
+}
+// The crowd is done (or cut at the limit, or skipped): show the line, on
+// black when cut. Called by the scene timer at plan.lineAt and by a skip.
+function endCrowd(cut) {
+  var s = lvlScene, host = $("lvlscene");
+  if (!s || !s.crowd || s.ended) return false;
+  s.ended = cut ? "cut" : "done";
+  if (host) host.classList.add(cut ? "crowd-cut" : "crowd-done");
+  return true;
+}
+// Tap or Esc during a crowd: fade to black now, then the line, then the end.
+function skipCrowd() {
+  var s = lvlScene;
+  if (!s || !s.crowd || reduced() || !endCrowd(true)) return false;
+  s.left = Math.min(s.left, Math.ceil((CROWD_FADE_S + CROWD_LINE_S) * 1000 / LVL_TICK_MS) * LVL_TICK_MS);
+  return true;
+}
+function onCrowdKey(e) {
+  if (e.key !== "Escape" || e.repeat || !lvlScene || !lvlScene.crowd) return;
+  if (skipCrowd() && e.preventDefault) e.preventDefault();
+}
+document.addEventListener("keydown", onCrowdKey);
 function showLevelScene(level, crowd) {
   // a stamp from the scene before (a second level right after) goes first,
   // with its timer, so that timer cannot cut this scene short
@@ -2014,13 +2118,15 @@ function showLevelScene(level, crowd) {
   host.appendChild(el("div", "lvl-title"));
   host.appendChild(el("div", "lvl-sign-sub lvl-note"));
   host.appendChild(el("div", "lvl-bigstamp"));
-  host.classList.toggle("with-crowd", !!crowd);
-  host.style.animationDuration = crowd ? CROWD_SCENE_MS / 1000 + "s" : "";
-  if (crowd) buildCrowd(host, crowd);
-  lvlScene = {level: level, crowd: crowd || null, timer: null,
-    left: reduced() ? LVL_SCENE_REDUCED_MS : crowd ? CROWD_SCENE_MS : LVL_SCENE_MS};
+  ["with-crowd", "crowd-done", "crowd-cut", "lvl-out"].forEach(function (c) { host.classList.remove(c); });
+  if (crowd) { host.classList.add("with-crowd"); buildCrowd(host); }
+  var plan = crowd ? crowdPlan(crowd.prs.length) : null;
+  lvlScene = {level: level, crowd: crowd || null, timer: null, plan: plan, ended: false,
+    left: reduced() ? LVL_SCENE_REDUCED_MS : plan ? plan.sceneMs : LVL_SCENE_MS};
+  lvlScene.total = lvlScene.left;
   fillLevelScene();
   host.classList.remove("hidden");
+  if (crowd) { startCrowd(lvlScene); if (reduced()) endCrowd(false); }
   if (!document.hidden) playLevelSound();   // a hidden tab would hear it before seeing it
   lvlSceneTick();
 }
@@ -2043,6 +2149,9 @@ function lvlSceneTick() {
   lvlScene.timer = setTimeout(function () {
     if (!lvlScene) return;
     if (!document.hidden) lvlScene.left -= LVL_TICK_MS;
+    var pl = lvlScene.plan, host = $("lvlscene");
+    if (pl && lvlScene.total - lvlScene.left >= pl.lineAt * 1000) endCrowd(pl.cut);
+    if (pl && lvlScene.left <= 400 && host) host.classList.add("lvl-out");
     if (lvlScene.left > 0) { lvlSceneTick(); return; }
     var level = lvlScene.level;
     stopLevelScene();
@@ -2057,11 +2166,13 @@ function lvlSceneTick() {
 function stopLevelScene() {
   if (!lvlScene) return;
   clearTimeout(lvlScene.timer);
+  if (lvlScene.raf && window.cancelAnimationFrame) cancelAnimationFrame(lvlScene.raf);
   lvlScene = null;
   stopLevelSound();
   var host = $("lvlscene");
   if (host) { clear(host); host.classList.add("hidden"); }
 }
+$("lvlscene").addEventListener("click", skipCrowd);   // a tap skips a crowd to its end
 // T switches the theme: the stamp and the scene follow at once.
 function refreshLevelWords() {
   var st = $("lvlstamp");
@@ -3332,13 +3443,14 @@ function startTour() {
     tourCrowdNext = {level: lv + 1, crowd: c[1]};
   }
 }
-// Sample crowds for the tour: 14 PRs at the first unlock (6 new since the
-// unlock before), 90 at the next (76 new): 60 figures and "+30 more". The
-// numbers (#0101 up) are clearly not real PRs.
-var TOUR_CROWD_SIZES = [[14, 8], [90, 14]];
+// Sample crowds for the tour: 15 PRs at the first unlock (6 new since the
+// unlock before), which ends normally, and 250 at the next (235 new), which
+// is cut at CROWD_LIMIT_S and fades to black. The numbers (#0101 up) are
+// clearly not real PRs.
+var TOUR_CROWD_SIZES = [[15, 9], [250, 15]];
 function tourCrowds() {
-  var moved = [];
-  for (var i = 0; i < 90; i++) moved.push(["0" + (101 + i), "2026-12-11T19:" + ("0" + Math.floor(i / 2)).slice(-2) + ":00Z"]);
+  var moved = [], t0 = Date.parse("2026-12-11T19:00:00Z");
+  for (var i = 0; i < 250; i++) moved.push(["0" + (101 + i), new Date(t0 + i * 20000).toISOString().slice(0, 19) + "Z"]);
   return TOUR_CROWD_SIZES.map(function (x) {
     var m = moved.slice(0, x[0]);
     return crowdFromMoved(m, m[x[1] - 1][1] + "x");   // after the x[1]-th PR: the ones since are new
