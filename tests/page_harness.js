@@ -185,7 +185,7 @@ global.fetch = function (url) {
 // What the overlay played (with its style), when an unlock scene started
 // (sceneLog: [time, title, stamp]) and when the level stamp showed (lvlLog),
 // by clock time.
-var jbLog = [], lvlLog = [], sceneLog = [], soundLog = [], crowdLog = [];
+var jbLog = [], lvlLog = [], sceneLog = [], soundLog = [], crowdLog = [], probes = [];
 (function () {
   var show = global.showJailbreak, stamp = global.showLevelStamp, scene = global.showLevelScene;
   global.showJailbreak = function (e) {
@@ -204,17 +204,13 @@ var jbLog = [], lvlLog = [], sceneLog = [], soundLog = [], crowdLog = [];
   global.showLevelScene = function (level, crowd) {
     scene(level, crowd);
     var h = getById("lvlscene");
-    var figs = h.querySelectorAll(".crowd-fig");
     sceneLog.push([clock, (h.querySelector(".lvl-title") || {}).textContent || null,
       (h.querySelector(".lvl-bigstamp") || {}).textContent || null]);
-    // crowd: {figs, tags, more, line, kinds of figure markup, last walk end (s)}
-    crowdLog.push(figs.length ? {figs: figs.length,
-      tags: figs.map(function (f) { return f.children[1].textContent; }),
-      more: (h.querySelector(".crowd-more") || {}).textContent || null,
-      line: (h.querySelector(".crowd-line") || {}).textContent || null,
-      shapes: Array.from(new Set(figs.map(function (f) { return f.className + "|" + f.children.map(function (c) { return c.className; }).join(","); }))),
-      lastEnd: Math.max.apply(null, figs.map(function (f) { return parseFloat(f.style.animationDelay); })) + global.CROWD_WALK_S,
-      left: global.lvlScene && global.lvlScene.left} : null);
+    // crowd: {prs (numbers, in walk order), keys of one PR, line, plan, scene ms, canvases}
+    var sc = global.lvlScene, cr = sc && sc.crowd;
+    crowdLog.push(cr ? {prs: cr.prs.map(function (p) { return String(p.n); }), keys: Object.keys(cr.prs[0] || {}).sort(),
+      line: (h.querySelector(".crowd-line") || {}).textContent || null, plan: sc.plan, left: sc.left,
+      canvases: h.querySelectorAll(".crowd-canvas").length, nodes: h.querySelectorAll("div,canvas").length} : null);
   };
 })();
 
@@ -224,7 +220,7 @@ setImmediate(function () { setImmediate(function () {
   allKeys.filter(function (k) { return !k.after2; }).forEach(press);
   function press(k) {
     if (useClock) advance(k.at || 0);
-    if (k.js) { (0, eval)(k.js); return; }   // {js: "..."}: run page code at that time
+    if (k.js) { var r = (0, eval)(k.js); if (k.probe) probes.push([clock, r]); return; }   // probe: keep what it returns   // {js: "..."}: run page code at that time
     // {event: "touchend"} (or pointerdown, click) is a tap; anything else is a key press.
     // A tap on an element by id ({event: "click", id: "tourreplay"}) also runs that element's listeners.
     if (k.hidden !== undefined) document.hidden = k.hidden;   // with {event: "visibilitychange"}
@@ -261,7 +257,7 @@ setImmediate(function () { setImmediate(function () {
   function report() {
   process.stdout.write(JSON.stringify({
     prison: document.documentElement.classList.contains("prison"), store: local, session: store,
-    stateHash: require("crypto").createHash("sha256").update(JSON.stringify(global.state)).digest("hex"), jbLog: jbLog, lvlLog: lvlLog, sceneLog: sceneLog, soundLog: soundLog, crowdLog: crowdLog, clock: clock,
+    stateHash: require("crypto").createHash("sha256").update(JSON.stringify(global.state)).digest("hex"), jbLog: jbLog, lvlLog: lvlLog, sceneLog: sceneLog, soundLog: soundLog, crowdLog: crowdLog, probes: probes, clock: clock,
     sceneShown: !hidden("lvlscene") && !!getById("lvlscene").children.length,
     sceneText: getById("lvlscene").textContent,
     previewShown: !hidden("preview"), tourHint: !hidden("tourhint"), tourReplay: !hidden("tourreplay"),
