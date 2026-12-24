@@ -2355,12 +2355,13 @@ def _crowd_fn(tmp_path, calls):
 
 
 # The stage as Chrome lays it out at 1280x720 (rem 14.688, the five doors)
-# and at 768x1024 (rem 15); 108 and 110 px: the widest "#0123" label.
+# and at 768x1024 (rem 15); 108 and 110 px: the widest "#0123" label; 367
+# and 461 px: the top of the strip, under the plate with the words.
 _STAGES = {
     "1280": "crowdStage(1280, 720, 14.688, [370, 505, 640, 775, 910].map(function (x) "
-            "{ return {x: x, top: 138, bottom: 262, w: 118}; }), 108, LEVEL)",
+            "{ return {x: x, top: 138, bottom: 262, w: 118}; }), 108, LEVEL, 367)",
     "768": "crowdStage(753, 1024, 15, [99, 237, 376, 514, 652].map(function (x) "
-           "{ return {x: x, top: 155, bottom: 283, w: 120}; }), 110, LEVEL)",
+           "{ return {x: x, top: 155, bottom: 283, w: 120}; }), 110, LEVEL, 461)",
 }
 
 
@@ -2394,12 +2395,16 @@ def test_crowd_puts_prs_since_the_last_unlock_first_and_schedules_every_pr(tmp_p
 @node_only
 def test_crowd_grows_wider_and_deeper_with_each_level(tmp_path):
     res = _crowd_fn(tmp_path, "{shapes: [0,1,2,3,4,5,6,7,8,9,10].map(crowdShape), rows: [0,1,2,3,4,5,6,7,8].map(function (LEVEL) { return "
-                    + _STAGES["1280"] + ".rows; })}")
+                    + _STAGES["1280"] + ".rows; }), k: [0,1,2,3,4,5,6,7,8].map(function (LEVEL) { return "
+                    + _STAGES["1280"] + ".k; })}")
     rates, rows = [s["rate"] for s in res["shapes"]], [s["rows"] for s in res["shapes"]]
     assert rates == [6, 7, 8, 9, 10, 11, 12, 12, 12, 12, 12]   # more PRs a second each level (wider), up to 12
     assert rows == [2, 3, 4, 5, 6, 7, 7, 7, 7, 7, 7]           # more rows each level (deeper), up to 7
     stage = res["rows"]
     assert stage == sorted(stage) and stage[0] < stage[-1] and max(stage) <= 7   # and so on the 1280x720 screen
+    # the strip under the words is short: a deep crowd packs closer (smaller), down to half the runner's size
+    ks = res["k"]
+    assert ks[0] == 1 and ks == sorted(ks, reverse=True) and ks[-1] < 1 and min(ks) >= 0.5, ks
 
 
 @node_only
@@ -2421,21 +2426,23 @@ def test_crowd_duration_is_the_limit_or_count_over_rate(tmp_path):
 
 _FLOCK_RUN = """(function () {
   var g = STAGE, prs = []; for (var i = 0; i < __N__; i++) prs.push({n: 101 + i});
-  var sim = crowdSim(prs, LEVEL, STYLE, g), plan = crowdPlan(__N__, LEVEL), worst = 0, bad = 0, out = 0, seen = 0;
+  var sim = crowdSim(prs, LEVEL, STYLE, g), plan = crowdPlan(__N__, LEVEL), worst = 0, bad = 0, out = 0, seen = 0, dropped = 0;
   var top = g.back - 0.25 * g.gap - 1e-6, low = crowdRowY(g, g.rows - 1) + 0.25 * g.gap + 1e-6, atLine = null;
   for (var t = CROWD_START_S, k = 0; t < plan.lineAt + 0.5; k++) {
-    var d = 1 / 60; t += d; crowdStep(sim, t, d);
+    var d = 1 / 60, was = sim.live.slice(); t += d; crowdStep(sim, t, d);
+    was.forEach(function (b) { if (sim.live.indexOf(b) < 0 && b.x < g.exitX) dropped++; });   // gone before the exit
     if (atLine === null && t >= plan.lineAt) atLine = sim.live.filter(function (b) { return b.x < g.w + g.fw / 2; }).length;
     if (k % 6) continue;
-    var L = sim.live.filter(function (b) { return !b.inIntro && b.x > g.fw / 2 && b.x < g.w - g.fw / 2; });
-    L.forEach(function (b) { seen++; if (b.y < top || b.y > low) out++; });
+    // on screen: in the flock, or still coming out with its box already in the strip
+    var L = sim.live.filter(function (b) { return (!b.inIntro || b.y - g.fh >= g.top) && b.x > g.fw / 2 && b.x < g.w - g.fw / 2; });
+    L.forEach(function (b) { seen++; if (!b.inIntro && (b.y < top || b.y > low || b.y - g.fh < g.top)) out++; });
     for (var a = 0; a < L.length; a++) for (var c = a + 1; c < L.length; c++) {
       var ox = g.fw - Math.abs(L[a].x - L[c].x), oy = g.bh - Math.abs(L[a].y - L[c].y);
       if (ox > 0 && oy > 0) { var f = Math.min(ox / g.fw, oy / g.bh); worst = Math.max(worst, f); if (f > 0.1) bad++; }
     }
   }
-  return {released: sim.next, worst: worst, bad: bad, out: out, seen: seen, atLine: atLine, cut: plan.cut,
-          boxTop: g.back - g.fh, doorTop: g.doors[0].top, doorBottom: g.doors[0].bottom, last: sim.live.slice(0, 3).map(function (b) { return [b.x, b.y]; })};
+  return {released: sim.next, dropped: dropped, worst: worst, bad: bad, out: out, seen: seen, atLine: atLine, cut: plan.cut,
+          k: g.k, rows: g.rows, top: g.top, doorBottom: g.doors[0].bottom, last: sim.live.slice(0, 3).map(function (b) { return [b.x, b.y]; })};
 })()"""
 
 
@@ -2446,15 +2453,16 @@ def _flock(style, n, level, size="1280"):
 
 @node_only
 @pytest.mark.parametrize("style", ["rush", "searchlight", "tunnel", "ladder"])
-def test_flock_keeps_the_number_boxes_apart_in_front_of_the_doors(tmp_path, style):
+def test_flock_keeps_the_number_boxes_apart_in_the_strip_under_the_doors_and_words(tmp_path, style):
     big, small, again, narrow = _crowd_fn(tmp_path, "[" + ",".join(
         [_flock(style, 250, 4), _flock(style, 15, 3), _flock(style, 250, 4), _flock(style, 250, 4, "768")]) + "]")
     for r in (big, narrow):
         assert r["released"] == 250 and r["seen"] > 1000
         # boxes may brush, but no two overlap by more than about a third, and for under 1% of the runners seen
         assert r["worst"] < 0.35 and r["bad"] <= 0.01 * r["seen"], r
-        assert r["out"] == 0                                         # every runner stays in the strip
-        assert r["doorTop"] < r["boxTop"] < r["doorBottom"]          # which starts in front of the doors
+        assert r["dropped"] == 0   # no runner vanishes on the way: each one runs out at the exit
+        # every runner stays in the strip, under the doors and the plate with the words
+        assert r["out"] == 0 and r["top"] > r["doorBottom"]
     assert big["cut"] is True
     # a small crowd is out of the screen when its line shows: the normal end
     assert small["released"] == 15 and small["cut"] is False and small["atLine"] == 0
