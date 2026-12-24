@@ -469,13 +469,13 @@ length, with the same warden: a review or comment is **Key handed over** (the
 warden's key opens the PR's cell), a close is **Case closed** (a stamp on the
 PR's case file), blocked or sent to TSC is a notice pinned to a board, and a
 kind the page does not know gets a general **Next step** stamp. The kinds
-that happen most have more than one style, picked from a shuffle bag: every
-style plays once, in random order, before any style plays again, and a new
-round never starts with the style that just played: a review or comment gets its key thrown over, lowered on
-a chain, or out of a review note; a close gets a rubber stamp or a ribbon and
-seal. Only the way the key or stamp arrives changes: the length, words and
-glow stay the same, and the sirens stay with a merge. `?jbseed=<n>` makes the
-picks repeatable. When one
+that happen most have more than one style. A review or comment gets its key
+thrown over, lowered on a chain, or out of a review note. A close gets a
+rubber stamp, or a ribbon and a seal. The style comes from a shuffle bag:
+every style plays once, in random order, before any style plays again, and a
+new round never starts with the style that just played. Only the way the key
+or stamp arrives changes. The length, words and glow stay the same, and the
+sirens stay with a merge. `?jbseed=<n>` makes the picks repeatable. When one
 update brings several outcomes, each one plays in turn, oldest first, with a
 short gap between them (one per PR per update, the strongest outcome). The
 outcomes already in the feed when the page loads do not play, and the

@@ -698,8 +698,8 @@ html.final .sndbtn{display:none}
 .jb-overlay[data-style="drop"] .jb-key{animation-name:jb-key-drop}
 /* The chain is its own element beside the key, never inside it, so it does
    not turn with the key. It hangs still from the top, follows the key down,
-   then pulls up and fades; it is gone (opacity 0) at 42%, before the key
-   starts to turn at 44%, and stays gone. Its bottom sits 3.9rem above the
+   then pulls up and fades; it is gone (opacity 0) at 37%, before the key
+   starts to turn at 39%, and stays gone. Its bottom sits 3.9rem above the
    key's, just inside the key's ring while the key hangs ring up. */
 .jb-chain{position:absolute;top:-30%;left:calc(14% + 7.4rem + 3.1rem);width:0.3rem;z-index:6;opacity:0;
   bottom:calc(17% + 35.9rem);transform-origin:50% 0;
@@ -717,14 +717,14 @@ html.final .sndbtn{display:none}
 .jb-file-ribbon{position:absolute;top:-3px;bottom:-3px;right:4.75rem;width:1.5rem;background:#b3261e;
   transform-origin:50% 0;transform:scaleY(0);animation:jb-ribbon 3.45s linear forwards}
 /* the key hangs by its ring, ring up (rotate -270deg), and does not turn
-   until 44%; then a quarter turn into the lock (-360deg at 46%), and the
-   same lock turn as every key style (54%) */
+   until 39%; then a quarter turn into the lock over 7% (about 240 ms, to
+   -360deg at 46%), and the same lock turn as every key style (54%) */
 @keyframes jb-key-drop{
   0%,8%{left:calc(14% + 7.4rem);bottom:calc(17% + 32rem);transform:rotate(-270deg);opacity:0}
   14%{opacity:1}
-  32%{left:calc(14% + 7.4rem);bottom:calc(17% + 5.4rem);transform:rotate(-270deg)}
-  38%{bottom:calc(17% + 6.8rem);transform:rotate(-270deg)}
-  44%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:1}
+  30%{left:calc(14% + 7.4rem);bottom:calc(17% + 5.4rem);transform:rotate(-270deg)}
+  33%{bottom:calc(17% + 6.6rem);transform:rotate(-270deg)}
+  36%,39%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:1}
   46%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-360deg) scale(1);opacity:1}
   54%,62%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:1}
   72%,100%{left:calc(14% + 7.4rem);bottom:calc(17% + 6.1rem);transform:rotate(-270deg) scale(1);opacity:0}
@@ -732,10 +732,10 @@ html.final .sndbtn{display:none}
 @keyframes jb-chain-drop{
   0%,8%{bottom:calc(17% + 35.9rem);opacity:0;transform:scaleY(1)}
   14%{opacity:1}
-  32%{bottom:calc(17% + 9.3rem);opacity:1;transform:scaleY(1)}
-  36%{bottom:calc(17% + 10.2rem);opacity:1;transform:scaleY(1)}
-  38%{bottom:calc(17% + 10.7rem);opacity:1;transform:scaleY(0.6)}
-  42%,100%{bottom:calc(17% + 10.7rem);opacity:0;transform:scaleY(0)}
+  30%{bottom:calc(17% + 9.3rem);opacity:1;transform:scaleY(1)}
+  33%{bottom:calc(17% + 10.5rem);opacity:1;transform:scaleY(1)}
+  34%{bottom:calc(17% + 10.5rem);opacity:0.8;transform:scaleY(0.6)}
+  37%,100%{bottom:calc(17% + 10.5rem);opacity:0;transform:scaleY(0)}
 }
 @keyframes jb-key-note{
   0%,38%{left:calc(14% + 10.5rem);bottom:calc(17% + 2rem);transform:rotate(0deg) scale(0.4);opacity:0}
@@ -2974,13 +2974,33 @@ function sndSiren(t, cycle, n) {
   }
 }
 // Footsteps: short bursts of 1-bit noise through a low-pass filter.
-function sndSteps(t, t1, step) {
+// The shared 1-bit noise: 1 s of random -1/+1 samples, made once. It is
+// longer than any sound that uses it, so a loop never repeats audibly (a
+// short loop would add a buzz at 1/length Hz).
+var SND_NOISE_S = 1;
+function sndNoise() {
   if (!sndNoiseBuf) {
-    var len = Math.round(sndCtx.sampleRate * 0.05);
+    var len = Math.round(sndCtx.sampleRate * SND_NOISE_S);
     sndNoiseBuf = sndCtx.createBuffer(1, len, sndCtx.sampleRate);
     var d = sndNoiseBuf.getChannelData(0);
     for (var i = 0; i < len; i++) d[i] = Math.random() < 0.5 ? -1 : 1;
   }
+  return sndNoiseBuf;
+}
+// A slow sine that moves an AudioParam up and down around its value by
+// `depth`, `hz` times a second, from t0 to t1 (a smooth wobble).
+function sndWobble(param, hz, depth, t0, t1) {
+  var lfo = sndCtx.createOscillator(), g = sndCtx.createGain();
+  lfo.type = "sine";
+  lfo.frequency.setValueAtTime(hz, t0);
+  g.gain.setValueAtTime(depth, t0);
+  lfo.connect(g); g.connect(param);
+  lfo.start(t0);
+  lfo.stop(t1);
+  sndNodes.push(lfo);
+}
+function sndSteps(t, t1, step) {
+  sndNoise();
   for (var s = t; s < t1; s += step) {
     var src = sndCtx.createBufferSource(), f = sndCtx.createBiquadFilter(), g = sndCtx.createGain();
     src.buffer = sndNoiseBuf;
@@ -3071,16 +3091,16 @@ function sndClank(t) {
   sndSteps(t + 0.2, t + 0.21, 0.1);
 }
 // One cell door sliding open: a low metal rattle for `dur` seconds, 1-bit
-// noise through a low-pass filter whose cutoff wobbles, over a quiet low
-// square rumble; `shift` moves the pitch (Hz) so doors differ. One small
+// noise through a low-pass filter whose cutoff wobbles smoothly (a sine,
+// 7 times a second), over a quiet low square rumble whose pitch wobbles a
+// little too; `shift` moves the pitch (Hz) so doors differ. One small
 // function, so it can be swapped later for a creak or a stone grind.
 function sndDoorSlide(t, dur, shift) {
-  if (!sndNoiseBuf) sndSteps(t, t, 1);   // makes the shared 1-bit noise buffer
   var src = sndCtx.createBufferSource(), f = sndCtx.createBiquadFilter(), g = sndCtx.createGain();
-  src.buffer = sndNoiseBuf;
-  src.loop = true;
+  src.buffer = sndNoise();
   f.type = "lowpass";
-  for (var w = 0; w * 0.05 < dur; w++) f.frequency.setValueAtTime(380 + shift * 4 + (w % 2 ? 90 : 0), t + w * 0.05);
+  f.frequency.setValueAtTime(420 + shift * 4, t);
+  sndWobble(f.frequency, 7, 70, t, t + dur);
   g.gain.setValueAtTime(0.35, t);
   g.gain.setValueAtTime(0, t + dur);
   src.connect(f); f.connect(g); g.connect(sndMaster);
@@ -3089,8 +3109,7 @@ function sndDoorSlide(t, dur, shift) {
   sndNodes.push(src);
   var v = sndVoice(t, t + dur);
   v.o.frequency.setValueAtTime(70 + shift, t);
-  v.o.frequency.linearRampToValueAtTime(64 + shift, t + dur / 2);
-  v.o.frequency.linearRampToValueAtTime(72 + shift, t + dur);
+  sndWobble(v.o.frequency, 5, 3, t, t + dur);
   v.g.gain.setValueAtTime(0.25, t);
 }
 // The unlock scene's sound: each cell door slides open (0.4 s, from 1.0 s,
