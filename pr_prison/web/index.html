@@ -167,26 +167,22 @@ html[data-view="world"] .hdr .marks .rulesnote{flex-shrink:1;min-width:0;overflo
 html.sl-paused .lvl-scene,html.sl-paused .lvl-scene *{animation-play-state:paused}
 html.final .lvl-scene{display:none}
 /* Unlock crowd (preview, ?jailbreak=tour&crowd=on only): after the doors
-   open, one small pixel figure per PR with a clear next step walks across
-   the yard and out of the gate on the right, about 8 a second. Every PR is
-   the same figure (no kind, no person). The figures are drawn on one canvas
-   (crowdDraw), so a few hundred cost no DOM nodes and no layout per frame.
-   A crowd longer than CROWD_LIMIT_S fades to black while it still walks;
-   then the line shows on black. Tap or Esc skips to that end. */
+   open, every PR with a clear next step breaks out as the Jail Break runner
+   (same figure, same size) and runs as a flock in front of the cell doors
+   and out at the right. The figures are drawn on one canvas (crowdDraw), so
+   a few hundred cost no DOM nodes and no layout per frame. A crowd longer
+   than CROWD_LIMIT_S fades to black while it still runs; then the line shows
+   on black. Tap or Esc skips to that end. */
 .lvl-scene.with-crowd{justify-content:flex-start;padding-top:5vh;gap:1rem;pointer-events:auto;cursor:pointer;
   animation:lvl-in 0.4s linear forwards}
 .lvl-scene.with-crowd.lvl-out{animation:lvl-out 0.4s linear forwards}
 .lvl-scene.crowd-done,.lvl-scene.crowd-cut{pointer-events:none}   /* nothing left to skip */
 .lvl-scene.with-crowd .lvl-cell{height:8.5rem}
 .lvl-scene.with-crowd .lvl-bigstamp{top:36%}
-.crowd-yard{position:absolute;left:0;right:0;bottom:3vh;height:max(15vh,8.2rem);
-  border-top:0.25rem solid #4c5870;background:linear-gradient(180deg,rgba(37,45,60,0.85) 0%,rgba(21,27,38,0.9) 100%)}
 .crowd-canvas{position:absolute;left:0;top:0;width:100%;height:100%}
-.crowd-gate{position:absolute;right:3vw;bottom:0;width:4.5rem;height:115%;border:0.3rem solid #8a98b0;border-bottom:none;
-  border-radius:2.2rem 2.2rem 0 0;background:rgba(255,236,170,0.12)}
 .crowd-black{position:absolute;inset:0;background:#000;opacity:0}
 .crowd-cut .crowd-black{animation:lvl-light 0.8s linear forwards}
-.crowd-line{position:absolute;left:0;right:0;bottom:calc(3vh + max(15vh,8.2rem) + 1rem);text-align:center;font-size:2rem;font-weight:900;
+.crowd-line{position:absolute;left:0;right:0;bottom:4vh;text-align:center;font-size:2rem;font-weight:900;
   letter-spacing:0.08em;color:#fff5d6;text-shadow:0 0 1rem var(--lvl),0 3px 0 #10151f;opacity:0}
 .crowd-done .crowd-line{animation:lvl-light 0.6s ease-out forwards}
 .crowd-cut .crowd-line{bottom:auto;top:45%;font-size:2.6rem;animation:lvl-light 0.6s ease-out 0.8s forwards}
@@ -1941,20 +1937,28 @@ var lvlScene = null;
 // stay as they are until the owner approves (lvlPendingCrowd is only set by
 // the tour). One figure per PR that got a clear next step in the window so
 // far (state: windows.<w>.moved_prs, [[number, at]]), PRs added since the
-// previous unlock first, then the rest. Every PR walks: there is no cap.
-// No kind is read, so every outcome is the same figure.
+// previous unlock first, then the rest. Every PR breaks out: no cap. No kind
+// is read, so every outcome is the same figure: the Jail Break runner (the
+// number box with legs), at its size. The flock runs in front of the cell
+// doors and out at the right edge. A prison break, but the doors open because
+// of the group's review work: the words never say a PR escaped review, and
+// there are no sirens (those stay the merge's).
 function crowdPreviewOn() { return !!jbTour && params.get("crowd") === "on"; }
-// Figure i starts to walk at CROWD_START_S + i / CROWD_RATE (the last door is
-// open at 3.0 s) and takes CROWD_WALK_S to reach the gate, so the crowd part
-// lasts (count - 1) / CROWD_RATE + CROWD_WALK_S, at most CROWD_LIMIT_S. Then
-// the line shows for CROWD_LINE_S; a crowd cut at the limit first fades to
-// black over CROWD_FADE_S. Lanes: figure i walks in lane i % CROWD_LANES, so
-// two in one lane are CROWD_LANES / CROWD_RATE s apart and their tags do not
-// touch (measured in Chrome: 78 px apart at 768 wide, 48 px at 480, with
-// tags at most 29 px).
-var CROWD_RATE = 8, CROWD_START_S = 3, CROWD_WALK_S = 3.4, CROWD_LIMIT_S = 25, CROWD_FADE_S = 0.8,
-  CROWD_LINE_S = 2, CROWD_LANES = 3;
+// Figure i is released at CROWD_START_S + i / rate (the last door is open at
+// 3.0 s) and its schedule takes CROWD_CROSS_S to the exit, so the crowd part
+// lasts (count - 1) / rate + CROWD_CROSS_S, at most CROWD_LIMIT_S. Then the
+// line shows for CROWD_LINE_S; a crowd cut at the limit first fades to black
+// over CROWD_FADE_S.
+var CROWD_START_S = 3, CROWD_CROSS_S = 5, CROWD_LIMIT_S = 25, CROWD_FADE_S = 0.8, CROWD_LINE_S = 2;
+// The break-out styles, one per scene from a no-repeat shuffle bag (bagPick).
+var CROWD_STYLES = ["rush", "searchlight", "tunnel", "ladder"];
 var lvlPendingCrowd = null;
+// The crowd grows with the level (index 0 up): more PRs a second (wider) and
+// more rows (deeper), capped so a big level fills the screen, not the time.
+function crowdShape(level) {
+  var l = Math.max(0, Number(level) || 0);
+  return {rate: Math.min(12, 6 + l), rows: Math.min(7, 2 + l)};
+}
 function crowdFromMoved(moved, sinceIso) {
   var list = (moved || []).filter(function (x) { return x && x[0] !== null && x[0] !== undefined; })
     .map(function (x) { return {n: x[0], at: x[1] || ""}; });
@@ -1966,118 +1970,329 @@ function crowdFromMoved(moved, sinceIso) {
 }
 function crowdWords(total) {
   var prs = total === 1 ? " PR" : " PRs";
-  return skin === "prison" ? total + prs + " walked out of holding" : total + prs + " moved forward";
+  return skin === "prison" ? total + prs + " broke out" : total + prs + " moved forward";
 }
-function crowdDepart(i) { return CROWD_START_S + i / CROWD_RATE; }
-// The scene's timeline for n PRs (seconds from the scene start, sceneMs in ms).
-function crowdPlan(n) {
-  var walk = n > 0 ? (n - 1) / CROWD_RATE + CROWD_WALK_S : 0, cut = walk > CROWD_LIMIT_S;
+function crowdDepart(i, rate) { return CROWD_START_S + i / rate; }
+// The scene's timeline for n PRs at a level (seconds from the scene start,
+// sceneMs in ms).
+function crowdPlan(n, level) {
+  var rate = crowdShape(level).rate;
+  var walk = n > 0 ? (n - 1) / rate + CROWD_CROSS_S : 0, cut = walk > CROWD_LIMIT_S;
   var crowdS = Math.min(CROWD_LIMIT_S, walk), lineAt = CROWD_START_S + crowdS;
   var ms = (lineAt + (cut ? CROWD_FADE_S : 0) + CROWD_LINE_S) * 1000;
   // in whole timer ticks, so the scene ends when the plan says
-  return {crowdS: crowdS, cut: cut, lineAt: lineAt, sceneMs: Math.max(LVL_SCENE_MS, Math.ceil(ms / LVL_TICK_MS - 1e-9) * LVL_TICK_MS)};
+  return {rate: rate, crowdS: crowdS, cut: cut, lineAt: lineAt,
+    sceneMs: Math.max(LVL_SCENE_MS, Math.ceil(ms / LVL_TICK_MS - 1e-9) * LVL_TICK_MS)};
 }
+function crowdStyle() {
+  var forced = params.get("crowdstyle");   // screenshots: one style on purpose
+  return CROWD_STYLES.indexOf(forced) >= 0 ? forced : bagPick("crowd", CROWD_STYLES);
+}
+// ---- the flock (pure: no DOM; tests run it in node) ----
+// g: the stage in CSS px. w, h: the scene; doors: [{x, top, bottom}];
+// fw, fh: one figure (box width, box + legs height), bh: the box height;
+// back: the feet of the back row; gap: from one row to the next (a box
+// height and a little, so the number boxes of two rows do not overlap).
+// rows: at least the level's, and enough that two in one row, released
+// rows / rate s apart, leave room for a box between them (when the screen
+// is tall enough).
+function crowdStage(w, h, rem, doors, labelW, level) {
+  var bh = 2.25 * rem + 0.96 * rem + 8, fw = labelW + 2.1 * rem + 8, fh = bh + 2.85 * rem;
+  var bottom = doors.length ? doors[0].bottom : h * 0.4, gap = bh + 6;
+  // the schedule runs 0.8 s faster than the plan's CROWD_CROSS_S: room for
+  // the flock to lag (a searchlight scatter) and still be out before the line
+  var back = bottom + 0.3 * fh, sh = crowdShape(level), speed = (w + 2 * fw) / (CROWD_CROSS_S - 0.8);
+  var fit = Math.max(1, Math.floor((h - 0.5 * rem - back) / gap) + 1);
+  var rows = Math.min(fit, Math.max(sh.rows, Math.ceil(sh.rate * (fw + 6) / speed)));
+  return {w: w, h: h, rem: rem, doors: doors, fw: fw, fh: fh, bh: bh, gap: gap, back: back, rows: rows, speed: speed,
+    exitX: w + fw, holes: [0.22, 0.47, 0.72].map(function (f) { return w * f; }),
+    // three ladders on the back wall: left of the doors and in two gaps between them
+    ladders: doors.length >= 5 ? [Math.max(fw * 0.6, doors[0].x - doors[0].w), (doors[1].x + doors[2].x) / 2, (doors[3].x + doors[4].x) / 2]
+      : [0.1, 0.4, 0.7].map(function (f) { return w * f; })};
+}
+function crowdRowY(g, r) { return g.back + r * g.gap; }
+// A new figure for PR i: where it starts and how (by style), its row and the
+// x its schedule runs from. intro: seconds of climbing or popping up first.
+function crowdSpawn(sim, i) {
+  var g = sim.g, rng = sim.rng, r = i % g.rows, y = crowdRowY(g, r), b = {i: i, row: r, vx: 0, vy: 0, intro: 0};
+  b.t0 = crowdDepart(i, sim.rate);
+  if (sim.style === "rush" && g.doors.length) {
+    var d = g.doors[Math.floor(rng() * g.doors.length)];
+    b.x = d.x + (rng() - 0.5) * g.fw * 0.3; b.y = d.bottom; b.x0 = b.x; b.intro = 0.35;
+  } else if (sim.style === "tunnel") {
+    b.x = g.holes[Math.floor(rng() * g.holes.length)]; b.y = y; b.x0 = b.x; b.intro = 0.45; b.hole = true;
+  } else if (sim.style === "ladder") {
+    b.x = g.ladders[i % g.ladders.length]; b.y = (g.doors.length ? g.doors[0].top : g.back - g.fh) + 0.2 * g.fh; b.x0 = b.x; b.intro = 0.7; b.ladder = true;
+  } else {   // searchlight: in from the left edge
+    b.x = -g.fw; b.y = y + (rng() - 0.5) * g.gap * 0.4; b.x0 = b.x;
+  }
+  b.wob = rng() * 6.283;
+  b.dur = (g.exitX - b.x0) / g.speed;   // all run at one speed, so the gaps between them hold
+  return b;
+}
+// Two number boxes may not overlap: push every overlapping pair apart along
+// the axis where they overlap less (eight passes), inside the strip.
+function crowdUntangle(sim) {
+  var g = sim.g, live = sim.live, w = g.fw + 6, hgt = g.bh + 4;
+  var top = g.back - 0.25 * g.gap, low = crowdRowY(g, g.rows - 1) + 0.25 * g.gap;
+  for (var pass = 0; pass < 8; pass++) {
+    for (var a = 0; a < live.length; a++) for (var c = a + 1; c < live.length; c++) {
+      var p = live[a], q = live[c];
+      if (p.inIntro || q.inIntro) continue;   // still climbing or popping up: not in the flock yet
+      var dx = q.x - p.x, dy = q.y - p.y, ox = w - Math.abs(dx), oy = hgt - Math.abs(dy);
+      if (ox <= 0 || oy <= 0) continue;
+      if (ox / w >= oy / hgt) {   // apart up and down, as far as the strip allows
+        var sy = (dy >= 0 ? 1 : -1) * oy / 2;
+        p.y = Math.max(top, Math.min(low, p.y - sy)); q.y = Math.max(top, Math.min(low, q.y + sy));
+        oy = hgt - Math.abs(q.y - p.y);
+        if (oy <= 0) continue;   // done; else the edge stopped it: apart sideways too
+      }
+      var sx = (dx >= 0 ? 1 : -1) * ox / 2; p.x -= sx; q.x += sx;
+    }
+  }
+}
+
+// The searchlight's x at time t (s), a slow sweep across the scene.
+function crowdBeamX(g, t) { return g.w * (0.5 + 0.42 * Math.sin(t * 6.283 / 5.5)); }
+// One step of dt seconds at scene time t. Boid rules, each a velocity nudge:
+// follow the figure's schedule to the exit (so the timing holds), keep to its
+// row, keep apart from neighbours (wide, so the number boxes do not touch),
+// move like them, stay near them, and scatter from the searchlight.
+// shortcut: neighbours are found by checking every pair (about 150 on screen
+// at the top level, about 1 ms); upgrade to a grid past a few hundred at once.
+function crowdStep(sim, t, dt) {
+  var g = sim.g, n = sim.prs.length, live = sim.live;
+  while (sim.next < n && crowdDepart(sim.next, sim.rate) <= t) live.push(crowdSpawn(sim, sim.next++));
+  var beam = sim.style === "searchlight" ? crowdBeamX(g, t) : null, speed = g.speed;
+  for (var a = 0; a < live.length; a++) {
+    var b = live[a], age = t - b.t0;
+    b.inIntro = age < b.intro;
+    if (b.inIntro) {   // still climbing down the ladder or popping up / out of a door
+      if (b.ladder) b.y = Math.min(crowdRowY(g, b.row), b.y + dt * (crowdRowY(g, b.row) - b.y + 40) / Math.max(0.05, b.intro - age));
+      b.vx = 0; b.vy = 0; continue;
+    }
+    var u = (age - b.intro) / b.dur, sx = b.x0 + (g.exitX - b.x0) * u;
+    var ax = (sx - b.x) * 2.2 + (speed - b.vx) * 0.6, ay = (crowdRowY(g, b.row) - b.y) * (beam === null ? 3 : 1.6);
+    var cx = 0, cy = 0, avx = 0, avy = 0, k = 0;
+    for (var c = 0; c < live.length; c++) {
+      if (c === a) continue;
+      var o = live[c], dx = b.x - o.x, dy = b.y - o.y, adx = Math.abs(dx), ady = Math.abs(dy);
+      if (adx > g.fw * 2 || ady > g.gap * 1.5) continue;
+      if (adx < g.fw + 6 && ady < g.gap * 0.9) {   // too close: push apart, mostly sideways
+        var px = (g.fw + 6 - adx) / (g.fw + 6), py = (g.gap * 0.9 - ady) / (g.gap * 0.9);
+        ax += (dx >= 0 ? 1 : -1) * px * py * 900;
+        ay += (dy >= 0 ? 1 : -1) * px * py * 240;
+      }
+      cx += o.x; cy += o.y; avx += o.vx; avy += o.vy; k++;
+    }
+    if (k) {
+      ax += ((avx / k) - b.vx) * 0.8 + ((cx / k) - b.x) * 0.15;
+      ay += ((avy / k) - b.vy) * 0.8 + ((cy / k) - b.y) * 0.1;
+    }
+    if (beam !== null && Math.abs(b.x - beam) < g.fw * 1.6) {   // caught in the light: scatter up or down, and hurry on
+      var mid = crowdRowY(g, (g.rows - 1) / 2);
+      ay += (b.y >= mid ? 1 : -1) * 700; ax += 260;
+    }
+    ax += Math.sin(t * 2.1 + b.wob) * 30; ay += Math.cos(t * 1.7 + b.wob) * 20;
+    b.vx += ax * dt; b.vy += ay * dt;
+    b.vx *= 1 - Math.min(0.9, 1.5 * dt); b.vy *= 1 - Math.min(0.9, 2.5 * dt);
+    var vmax = speed * 2.2;
+    if (b.vx > vmax) b.vx = vmax;
+    if (b.vx < -speed) b.vx = -speed;
+    if (b.vy > vmax * 0.6) b.vy = vmax * 0.6;
+    if (b.vy < -vmax * 0.6) b.vy = -vmax * 0.6;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    var top = g.back - 0.25 * g.gap, low = crowdRowY(g, g.rows - 1) + 0.25 * g.gap;
+    if (b.y < top) { b.y = top; b.vy = Math.abs(b.vy) * 0.3; }
+    if (b.y > low) { b.y = low; b.vy = -Math.abs(b.vy) * 0.3; }
+  }
+  crowdUntangle(sim);
+  // out of the exit, or past their schedule: gone
+  sim.live = live.filter(function (b) { return b.x < g.exitX && t - b.t0 - b.intro < b.dur * 1.4; });
+  sim.gone += live.length - sim.live.length;
+}
+function crowdSim(prs, level, style, g) {
+  var sh = crowdShape(level);
+  return {prs: prs, rate: sh.rate, style: style, g: g, live: [], next: 0, gone: 0,
+    rng: seededRng(1000 * (Number(level) || 0) + prs.length + 7)};   // fixed seed: the same crowd every time
+}
+// Run the sim from t0 to t1 in steps of at most 1/60 s.
+function crowdAdvance(sim, t0, t1) {
+  for (var t = t0; t < t1 - 1e-9;) { var d = Math.min(1 / 60, t1 - t); t += d; crowdStep(sim, t, d); }
+}
+// Reduced motion: one still frame, the crowd standing in rows in front of
+// the doors. When that is wider than the scene they stand closer and smaller
+// (scale k) until all fit. shortcut: below scale 0.3 (about 500 PRs at 1280x720) the rest are not
+// drawn; the line still counts all of them.
+var CROWD_STILL_FOOT = 5.5;   // rem kept free under the front row: the line (2rem at 4vh) shows there
+function crowdStillLayout(n, avail, g) {
+  for (var k = 1; ; k *= 0.9) {
+    var col = (g.fw + 8) * k, cols = Math.max(1, Math.floor(avail / col));
+    var most = Math.max(1, Math.floor((g.h - CROWD_STILL_FOOT * g.rem - g.back) / (g.gap * k)) + 1);
+    var fits = most * cols >= n;
+    if (fits || k * 0.9 < 0.3) return {rows: Math.min(most, Math.max(1, Math.ceil(n / cols))), cols: cols, col: col, k: k, fits: fits};
+  }
+}
+// ---- drawing (canvas) ----
 function buildCrowd(host) {
-  var yard = el("div", "crowd-yard");
-  yard.appendChild(el("canvas", "crowd-canvas"));
-  yard.appendChild(el("div", "crowd-gate"));
-  host.appendChild(yard);
+  // after the doors and before the title and stamp: the flock runs in front
+  // of the doors, the words stay on top
+  var cv = el("canvas", "crowd-canvas"), title = host.querySelector(".lvl-title");
+  if (title) host.insertBefore(cv, title); else host.appendChild(cv);
   host.appendChild(el("div", "crowd-black"));
   host.appendChild(el("div", "crowd-line"));
 }
-// After the scene is on screen: size the canvas once (one layout read), then
-// draw every frame (or once, still, with reduced motion). The crowd clock (t,
-// ms) only runs while the tab is shown: a hidden tab gets no frames, and the
-// first frame back counts at most 100 ms.
-// shortcut: the canvas keeps the size it had when the scene started; a
-// window resized during the scene shows the yard scaled until the next scene.
+// After the scene is on screen: read the layout once (scene, doors), build
+// the sprites once, then step and draw every frame (or draw once, still, with
+// reduced motion). The crowd clock (t, ms) only runs while the tab is shown:
+// a hidden tab gets no frames, and the first frame back counts at most 100 ms.
+// shortcut: the canvas keeps the size it had when the scene started.
 function startCrowd(s) {
   var host = $("lvlscene"), cv = host && host.querySelector(".crowd-canvas");
   s.t = 0; s.last = null; s.raf = 0; s.ctx = null;
+  s.style = crowdStyle();
   if (!cv || !cv.getContext) return;
   var w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  var hr = host.getBoundingClientRect ? host.getBoundingClientRect() : {left: 0, top: 0};
+  var doors = Array.prototype.map.call(host.querySelectorAll(".lvl-cell"), function (c) {
+    var r = c.getBoundingClientRect();
+    return {x: r.left - hr.left + r.width / 2, top: r.top - hr.top, bottom: r.bottom - hr.top, w: r.width};
+  });
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   var ctx = cv.getContext("2d");
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  var cs = getComputedStyle(document.documentElement);
-  s.ctx = ctx; s.w = w; s.h = h; s.rem = parseFloat(cs.fontSize) || 16;
-  s.font = "900 " + (0.55 * s.rem).toFixed(1) + "px " + (getComputedStyle(document.body).fontFamily || "sans-serif");
-  s.tagW = [];
+  var rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  var fam = getComputedStyle(document.body).fontFamily || "sans-serif";
+  s.font = "900 " + (2.25 * rem).toFixed(1) + "px " + fam;
+  ctx.font = s.font;
+  var labelW = 0;
+  s.crowd.prs.forEach(function (p) { labelW = Math.max(labelW, ctx.measureText("#" + p.n).width); });
+  s.ctx = ctx; s.w = w; s.h = h; s.rem = rem; s.dpr = dpr;
+  s.g = crowdStage(w, h, rem, doors, labelW, s.level);
+  s.sprites = crowdSprites(s.g, rem, dpr);
+  s.sim = crowdSim(s.crowd.prs, s.level, s.style, s.g);
   if (reduced()) { crowdStill(s); return; }
   s.raf = requestAnimationFrame(crowdFrame);
 }
 function crowdFrame(now) {
   var s = lvlScene;
   if (!s || !s.ctx) return;
+  var t0 = s.t;
   if (s.last !== null && !document.hidden) s.t += Math.min(100, Math.max(0, now - s.last));
   s.last = now;
+  crowdAdvance(s.sim, t0 / 1000, s.t / 1000);
   crowdDraw(s);
   s.raf = requestAnimationFrame(crowdFrame);
 }
-function crowdGateX(s) { return s.w - 0.03 * s.w - 2.25 * s.rem; }
-// One figure, feet at y: head, body, legs (step = which leg is up), the tag below.
-function crowdFigure(s, i, x, y, alpha, step, tag, k) {
-  var c = s.ctx, r = s.rem * (k || 1);   // k: scale (the still frame of a big crowd)
-  c.globalAlpha = alpha;
-  if (tag) {
-    var label = "#" + s.crowd.prs[i].n;
-    c.font = s.font;
-    if (s.tagW[i] === undefined) s.tagW[i] = c.measureText(label).width + 0.3 * r;
-    var tw = s.tagW[i], th = 0.7 * r;
-    c.fillStyle = "#ff7e1a"; c.fillRect(x - tw / 2, y - th, tw, th);
-    c.fillStyle = "#15120a"; c.textAlign = "center"; c.textBaseline = "middle";
-    c.fillText(label, x, y - th / 2);
-    y -= th + 0.05 * r;
-  }
-  c.fillStyle = "#8a98b0";
-  c.fillRect(x - 0.25 * r, y - (step ? 0.3 : 0.4) * r, 0.18 * r, (step ? 0.3 : 0.4) * r);
-  c.fillRect(x + 0.07 * r, y - (step ? 0.4 : 0.3) * r, 0.18 * r, (step ? 0.4 : 0.3) * r);
-  y -= 0.4 * r;
-  c.fillStyle = "#d8e1ee"; c.fillRect(x - 0.3 * r, y - 0.85 * r, 0.6 * r, 0.85 * r);
-  y -= 0.91 * r;
-  c.fillStyle = "#f0c89c"; c.fillRect(x - 0.22 * r, y - 0.44 * r, 0.44 * r, 0.44 * r);
+function crowdRound(c, x, y, w, h, r) {   // a rounded rect path (no roundRect on older Safari)
+  c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
 }
-function crowdLaneY(s, i) { return s.h - (0.3 + (i % CROWD_LANES) * 2.5) * s.rem; }
-// Only the figures on the path now are drawn: about CROWD_RATE x CROWD_WALK_S.
+// The runner, drawn once per scene into small canvases: the box (stripes,
+// border, glow, eyes) and 8 frames of the legs. Each frame then only copies
+// them and writes the number.
+function crowdSprites(g, rem, dpr) {
+  function mk(w, h) { var c = document.createElement("canvas"); c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
+    var x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); return {c: c, x: x, w: w, h: h}; }
+  var pad = 0.9 * rem, box = mk(g.fw + 2 * pad, g.bh + 2 * pad), b = box.x, bw = g.fw, bh = g.bh;
+  b.save(); b.shadowColor = "rgba(255,126,26,0.6)"; b.shadowBlur = 1.4 * rem;
+  crowdRound(b, pad - 2, pad - 2, bw + 4, bh + 4, 0.8 * rem + 2); b.fillStyle = "#ffd38a"; b.fill(); b.restore();
+  crowdRound(b, pad, pad, bw, bh, 0.8 * rem); b.fillStyle = "#15120a"; b.fill();
+  b.save(); crowdRound(b, pad + 4, pad + 4, bw - 8, bh - 8, 0.55 * rem); b.clip();
+  for (var y = 0; y < bh; y += 0.9 * rem) {
+    b.fillStyle = "#ff7e1a"; b.fillRect(pad, pad + y, bw, 0.55 * rem);
+    b.fillStyle = "#ff6a00"; b.fillRect(pad, pad + y + 0.55 * rem, bw, 0.35 * rem);
+    b.fillStyle = "rgba(20,16,12,0.22)"; b.fillRect(pad, pad + y, bw, 0.28 * rem);
+  }
+  b.restore();
+  // eyes peeking over the number (viewBox 44x22 at 2.5rem x 1.25rem, top -0.85rem, right 0.85rem)
+  var es = 2.5 * rem / 44, ex = pad + bw - 0.85 * rem - 2.5 * rem, ey = pad - 0.85 * rem;
+  [[13, 16], [31, 34]].forEach(function (e) {
+    b.beginPath(); b.arc(ex + e[0] * es, ey + 12 * es, 9 * es, 0, 6.283); b.fillStyle = "#ffffff"; b.fill();
+    b.lineWidth = 2.4 * es; b.strokeStyle = "#15120a"; b.stroke();
+    b.beginPath(); b.arc(ex + e[1] * es, ey + 12 * es, 4 * es, 0, 6.283); b.fillStyle = "#15120a"; b.fill();
+  });
+  b.lineWidth = 2.6 * es; b.lineCap = "round"; b.strokeStyle = "#15120a";
+  b.beginPath(); b.moveTo(ex + 5 * es, ey + 4 * es); b.lineTo(ex + 19 * es, ey + 7 * es); b.stroke();
+  b.beginPath(); b.moveTo(ex + 25 * es, ey + 7 * es); b.lineTo(ex + 39 * es, ey + 4 * es); b.stroke();
+  // legs (viewBox 100x50 at 6.6rem x 3.1rem), as jb-leg-a / jb-leg-b swing
+  var lw = 6.6 * rem, lh = 3.1 * rem, ls = lw / 100, legs = [];
+  for (var f = 0; f < 8; f++) {
+    var L = mk(lw + 2 * pad, lh + 2 * pad), x = L.x, sw = Math.sin(f / 8 * 6.283) * 0.63;
+    [[34, "M", [[34, 4], [24, 28], [12, 36]], [14, 39], sw], [52, "M", [[52, 4], [64, 26], [78, 36]], [81, 38], -sw]].forEach(function (lg) {
+      x.save(); x.translate(pad + lg[2][0][0] * ls, pad + 4 * ls); x.rotate(lg[4]); x.translate(-lg[2][0][0] * ls, -4 * ls);
+      x.beginPath(); lg[2].forEach(function (p, j) { if (j) x.lineTo(p[0] * ls, p[1] * ls); else x.moveTo(p[0] * ls, p[1] * ls); });
+      x.lineWidth = 7 * ls; x.lineCap = "round"; x.lineJoin = "round"; x.strokeStyle = "#f2f5f9"; x.stroke();
+      x.beginPath(); x.ellipse(lg[3][0] * ls, lg[3][1] * ls, 9 * ls, 4.5 * ls, 0, 0, 6.283);
+      x.fillStyle = "#ff3b30"; x.fill(); x.lineWidth = 2 * ls; x.strokeStyle = "#15120a"; x.stroke();
+      x.restore();
+    });
+    legs.push(L);
+  }
+  return {box: box, legs: legs, pad: pad, lw: lw, lh: lh};
+}
+// One runner, feet at (x, y), at scale k (1 = the Jail Break size); frame:
+// which legs; clipY: draw only above this line (popping up out of a tunnel).
+function crowdRunner(s, i, x, y, k, frame, alpha, clipY) {
+  var c = s.ctx, g = s.g, sp = s.sprites, pad = sp.pad * k, top = y - g.fh * k;
+  c.globalAlpha = alpha;
+  if (clipY !== undefined) { c.save(); c.beginPath(); c.rect(0, 0, s.w, clipY); c.clip(); }
+  var L = sp.legs[frame & 7];
+  c.drawImage(L.c, x - sp.lw * k / 2 - pad, top + (g.bh - 0.25 * s.rem) * k - pad, L.w * k, L.h * k);
+  c.drawImage(sp.box.c, x - g.fw * k / 2 - pad, top - pad, sp.box.w * k, sp.box.h * k);
+  c.font = k === 1 ? s.font : "900 " + (2.25 * s.rem * k).toFixed(1) + "px " + s.font.split("px ")[1];
+  c.textAlign = "center"; c.textBaseline = "middle";
+  var label = "#" + s.crowd.prs[i].n, ty = top + g.bh * k / 2 + 1;
+  c.fillStyle = "#15120a"; c.fillText(label, x, ty + 2 * k);
+  c.fillStyle = "#ffffff"; c.fillText(label, x, ty);
+  if (clipY !== undefined) c.restore();
+}
+function crowdScenery(s, t) {   // what the style adds: the light, the holes, the ladder
+  var c = s.ctx, g = s.g;
+  if (s.style === "searchlight") {
+    var bx = crowdBeamX(g, t), top = g.doors.length ? g.doors[0].top : 0, half = g.fw * 1.6;
+    var grd = c.createLinearGradient(0, top, 0, g.h);
+    grd.addColorStop(0, "rgba(255,236,170,0.05)"); grd.addColorStop(1, "rgba(255,236,170,0.28)");
+    c.fillStyle = grd; c.beginPath(); c.moveTo(bx - half * 0.2, top); c.lineTo(bx + half * 0.2, top);
+    c.lineTo(bx + half, g.h); c.lineTo(bx - half, g.h); c.closePath(); c.fill();
+  } else if (s.style === "tunnel") {
+    for (var r = 0; r < g.rows; r++) g.holes.forEach(function (hx) {
+      c.beginPath(); c.ellipse(hx, crowdRowY(g, r), g.fw * 0.45, g.gap * 0.14, 0, 0, 6.283);
+      c.fillStyle = "#05070b"; c.fill(); c.lineWidth = 3; c.strokeStyle = "#6b5a3a"; c.stroke();
+    });
+  } else if (s.style === "ladder") {
+    var ly = (g.doors.length ? g.doors[0].top : g.back - g.fh) - 0.3 * g.fh, lb = g.back, hw = 1.4 * s.rem;
+    c.strokeStyle = "#a07a3c"; c.lineWidth = 5; c.beginPath();
+    g.ladders.forEach(function (lx) {
+      c.moveTo(lx - hw, ly); c.lineTo(lx - hw, lb); c.moveTo(lx + hw, ly); c.lineTo(lx + hw, lb);
+      for (var yy = ly + 10; yy < lb; yy += 1.8 * s.rem) { c.moveTo(lx - hw, yy); c.lineTo(lx + hw, yy); }
+    });
+    c.stroke();
+  }
+}
 function crowdDraw(s) {
-  var c = s.ctx, t = s.t / 1000, n = s.crowd.prs.length, gx = crowdGateX(s), x0 = -s.rem;
+  var c = s.ctx, g = s.g, t = s.t / 1000;
   c.clearRect(0, 0, s.w, s.h);
-  var first = Math.max(0, Math.ceil((t - CROWD_START_S - CROWD_WALK_S) * CROWD_RATE));
-  var last = Math.min(n - 1, Math.floor((t - CROWD_START_S) * CROWD_RATE));
-  for (var i = first; i <= last; i++) {
-    var p = (t - crowdDepart(i)) / CROWD_WALK_S;
-    if (p < 0 || p > 1) continue;
-    crowdFigure(s, i, x0 + p * (gx - x0), crowdLaneY(s, i), Math.max(0, Math.min(1, p / 0.06, (1 - p) / 0.12)),
-      Math.floor(s.t / 150 + i) % 2, true);
+  crowdScenery(s, t);
+  var live = s.sim.live.slice().sort(function (a, b) { return a.y - b.y; });   // back rows first
+  for (var j = 0; j < live.length; j++) {
+    var b = live[j], age = t - b.t0, u = (age - b.intro) / b.dur;
+    var alpha = Math.max(0, Math.min(1, (g.exitX - b.x) / (g.fw * 0.8), u < 1.25 ? 1 : (1.4 - u) / 0.15));
+    var frame = Math.floor(t * 9 + b.wob * 2), clipY = undefined, y = b.y;   // (var: reset for each runner)
+    if (age < b.intro && b.hole) { clipY = b.y; y = b.y + g.fh * (1 - age / b.intro); }   // popping up out of the hole
+    else if (age < b.intro && !b.ladder) alpha = Math.min(alpha, Math.max(0.2, age / b.intro));   // out of the door
+    crowdRunner(s, b.i, b.x, y, 1, frame, alpha, clipY);
   }
   c.globalAlpha = 1;
 }
-// Reduced motion: one still frame, the crowd standing at the gate in columns
-// of CROWD_LANES with their tags. When that is wider than the yard (gx px
-// from the left edge to the column nearest the gate, h px high) they stand
-// closer in more rows, without tags, and smaller (scale k) until all fit;
-// the line says the number.
-// shortcut: below scale 0.35 (thousands of PRs) the leftmost do not
-// fit and are not drawn; the line still counts all of them.
-function crowdStillLayout(n, gx, h, rem) {
-  // the leftmost column's centre must leave room for half a tag (1.2rem)
-  if ((Math.ceil(n / CROWD_LANES) - 1) * 2.4 * rem <= gx - 1.2 * rem) return {tags: true, rows: CROWD_LANES, col: 2.4 * rem, k: 1, fits: true};
-  for (var k = 1; ; k *= 0.9) {
-    var rows = Math.max(1, Math.floor((h - 0.3 * rem) / (1.9 * rem * k))), col = 0.9 * rem * k;
-    var fits = rows * (Math.floor((gx - 0.3 * rem * k) / col) + 1) >= n;   // half a figure on the left
-    if (fits || k * 0.9 < 0.35) return {tags: false, rows: rows, col: col, k: k, fits: fits};
-  }
-}
 function crowdStill(s) {
-  var n = s.crowd.prs.length, gx = crowdGateX(s) - 4 * s.rem;   // clear of the gate
-  var L = crowdStillLayout(n, gx, s.h, s.rem);
+  var g = s.g, n = s.crowd.prs.length, avail = g.w - g.fw * 0.6, L = crowdStillLayout(n, avail, g);
   s.ctx.clearRect(0, 0, s.w, s.h);
-  for (var i = 0; i < n; i++) {
-    var x = gx - Math.floor(i / L.rows) * L.col;
-    if (x < 0.3 * s.rem * L.k) break;
-    var y = L.tags ? crowdLaneY(s, i) : s.h - (0.3 + (i % L.rows) * 1.9 * L.k) * s.rem;
-    crowdFigure(s, i, x, y, 1, 0, L.tags, L.k);
+  var cols = Math.min(L.cols, Math.ceil(n / L.rows)), left = (g.w - (cols - 1) * L.col) / 2;
+  for (var i = 0; i < n && i < L.rows * L.cols; i++) {
+    var col = Math.floor(i / L.rows), r = i % L.rows;
+    crowdRunner(s, i, left + col * L.col, g.back + r * g.gap * L.k, L.k, 0, 1);
   }
   s.ctx.globalAlpha = 1;
 }
@@ -2130,7 +2345,7 @@ function showLevelScene(level, crowd) {
   host.appendChild(el("div", "lvl-bigstamp"));
   ["with-crowd", "crowd-done", "crowd-cut", "lvl-out"].forEach(function (c) { host.classList.remove(c); });
   if (crowd) { host.classList.add("with-crowd"); buildCrowd(host); }
-  var plan = crowd ? crowdPlan(crowd.prs.length) : null;
+  var plan = crowd ? crowdPlan(crowd.prs.length, level) : null;
   lvlScene = {level: level, crowd: crowd || null, timer: null, plan: plan, ended: false,
     left: reduced() ? LVL_SCENE_REDUCED_MS : plan ? plan.sceneMs : LVL_SCENE_MS};
   lvlScene.total = lvlScene.left;
@@ -2596,6 +2811,10 @@ function jailbreakStyle(e, v) {
   var list = JB_STYLES[v];
   if (!list) return "main";
   if (e && e.jbStyle && list.indexOf(e.jbStyle) >= 0) return e.jbStyle;   // the tour picks its own
+  return bagPick(v, list);
+}
+// The next pick from bag v (the unlock crowd uses one too, "crowd").
+function bagPick(v, list) {
   var bag = jbBag[v];
   if (!bag || !bag.length) {
     bag = list.slice();

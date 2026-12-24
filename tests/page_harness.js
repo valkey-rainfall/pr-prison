@@ -209,7 +209,7 @@ var jbLog = [], lvlLog = [], sceneLog = [], soundLog = [], crowdLog = [], probes
     // crowd: {prs (numbers, in walk order), keys of one PR, line, plan, scene ms, canvases}
     var sc = global.lvlScene, cr = sc && sc.crowd;
     crowdLog.push(cr ? {prs: cr.prs.map(function (p) { return String(p.n); }), keys: Object.keys(cr.prs[0] || {}).sort(),
-      line: (h.querySelector(".crowd-line") || {}).textContent || null, plan: sc.plan, left: sc.left,
+      line: (h.querySelector(".crowd-line") || {}).textContent || null, plan: sc.plan, left: sc.left, style: sc.style,
       canvases: h.querySelectorAll(".crowd-canvas").length, nodes: h.querySelectorAll("div,canvas").length} : null);
   };
 })();

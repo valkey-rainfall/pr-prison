@@ -1927,6 +1927,7 @@ def _style_picker(tmp_path, seed, calls):
         re.search(r"^var jbBag = .*;$", js, re.M).group(0),
         re.search(r"^function jbRngInt\(.*$", js, re.M).group(0),
         re.search(r"^function jailbreakStyle\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function bagPick\(.*?\n\}", js, re.S | re.M).group(0),
         "var out = " + json.dumps(calls) + ".map(function (k) { var e = {kind: k}; return jailbreakStyle(e, jailbreakVariant(e)); });",
         "console.log(JSON.stringify(out));",
     ]
@@ -2336,20 +2337,31 @@ def test_tour_works_in_the_world_view_and_demo_still_works(tmp_path):
 # ---------- unlock crowd (preview: ?jailbreak=tour&crowd=on) ----------
 
 def _crowd_fn(tmp_path, calls):
+    """Run the page's crowd model (no DOM: from the crowd marker to the drawing
+    marker) in node and return what `calls` gives."""
     js = _script()
+    model = js[js.index("// ---- unlock crowd (preview) ----"):js.index("// ---- drawing (canvas) ----")]
     parts = [
+        "var skin = 'plain', params = new URLSearchParams('');",
         re.search(r"^var LVL_SCENE_MS = .*?;$", js, re.M).group(0),
-        re.search(r"^var CROWD_RATE = .*?;$", js, re.S | re.M).group(0),
-        re.search(r"^function crowdFromMoved\(.*?\n\}", js, re.S | re.M).group(0),
-        re.search(r"^function crowdDepart\(.*$", js, re.M).group(0),
-        re.search(r"^function crowdPlan\(.*?\n\}", js, re.S | re.M).group(0),
-        re.search(r"^function crowdStillLayout\(.*?\n\}", js, re.S | re.M).group(0),
+        re.search(r"^function seededRng\(.*?\n\}", js, re.S | re.M).group(0),
+        model,
         "console.log(JSON.stringify(" + calls + "));",
     ]
     script = tmp_path / "crowd.js"
     script.write_text("\n".join(parts))
-    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60, cwd=tmp_path, check=True)
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=120, cwd=tmp_path, check=True)
     return json.loads(out.stdout)
+
+
+# The stage as Chrome lays it out at 1280x720 (rem 14.688, the five doors)
+# and at 768x1024 (rem 15); 108 and 110 px: the widest "#0123" label.
+_STAGES = {
+    "1280": "crowdStage(1280, 720, 14.688, [370, 505, 640, 775, 910].map(function (x) "
+            "{ return {x: x, top: 138, bottom: 262, w: 118}; }), 108, LEVEL)",
+    "768": "crowdStage(753, 1024, 15, [99, 237, 376, 514, 652].map(function (x) "
+           "{ return {x: x, top: 155, bottom: 283, w: 120}; }), 110, LEVEL)",
+}
 
 
 @node_only
@@ -2367,31 +2379,129 @@ def test_crowd_puts_prs_since_the_last_unlock_first_and_schedules_every_pr(tmp_p
     res = _crowd_fn(tmp_path, """(function () {
       var m = [[11, "2026-12-11T19:10:00Z", "merged_after_review"], [12, "2026-12-11T19:20:00Z", "review_given"],
                [13, "2026-12-11T19:30:00Z", "closed_with_reason"], [14, "2026-12-11T19:40:00Z", "blocked_with_reason"]];
-      var c = crowdFromMoved(m, "2026-12-11T19:20:00Z");
-      var d = Array.from({length: 250}, function (_, i) { return crowdDepart(i); });
+      var c = crowdFromMoved(m, "2026-12-11T19:20:00Z"), rate = crowdShape(3).rate;
       return {order: c.prs.map(function (p) { return p.n; }), fresh: c.prs.map(function (p) { return p.fresh; }),
-              keys: Object.keys(c.prs[0]).sort(), departs: d, laneGap: CROWD_LANES / CROWD_RATE};
+              keys: Object.keys(c.prs[0]).sort(), rate: rate,
+              departs: Array.from({length: 250}, function (_, i) { return crowdDepart(i, rate); })};
     })()""")
     assert res["order"] == [13, 14, 12, 11] and res["fresh"] == [True, True, False, False]
     assert res["keys"] == ["fresh", "n"]   # no kind is carried, so every outcome is the same figure
-    d = res["departs"]
-    # every PR has a start time: from 3.0 s (the last door is open), one every 1/8 s
-    assert len(d) == 250 and d[0] == 3 and all(abs(b - a - 0.125) < 1e-9 for a, b in zip(d, d[1:]))
-    assert res["laneGap"] == 0.375   # two figures in one lane are 3/8 s apart: the tags do not touch
+    d, step = res["departs"], 1 / res["rate"]
+    # every PR has a release time: from 3.0 s (the last door is open), at a steady rate
+    assert len(d) == 250 and d[0] == 3 and all(abs(b - a - step) < 1e-9 for a, b in zip(d, d[1:]))
+
+
+@node_only
+def test_crowd_grows_wider_and_deeper_with_each_level(tmp_path):
+    res = _crowd_fn(tmp_path, "{shapes: [0,1,2,3,4,5,6,7,8,9,10].map(crowdShape), rows: [0,1,2,3,4,5,6,7,8].map(function (LEVEL) { return "
+                    + _STAGES["1280"] + ".rows; })}")
+    rates, rows = [s["rate"] for s in res["shapes"]], [s["rows"] for s in res["shapes"]]
+    assert rates == [6, 7, 8, 9, 10, 11, 12, 12, 12, 12, 12]   # more PRs a second each level (wider), up to 12
+    assert rows == [2, 3, 4, 5, 6, 7, 7, 7, 7, 7, 7]           # more rows each level (deeper), up to 7
+    stage = res["rows"]
+    assert stage == sorted(stage) and stage[0] < stage[-1] and max(stage) <= 7   # and so on the 1280x720 screen
 
 
 @node_only
 def test_crowd_duration_is_the_limit_or_count_over_rate(tmp_path):
-    ns = [1, 15, 100, 173, 174, 250, 1000]
-    res = _crowd_fn(tmp_path, "[" + ",".join("crowdPlan(%d)" % n for n in ns) + "]")
-    for n, p in zip(ns, res):
-        walk = (n - 1) / 8 + 3.4   # the last one starts at (n-1)/8 s and walks 3.4 s
-        assert abs(p["crowdS"] - min(25, walk)) < 1e-9 and p["cut"] == (walk > 25), n
-        assert abs(p["lineAt"] - (3 + min(25, walk))) < 1e-9
-        ms = (p["lineAt"] + (0.8 if p["cut"] else 0) + 2) * 1000   # the line shows 2 s, after 0.8 s to black when cut
-        assert ms <= p["sceneMs"] < ms + 250 and p["sceneMs"] % 250 == 0 and p["sceneMs"] >= 7000
-    assert [p["cut"] for p in res] == [False, False, False, False, True, True, True]
-    assert res[-1]["sceneMs"] == 31000   # however many PRs, the scene is at most 31 s
+    ns, levels = [1, 15, 100, 150, 250, 1000], [0, 3, 6]
+    res = _crowd_fn(tmp_path, "[" + ",".join("crowdPlan(%d, %d)" % (n, l) for l in levels for n in ns) + "]")
+    plans = iter(res)
+    for l in levels:
+        rate = min(12, 6 + l)
+        for n in ns:
+            p = next(plans)
+            walk = (n - 1) / rate + 5   # the last one is released at (n-1)/rate s and runs 5 s
+            assert p["rate"] == rate and abs(p["crowdS"] - min(25, walk)) < 1e-9 and p["cut"] == (walk > 25), (l, n)
+            assert abs(p["lineAt"] - (3 + min(25, walk))) < 1e-9
+            ms = (p["lineAt"] + (0.8 if p["cut"] else 0) + 2) * 1000   # the line shows 2 s, after 0.8 s to black when cut
+            assert ms <= p["sceneMs"] < ms + 250 and p["sceneMs"] % 250 == 0 and p["sceneMs"] >= 7000
+    assert max(p["sceneMs"] for p in res) == 31000   # however many PRs, the scene is at most 31 s
+
+
+_FLOCK_RUN = """(function () {
+  var g = STAGE, prs = []; for (var i = 0; i < __N__; i++) prs.push({n: 101 + i});
+  var sim = crowdSim(prs, LEVEL, STYLE, g), plan = crowdPlan(__N__, LEVEL), worst = 0, bad = 0, out = 0, seen = 0;
+  var top = g.back - 0.25 * g.gap - 1e-6, low = crowdRowY(g, g.rows - 1) + 0.25 * g.gap + 1e-6, atLine = null;
+  for (var t = CROWD_START_S, k = 0; t < plan.lineAt + 0.5; k++) {
+    var d = 1 / 60; t += d; crowdStep(sim, t, d);
+    if (atLine === null && t >= plan.lineAt) atLine = sim.live.filter(function (b) { return b.x < g.w + g.fw / 2; }).length;
+    if (k % 6) continue;
+    var L = sim.live.filter(function (b) { return !b.inIntro && b.x > g.fw / 2 && b.x < g.w - g.fw / 2; });
+    L.forEach(function (b) { seen++; if (b.y < top || b.y > low) out++; });
+    for (var a = 0; a < L.length; a++) for (var c = a + 1; c < L.length; c++) {
+      var ox = g.fw - Math.abs(L[a].x - L[c].x), oy = g.bh - Math.abs(L[a].y - L[c].y);
+      if (ox > 0 && oy > 0) { var f = Math.min(ox / g.fw, oy / g.bh); worst = Math.max(worst, f); if (f > 0.1) bad++; }
+    }
+  }
+  return {released: sim.next, worst: worst, bad: bad, out: out, seen: seen, atLine: atLine, cut: plan.cut,
+          boxTop: g.back - g.fh, doorTop: g.doors[0].top, doorBottom: g.doors[0].bottom, last: sim.live.slice(0, 3).map(function (b) { return [b.x, b.y]; })};
+})()"""
+
+
+def _flock(style, n, level, size="1280"):
+    return (_FLOCK_RUN.replace("STAGE", _STAGES[size]).replace("STYLE", json.dumps(style))
+            .replace("LEVEL", str(level)).replace("__N__", str(n)))
+
+
+@node_only
+@pytest.mark.parametrize("style", ["rush", "searchlight", "tunnel", "ladder"])
+def test_flock_keeps_the_number_boxes_apart_in_front_of_the_doors(tmp_path, style):
+    big, small, again, narrow = _crowd_fn(tmp_path, "[" + ",".join(
+        [_flock(style, 250, 4), _flock(style, 15, 3), _flock(style, 250, 4), _flock(style, 250, 4, "768")]) + "]")
+    for r in (big, narrow):
+        assert r["released"] == 250 and r["seen"] > 1000
+        # boxes may brush, but no two overlap by more than about a third, and for under 1% of the runners seen
+        assert r["worst"] < 0.35 and r["bad"] <= 0.01 * r["seen"], r
+        assert r["out"] == 0                                         # every runner stays in the strip
+        assert r["doorTop"] < r["boxTop"] < r["doorBottom"]          # which starts in front of the doors
+    assert big["cut"] is True
+    # a small crowd is out of the screen when its line shows: the normal end
+    assert small["released"] == 15 and small["cut"] is False and small["atLine"] == 0
+    assert again["last"] == big["last"]   # a fixed seed: the same flock every time
+
+
+@node_only
+def test_crowd_still_frame_fits_every_figure(tmp_path):
+    calls = []
+    for size in ("1280", "768"):
+        for n in (15, 60, 250, 400):
+            calls.append('(function () { var g = %s; return {L: crowdStillLayout(%d, g.w - g.fw * 0.6, g), w: g.w, h: g.h, rem: g.rem, '
+                         'fw: g.fw, back: g.back, gap: g.gap, rows: g.rows}; })()' % (_STAGES[size].replace("LEVEL", "4"), n))
+    res = _crowd_fn(tmp_path, "[" + ",".join(calls) + "]")
+    for r, n in zip(res, (15, 60, 250, 400) * 2):
+        L = r["L"]
+        assert L["fits"] is True and L["rows"] * L["cols"] >= n, (n, r)
+        cols = -(-n // L["rows"])
+        # centred: the outer columns' boxes are on screen, the front row inside the scene
+        assert (r["w"] - (cols - 1) * L["col"]) / 2 - r["fw"] * L["k"] / 2 >= 0, (n, r)
+        assert r["back"] + (L["rows"] - 1) * r["gap"] * L["k"] <= r["h"] - 5.5 * r["rem"] + 1e-6, (n, r)   # clear of the line
+    assert res[0]["L"]["k"] == 1   # a small crowd stands at the runner's own size
+
+
+@node_only
+def test_crowd_words_never_say_escaped_and_the_crowd_has_no_sirens(tmp_path):
+    res = _crowd_fn(tmp_path, "[1, 250].map(function (n) { skin = 'plain'; var a = crowdWords(n); skin = 'prison'; return [a, crowdWords(n)]; })")
+    assert res == [["1 PR moved forward", "1 PR broke out"], ["250 PRs moved forward", "250 PRs broke out"]]
+    js = _script()
+    crowd = js[js.index("// ---- unlock crowd (preview) ----"):js.index("function showLevelScene(")]
+    assert "buildSiren" not in crowd and "jb-siren" not in crowd and "sndSiren" not in crowd
+
+
+@node_only
+def test_crowd_styles_come_from_a_no_repeat_shuffle_bag(tmp_path):
+    q = NOW_DURING + "&jailbreak=tour&crowd=on&jbseed=11"
+    page = render(tmp_path, _fixture(), q, keys=[{"js": "Array.from({length: 16}, function () { return crowdStyle(); })", "probe": True}])
+    picks = page["probes"][0][1]
+    for i in range(0, 16, 4):   # every style once per round of four
+        assert sorted(picks[i:i + 4]) == ["ladder", "rush", "searchlight", "tunnel"], picks
+    assert all(a != b for a, b in zip(picks, picks[1:])), picks   # never the same one twice in a row
+    forced = render(tmp_path, _fixture(), q + "&crowdstyle=tunnel", keys=[{"js": "[crowdStyle(), crowdStyle()]", "probe": True}])
+    assert forced["probes"][0][1] == ["tunnel", "tunnel"]   # screenshots can ask for one style
+    # the tour's two crowds use two different styles
+    tour = _tour_crowds(tmp_path)
+    assert tour["crowdLog"][0]["style"] != tour["crowdLog"][1]["style"]
+    assert {c["style"] for c in tour["crowdLog"]} <= {"ladder", "rush", "searchlight", "tunnel"}
 
 
 def _tour_crowds(tmp_path, keys_at=None, motion=True, theme="plain"):
@@ -2410,7 +2520,7 @@ _CROWD_STATE = ('({cut: $("lvlscene").classList.contains("crowd-cut"), done: $("
 
 
 @node_only
-@pytest.mark.parametrize("theme,line", [("plain", "moved forward"), ("prison", "walked out of holding")])
+@pytest.mark.parametrize("theme,line", [("plain", "moved forward"), ("prison", "broke out")])
 def test_tour_crowd_plays_a_small_then_a_big_crowd(tmp_path, theme, line):
     page = _tour_crowds(tmp_path, theme=theme)
     assert len(page["sceneLog"]) == 2 and page["crowdLog"][0] and page["crowdLog"][1]
@@ -2424,8 +2534,10 @@ def test_tour_crowd_plays_a_small_then_a_big_crowd(tmp_path, theme, line):
     # one canvas draws them all: no DOM node per figure
     assert small["canvases"] == big["canvases"] == 1 and small["nodes"] == big["nodes"] < 40
     assert small["plan"]["cut"] is False and big["plan"]["cut"] is True
+    # the second level is one higher: a faster release (and more rows on screen)
+    assert big["plan"]["rate"] == small["plan"]["rate"] + 1
     starts = [r[0] for r in page["sceneLog"]]
-    assert starts[1] - starts[0] == small["plan"]["sceneMs"] == 10250
+    assert starts[1] - starts[0] == small["plan"]["sceneMs"] < 15000
     assert page["lvlLog"][-1][0] - starts[1] == big["plan"]["sceneMs"] == 31000
     assert page["previewShown"] is False and page["tourReplay"] is True   # the tour ended after both
     # and nothing is written: the tour samples never reach the stores
@@ -2434,11 +2546,14 @@ def test_tour_crowd_plays_a_small_then_a_big_crowd(tmp_path, theme, line):
 
 @node_only
 def test_small_crowd_ends_with_the_line_and_big_crowd_fades_to_black_at_the_limit(tmp_path):
+    line = _tour_crowds(tmp_path)["crowdLog"][0]["plan"]["lineAt"] * 1000
+    at = -(-line // 250) * 250   # the first timer tick at or after lineAt
+
     def keys(s0, s1):
         return [{"js": _CROWD_STATE, "probe": True, "at": t} for t in
-                (s0 + 8000, s0 + 8250, s1 + 27750, s1 + 28000, s1 + 30500)]
+                (s0 + at - 250, s0 + at, s1 + 27750, s1 + 28000, s1 + 30500)]
     pr = [p[1] for p in _tour_crowds(tmp_path, keys)["probes"]]
-    assert pr[0]["done"] is False and pr[1]["done"] is True and pr[1]["cut"] is False   # at 8.15 s: the line
+    assert pr[0]["done"] is False and pr[1]["done"] is True and pr[1]["cut"] is False   # at lineAt: the line
     assert pr[2]["cut"] is False and pr[3]["cut"] is True and pr[3]["n"] == 250         # at 25 s of walking: to black
     assert pr[4]["cut"] is True and pr[4]["left"] == 500                                 # the line on black, then the end
 
@@ -2475,7 +2590,7 @@ def test_crowd_pauses_while_the_tab_is_hidden(tmp_path):
                 {"event": "visibilitychange", "hidden": False, "at": s0 + 41000}]
     page = _tour_crowds(tmp_path, keys)
     starts = [r[0] for r in page["sceneLog"]]
-    assert starts[1] - starts[0] == 10250 + 40000   # the scene clock stood still for the 40 s hidden
+    assert starts[1] - starts[0] == page["crowdLog"][0]["plan"]["sceneMs"] + 40000   # the scene clock stood still for the 40 s hidden
     js = _script()
     frame = re.search(r"^function crowdFrame\(.*?\n\}", js, re.S | re.M).group(0)
     assert "!document.hidden" in frame and "Math.min(100," in frame   # and so does the crowd clock
@@ -2496,31 +2611,6 @@ def test_crowd_reduced_motion_is_one_still_frame_with_the_line(tmp_path):
     js = _script()
     start = re.search(r"^function startCrowd\(.*?\n\}", js, re.S | re.M).group(0)
     assert "if (reduced()) { crowdStill(s); return; }" in start   # drawn once, no frames
-
-
-@node_only
-def test_crowd_still_frame_fits_every_figure_at_768_and_1280_wide(tmp_path):
-    # yard sizes measured in Chrome: 768x1024 (yard 753 x 151 px, rem 15) and
-    # 1280x720 (1280 x 117, rem 14.688); gx = gate centre - 4rem
-    sizes = {"768": [753 - 0.03 * 753 - 2.25 * 15 - 60, 151, 15],
-             "1280": [1280 - 0.03 * 1280 - 2.25 * 14.688 - 4 * 14.688, 117, 14.688]}
-    calls = "{" + ",".join('"%s_%d": crowdStillLayout(%d, %r, %r, %r)' % (k, n, n, g, h, r)
-                           for k, (g, h, r) in sizes.items() for n in (15, 60, 250, 400)) + \
-        ', "768_5000": crowdStillLayout(5000, %r, %r, %r)}' % tuple(sizes["768"])
-    res = _crowd_fn(tmp_path, calls)
-    for k, (g, h, r) in sizes.items():
-        assert res[k + "_15"]["tags"] is True   # a small crowd keeps its tags
-        for n in (15, 60, 250, 400):
-            L = res["%s_%d" % (k, n)]
-            assert L["fits"] is True, (k, n)
-            cols = -(-n // L["rows"])
-            # the leftmost column is fully on screen, and the rows fit the yard
-            left = g - (cols - 1) * L["col"]
-            assert left >= (1.2 * r if L["tags"] else 0.3 * r * L["k"]) - 1e-9, (k, n)
-            tall = 2.5 if L["tags"] else 1.75   # with a tag; else legs 0.4 + body 0.85 + 0.06 + head 0.44 (rem)
-            assert 0.3 * r + (L["rows"] - 1) * (2.5 if L["tags"] else 1.9 * L["k"]) * r + tall * r * L["k"] <= h + 1e-9, (k, n)
-    assert res["1280_250"]["k"] == 1 and res["768_250"]["tags"] is False
-    assert res["768_5000"]["fits"] is False and res["768_5000"]["k"] >= 0.35 * 0.9   # past the shortcut: drawn as far as fits
 
 
 @node_only
