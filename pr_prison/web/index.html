@@ -168,8 +168,8 @@ html.sl-paused .lvl-scene,html.sl-paused .lvl-scene *{animation-play-state:pause
 html.final .lvl-scene{display:none}
 /* Unlock crowd (preview, ?jailbreak=tour&crowd=on only): after the doors
    open, every PR with a clear next step breaks out as the Jail Break runner
-   (same figure, same size) and runs as a flock in front of the cell doors
-   and out at the right. The figures are drawn on one canvas (crowdDraw), so
+   (same figure; smaller only when a deep crowd needs the room) and runs as
+   a flock in the strip under the doors and the words, out at the right. The figures are drawn on one canvas (crowdDraw), so
    a few hundred cost no DOM nodes and no layout per frame. A crowd longer
    than CROWD_LIMIT_S fades to black while it still runs; then the line shows
    on black. Tap or Esc skips to that end. */
@@ -178,8 +178,16 @@ html.final .lvl-scene{display:none}
 .lvl-scene.with-crowd.lvl-out{animation:lvl-out 0.4s linear forwards}
 .lvl-scene.crowd-done,.lvl-scene.crowd-cut{pointer-events:none}   /* nothing left to skip */
 .lvl-scene.with-crowd .lvl-cell{height:8.5rem}
-.lvl-scene.with-crowd .lvl-bigstamp{top:36%}
 .crowd-canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+/* the words on a solid plate above the canvas, under the doors: the title
+   and the note, the stamp beside them (under them on a narrow screen) */
+.crowd-plate{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0.6rem 2.4rem;
+  max-width:94vw;padding:0.5rem 1.8rem;border-radius:0.6rem;background:rgba(6,10,18,0.96);
+  box-shadow:0 0 0 0.15rem rgba(94,200,232,0.35),0 0.6rem 1.6rem rgba(0,0,0,0.6)}
+.crowd-words{display:flex;flex-direction:column;align-items:center;gap:0.3rem}
+.lvl-scene.with-crowd .lvl-title{font-size:2.2rem}
+.lvl-scene.with-crowd .lvl-bigstamp{position:relative;left:auto;top:auto;margin:0.3rem 0;width:auto;padding:0.15rem 1.3rem;
+  font-size:2.6rem;border-width:0.35rem}
 .crowd-black{position:absolute;inset:0;background:#000;opacity:0}
 .crowd-cut .crowd-black{animation:lvl-light 0.8s linear forwards}
 .crowd-line{position:absolute;left:0;right:0;bottom:4vh;text-align:center;font-size:2rem;font-weight:900;
@@ -1939,8 +1947,8 @@ var lvlScene = null;
 // far (state: windows.<w>.moved_prs, [[number, at]]), PRs added since the
 // previous unlock first, then the rest. Every PR breaks out: no cap. No kind
 // is read, so every outcome is the same figure: the Jail Break runner (the
-// number box with legs), at its size. The flock runs in front of the cell
-// doors and out at the right edge. A prison break, but the doors open because
+// number box with legs), at its size (smaller only for a deep crowd). The
+// flock runs in the strip under the doors and the words, out at the right. A prison break, but the doors open because
 // of the group's review work: the words never say a PR escaped review, and
 // there are no sirens (those stay the merge's).
 function crowdPreviewOn() { return !!jbTour && params.get("crowd") === "on"; }
@@ -1990,64 +1998,108 @@ function crowdStyle() {
 }
 // ---- the flock (pure: no DOM; tests run it in node) ----
 // g: the stage in CSS px. w, h: the scene; doors: [{x, top, bottom}];
+// top: the top of the strip the flock runs in, under the doors and under the
+// plate with the words (nothing is drawn above it, so the doors and the words
+// stay clear); rem: the figure's rem at scale k (1 = the Jail Break runner);
 // fw, fh: one figure (box width, box + legs height), bh: the box height;
 // back: the feet of the back row; gap: from one row to the next (a box
 // height and a little, so the number boxes of two rows do not overlap).
 // rows: at least the level's, and enough that two in one row, released
-// rows / rate s apart, leave room for a box between them (when the screen
-// is tall enough).
-function crowdStage(w, h, rem, doors, labelW, level) {
-  var bh = 2.25 * rem + 0.96 * rem + 8, fw = labelW + 2.1 * rem + 8, fh = bh + 2.85 * rem;
-  var bottom = doors.length ? doors[0].bottom : h * 0.4, gap = bh + 6;
-  // the schedule runs 0.8 s faster than the plan's CROWD_CROSS_S: room for
-  // the flock to lag (a searchlight scatter) and still be out before the line
-  var back = bottom + 0.3 * fh, sh = crowdShape(level), speed = (w + 2 * fw) / (CROWD_CROSS_S - 0.8);
-  var fit = Math.max(1, Math.floor((h - 0.5 * rem - back) / gap) + 1);
-  var rows = Math.min(fit, Math.max(sh.rows, Math.ceil(sh.rate * (fw + 6) / speed)));
-  return {w: w, h: h, rem: rem, doors: doors, fw: fw, fh: fh, bh: bh, gap: gap, back: back, rows: rows, speed: speed,
-    exitX: w + fw, holes: [0.22, 0.47, 0.72].map(function (f) { return w * f; }),
-    // three ladders on the back wall: left of the doors and in two gaps between them
-    ladders: doors.length >= 5 ? [Math.max(fw * 0.6, doors[0].x - doors[0].w), (doors[1].x + doors[2].x) / 2, (doors[3].x + doors[4].x) / 2]
-      : [0.1, 0.4, 0.7].map(function (f) { return w * f; })};
+// rows / rate s apart, leave room for a box between them. When those rows do
+// not fit in the strip the figures get smaller (k), down to CROWD_MIN_K.
+var CROWD_MIN_K = 0.5;
+function crowdStage(w, h, rem, doors, labelW, level, top) {
+  if (top === undefined) top = doors.length ? doors[0].bottom : h * 0.4;
+  var sh = crowdShape(level), floor = h - 0.5 * rem, g;
+  for (var k = 1; ; k = Math.max(CROWD_MIN_K, k * 0.95)) {
+    var r = rem * k, bh = 3.21 * r + 8 * k, fw = labelW * k + 2.1 * r + 8 * k, fh = bh + 2.85 * r, gap = bh + 6 * k;
+    // the schedule runs 0.8 s faster than the plan's CROWD_CROSS_S: room for
+    // the flock to lag (a searchlight scatter) and still be out before the line
+    var speed = (w + 2 * fw) / (CROWD_CROSS_S - 0.8), back = top + fh + 0.25 * gap + 2;
+    var fit = Math.max(1, Math.floor((floor - 0.25 * gap - back) / gap) + 1);
+    // 1.3: room to spare between two in a row, so the flock can weave without the boxes touching
+    var want = Math.max(sh.rows, Math.ceil(1.3 * sh.rate * (fw + 6) / speed));
+    g = {w: w, h: h, rem: r, k: k, top: top, doors: doors, fw: fw, fh: fh, bh: bh, gap: gap, back: back,
+      rows: Math.min(fit, want), speed: speed, exitX: w + fw};
+    // and on a narrow screen a figure is at most w / 6.5 wide (doors and ladders sit about that far apart)
+    if ((fit >= want && fw <= w / 6.5) || k === CROWD_MIN_K) break;
+  }
+  g.holes = [0.22, 0.47, 0.72].map(function (f) { return w * f; });
+  // ladders over the wall (the plate) into the strip, as many as fit side by
+  // side (up to 6), so the next one down a ladder starts after the last is off
+  var nl = Math.max(2, Math.min(6, Math.floor(w / (g.fw * 1.15))));
+  g.ladders = Array.from({length: nl}, function (_, i) { return w * (i + 0.5) / nl; });
+  return g;
 }
 function crowdRowY(g, r) { return g.back + r * g.gap; }
+// Where a new figure comes out: of the spots (each x in xs, each row), the
+// first, from a place that turns with i, with no figure near it (1.6 boxes
+// apart, counting where the flock will be in a quarter second), else the
+// freest. One still coming out counts at the row it is heading for, and
+// one still on its way down blocks that whole way.
+function crowdFreeSpot(sim, xs, i) {
+  var g = sim.g, n = xs.length * g.rows, best = null, bestC = -1;
+  for (var m = 0; m < n; m++) {
+    var j = (i + m) % n, x = xs[j % xs.length], r = Math.floor(j / xs.length), y = crowdRowY(g, r), c = 99;
+    for (var a = 0; a < sim.live.length; a++) {
+      var o = sim.live[a], ox = o.inIntro ? o.x : o.x + 0.25 * g.speed, oy = o.inIntro ? crowdRowY(g, o.row) : o.y;
+      c = Math.min(c, Math.max(Math.abs(ox - x) / g.fw, Math.abs(oy - y) / g.gap));
+      if (o.inIntro && o.drop && Math.abs(o.x - x) < g.fw * 1.1) c = 0;   // still on its way down there: that way is taken
+    }
+    if (c >= 1.6) return {x: x, row: r};
+    if (c > bestC) { bestC = c; best = {x: x, row: r}; }
+  }
+  return best;
+}
 // A new figure for PR i: where it starts and how (by style), its row and the
 // x its schedule runs from. intro: seconds of climbing or popping up first.
 function crowdSpawn(sim, i) {
-  var g = sim.g, rng = sim.rng, r = i % g.rows, y = crowdRowY(g, r), b = {i: i, row: r, vx: 0, vy: 0, intro: 0};
+  var g = sim.g, rng = sim.rng, b = {i: i, vx: 0, vy: 0, intro: 0}, xs;
   b.t0 = crowdDepart(i, sim.rate);
-  if (sim.style === "rush" && g.doors.length) {
-    var d = g.doors[Math.floor(rng() * g.doors.length)];
-    b.x = d.x + (rng() - 0.5) * g.fw * 0.3; b.y = d.bottom; b.x0 = b.x; b.intro = 0.35;
-  } else if (sim.style === "tunnel") {
-    b.x = g.holes[Math.floor(rng() * g.holes.length)]; b.y = y; b.x0 = b.x; b.intro = 0.45; b.hole = true;
-  } else if (sim.style === "ladder") {
-    b.x = g.ladders[i % g.ladders.length]; b.y = (g.doors.length ? g.doors[0].top : g.back - g.fh) + 0.2 * g.fh; b.x0 = b.x; b.intro = 0.7; b.ladder = true;
-  } else {   // searchlight: in from the left edge
-    b.x = -g.fw; b.y = y + (rng() - 0.5) * g.gap * 0.4; b.x0 = b.x;
-  }
+  if (sim.style === "rush" && g.doors.length) xs = g.doors.map(function (d) { return d.x; });   // out from under the plate, below a door
+  else if (sim.style === "tunnel") xs = g.holes;
+  else if (sim.style === "ladder") xs = g.ladders;   // over the wall and down a ladder
+  else xs = [-g.fw];   // searchlight: in from the left edge
+  var spot = crowdFreeSpot(sim, xs, i);
+  b.row = spot.row; b.x = spot.x; b.y = crowdRowY(g, b.row);
+  if (sim.style === "rush" && g.doors.length) { b.y = g.top; b.intro = 0.3; b.drop = true; }
+  else if (sim.style === "tunnel") { b.intro = 0.45; b.hole = true; }
+  else if (sim.style === "ladder") { b.y = g.top + 0.3 * g.fh; b.intro = 0.4; b.drop = true; b.ladder = true; }
+  else b.y += (rng() - 0.5) * g.gap * 0.4;
+  b.x0 = b.x;
   b.wob = rng() * 6.283;
   b.dur = (g.exitX - b.x0) / g.speed;   // all run at one speed, so the gaps between them hold
   return b;
 }
 // Two number boxes may not overlap: push every overlapping pair apart along
-// the axis where they overlap less (eight passes), inside the strip.
+// the axis where they overlap less (twelve passes), inside the strip.
 function crowdUntangle(sim) {
   var g = sim.g, live = sim.live, w = g.fw + 6, hgt = g.bh + 4;
   var top = g.back - 0.25 * g.gap, low = crowdRowY(g, g.rows - 1) + 0.25 * g.gap;
-  for (var pass = 0; pass < 8; pass++) {
+  for (var pass = 0; pass < 12; pass++) {
+    // first, one still coming out goes back near its ladder, door or hole,
+    // so the flock cannot shove it into the next one coming out
+    for (var j = 0; j < live.length && !pass; j++) {
+      var e = live[j], lim = 0.15 * g.fw;
+      if (e.inIntro) e.x = Math.max(e.x0 - lim, Math.min(e.x0 + lim, e.x));
+    }
     for (var a = 0; a < live.length; a++) for (var c = a + 1; c < live.length; c++) {
       var p = live[a], q = live[c];
-      if (p.inIntro || q.inIntro) continue;   // still climbing or popping up: not in the flock yet
+      // one still climbing or popping up keeps its way down (the other one
+      // makes all the room up and down) and moves only a quarter of the way
+      // sideways. Two of them: neither moves (they come out apart in time).
+      if (p.inIntro && q.inIntro) continue;
+      var vp = p.inIntro ? 0 : q.inIntro ? 1 : 0.5, mp = p.inIntro ? 0.25 : q.inIntro ? 0.75 : 0.5, mq = 1 - mp;
       var dx = q.x - p.x, dy = q.y - p.y, ox = w - Math.abs(dx), oy = hgt - Math.abs(dy);
       if (ox <= 0 || oy <= 0) continue;
       if (ox / w >= oy / hgt) {   // apart up and down, as far as the strip allows
-        var sy = (dy >= 0 ? 1 : -1) * oy / 2;
-        p.y = Math.max(top, Math.min(low, p.y - sy)); q.y = Math.max(top, Math.min(low, q.y + sy));
+        var sy = (dy >= 0 ? 1 : -1) * oy;
+        if (vp) p.y = Math.max(top, Math.min(low, p.y - sy * vp));
+        if (vp < 1) q.y = Math.max(top, Math.min(low, q.y + sy * (1 - vp)));
         oy = hgt - Math.abs(q.y - p.y);
         if (oy <= 0) continue;   // done; else the edge stopped it: apart sideways too
       }
-      var sx = (dx >= 0 ? 1 : -1) * ox / 2; p.x -= sx; q.x += sx;
+      var sx = (dx >= 0 ? 1 : -1) * ox; p.x -= sx * mp; q.x += sx * mq;
     }
   }
 }
@@ -2068,11 +2120,13 @@ function crowdStep(sim, t, dt) {
     var b = live[a], age = t - b.t0;
     b.inIntro = age < b.intro;
     if (b.inIntro) {   // still climbing down the ladder or popping up / out of a door
-      if (b.ladder) b.y = Math.min(crowdRowY(g, b.row), b.y + dt * (crowdRowY(g, b.row) - b.y + 40) / Math.max(0.05, b.intro - age));
+      if (b.drop) b.y = Math.min(crowdRowY(g, b.row), b.y + dt * (crowdRowY(g, b.row) - b.y + 40) / Math.max(0.05, b.intro - age));
       b.vx = 0; b.vy = 0; continue;
     }
+    if (!b.running) { b.running = true; b.vx = speed; }   // out: off at a run, on its schedule
     var u = (age - b.intro) / b.dur, sx = b.x0 + (g.exitX - b.x0) * u;
-    var ax = (sx - b.x) * 2.2 + (speed - b.vx) * 0.6, ay = (crowdRowY(g, b.row) - b.y) * (beam === null ? 3 : 1.6);
+    // behind its schedule: a harder pull, so it catches up rather than being dropped
+    var ax = (sx - b.x) * (sx > b.x ? 5 : 2.2) + (speed - b.vx) * 0.6, ay = (crowdRowY(g, b.row) - b.y) * (beam === null ? 3 : 1.6);
     var cx = 0, cy = 0, avx = 0, avy = 0, k = 0;
     for (var c = 0; c < live.length; c++) {
       if (c === a) continue;
@@ -2080,7 +2134,7 @@ function crowdStep(sim, t, dt) {
       if (adx > g.fw * 2 || ady > g.gap * 1.5) continue;
       if (adx < g.fw + 6 && ady < g.gap * 0.9) {   // too close: push apart, mostly sideways
         var px = (g.fw + 6 - adx) / (g.fw + 6), py = (g.gap * 0.9 - ady) / (g.gap * 0.9);
-        ax += (dx >= 0 ? 1 : -1) * px * py * 900;
+        ax += (dx >= 0 ? 1 : -0.3) * px * py * 900;   // one behind is pushed back less: it goes round
         ay += (dy >= 0 ? 1 : -1) * px * py * 240;
       }
       cx += o.x; cy += o.y; avx += o.vx; avy += o.vy; k++;
@@ -2095,7 +2149,8 @@ function crowdStep(sim, t, dt) {
     }
     ax += Math.sin(t * 2.1 + b.wob) * 30; ay += Math.cos(t * 1.7 + b.wob) * 20;
     b.vx += ax * dt; b.vy += ay * dt;
-    b.vx *= 1 - Math.min(0.9, 1.5 * dt); b.vy *= 1 - Math.min(0.9, 2.5 * dt);
+    // drag pulls vx to the running speed (not to 0, which would leave the whole flock behind its schedule)
+    b.vx = speed + (b.vx - speed) * (1 - Math.min(0.9, 1.5 * dt)); b.vy *= 1 - Math.min(0.9, 2.5 * dt);
     var vmax = speed * 2.2;
     if (b.vx > vmax) b.vx = vmax;
     if (b.vx < -speed) b.vx = -speed;
@@ -2107,8 +2162,10 @@ function crowdStep(sim, t, dt) {
     if (b.y > low) { b.y = low; b.vy = -Math.abs(b.vy) * 0.3; }
   }
   crowdUntangle(sim);
-  // out of the exit, or past their schedule: gone
-  sim.live = live.filter(function (b) { return b.x < g.exitX && t - b.t0 - b.intro < b.dur * 1.4; });
+  // out of the exit: gone. One held up in the crowd runs on until it is out
+  // (a pull that grows with the delay brings it back on time); only one held
+  // a long way past its schedule (3 x) is dropped, so the sim always ends.
+  sim.live = live.filter(function (b) { return b.x < g.exitX && t - b.t0 - b.intro < b.dur * 3; });
   sim.gone += live.length - sim.live.length;
 }
 function crowdSim(prs, level, style, g) {
@@ -2128,17 +2185,23 @@ var CROWD_STILL_FOOT = 5.5;   // rem kept free under the front row: the line (2r
 function crowdStillLayout(n, avail, g) {
   for (var k = 1; ; k *= 0.9) {
     var col = (g.fw + 8) * k, cols = Math.max(1, Math.floor(avail / col));
-    var most = Math.max(1, Math.floor((g.h - CROWD_STILL_FOOT * g.rem - g.back) / (g.gap * k)) + 1);
+    var most = Math.max(1, Math.floor((g.h - CROWD_STILL_FOOT * g.rem / g.k - g.back) / (g.gap * k)) + 1);
     var fits = most * cols >= n;
     if (fits || k * 0.9 < 0.3) return {rows: Math.min(most, Math.max(1, Math.ceil(n / cols))), cols: cols, col: col, k: k, fits: fits};
   }
 }
 // ---- drawing (canvas) ----
 function buildCrowd(host) {
-  // after the doors and before the title and stamp: the flock runs in front
-  // of the doors, the words stay on top
+  // after the doors: the canvas, then the title, the note and the stamp on
+  // one dark plate above it (the flock runs only in the strip under the plate)
   var cv = el("canvas", "crowd-canvas"), title = host.querySelector(".lvl-title");
+  var plate = el("div", "crowd-plate"), words = el("div", "crowd-words");
   if (title) host.insertBefore(cv, title); else host.appendChild(cv);
+  host.insertBefore(plate, cv.nextSibling);
+  [".lvl-title", ".lvl-note"].forEach(function (q) { var n = host.querySelector(q); if (n) words.appendChild(n); });
+  plate.appendChild(words);
+  var stamp = host.querySelector(".lvl-bigstamp");
+  if (stamp) plate.appendChild(stamp);
   host.appendChild(el("div", "crowd-black"));
   host.appendChild(el("div", "crowd-line"));
 }
@@ -2158,19 +2221,21 @@ function startCrowd(s) {
     var r = c.getBoundingClientRect();
     return {x: r.left - hr.left + r.width / 2, top: r.top - hr.top, bottom: r.bottom - hr.top, w: r.width};
   });
+  var plate = host.querySelector(".crowd-plate"), pr = plate && plate.getBoundingClientRect();
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   var ctx = cv.getContext("2d");
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   var rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   var fam = getComputedStyle(document.body).fontFamily || "sans-serif";
-  s.font = "900 " + (2.25 * rem).toFixed(1) + "px " + fam;
-  ctx.font = s.font;
+  ctx.font = "900 " + (2.25 * rem).toFixed(1) + "px " + fam;
   var labelW = 0;
   s.crowd.prs.forEach(function (p) { labelW = Math.max(labelW, ctx.measureText("#" + p.n).width); });
-  s.ctx = ctx; s.w = w; s.h = h; s.rem = rem; s.dpr = dpr;
-  s.g = crowdStage(w, h, rem, doors, labelW, s.level);
-  s.sprites = crowdSprites(s.g, rem, dpr);
+  var top = pr ? pr.bottom - hr.top + 0.4 * rem : undefined;
+  s.g = crowdStage(w, h, rem, doors, labelW, s.level, top);
+  s.ctx = ctx; s.w = w; s.h = h; s.rem = s.g.rem; s.dpr = dpr; s.fam = fam;
+  s.font = "900 " + (2.25 * s.rem).toFixed(1) + "px " + fam;
+  s.sprites = crowdSprites(s.g, s.rem, dpr);
   s.sim = crowdSim(s.crowd.prs, s.level, s.style, s.g);
   if (reduced()) { crowdStill(s); return; }
   s.raf = requestAnimationFrame(crowdFrame);
@@ -2241,7 +2306,7 @@ function crowdRunner(s, i, x, y, k, frame, alpha, clipY) {
   var L = sp.legs[frame & 7];
   c.drawImage(L.c, x - sp.lw * k / 2 - pad, top + (g.bh - 0.25 * s.rem) * k - pad, L.w * k, L.h * k);
   c.drawImage(sp.box.c, x - g.fw * k / 2 - pad, top - pad, sp.box.w * k, sp.box.h * k);
-  c.font = k === 1 ? s.font : "900 " + (2.25 * s.rem * k).toFixed(1) + "px " + s.font.split("px ")[1];
+  c.font = k === 1 ? s.font : "900 " + (2.25 * s.rem * k).toFixed(1) + "px " + s.fam;
   c.textAlign = "center"; c.textBaseline = "middle";
   var label = "#" + s.crowd.prs[i].n, ty = top + g.bh * k / 2 + 1;
   c.fillStyle = "#15120a"; c.fillText(label, x, ty + 2 * k);
@@ -2251,7 +2316,7 @@ function crowdRunner(s, i, x, y, k, frame, alpha, clipY) {
 function crowdScenery(s, t) {   // what the style adds: the light, the holes, the ladder
   var c = s.ctx, g = s.g;
   if (s.style === "searchlight") {
-    var bx = crowdBeamX(g, t), top = g.doors.length ? g.doors[0].top : 0, half = g.fw * 1.6;
+    var bx = crowdBeamX(g, t), top = g.top, half = g.fw * 1.6;
     var grd = c.createLinearGradient(0, top, 0, g.h);
     grd.addColorStop(0, "rgba(255,236,170,0.05)"); grd.addColorStop(1, "rgba(255,236,170,0.28)");
     c.fillStyle = grd; c.beginPath(); c.moveTo(bx - half * 0.2, top); c.lineTo(bx + half * 0.2, top);
@@ -2262,7 +2327,7 @@ function crowdScenery(s, t) {   // what the style adds: the light, the holes, th
       c.fillStyle = "#05070b"; c.fill(); c.lineWidth = 3; c.strokeStyle = "#6b5a3a"; c.stroke();
     });
   } else if (s.style === "ladder") {
-    var ly = (g.doors.length ? g.doors[0].top : g.back - g.fh) - 0.3 * g.fh, lb = g.back, hw = 1.4 * s.rem;
+    var ly = g.top, lb = g.back, hw = 1.4 * s.rem;
     c.strokeStyle = "#a07a3c"; c.lineWidth = 5; c.beginPath();
     g.ladders.forEach(function (lx) {
       c.moveTo(lx - hw, ly); c.lineTo(lx - hw, lb); c.moveTo(lx + hw, ly); c.lineTo(lx + hw, lb);
@@ -2274,17 +2339,18 @@ function crowdScenery(s, t) {   // what the style adds: the light, the holes, th
 function crowdDraw(s) {
   var c = s.ctx, g = s.g, t = s.t / 1000;
   c.clearRect(0, 0, s.w, s.h);
+  c.save(); c.beginPath(); c.rect(0, g.top, s.w, s.h - g.top); c.clip();   // only the strip: doors and words stay clear
   crowdScenery(s, t);
   var live = s.sim.live.slice().sort(function (a, b) { return a.y - b.y; });   // back rows first
   for (var j = 0; j < live.length; j++) {
-    var b = live[j], age = t - b.t0, u = (age - b.intro) / b.dur;
-    var alpha = Math.max(0, Math.min(1, (g.exitX - b.x) / (g.fw * 0.8), u < 1.25 ? 1 : (1.4 - u) / 0.15));
+    // fully drawn, so every number reads; only at the exit edge does one fade out
+    var b = live[j], age = t - b.t0, alpha = Math.max(0, Math.min(1, (g.exitX - b.x) / (g.fw * 0.8)));
     var frame = Math.floor(t * 9 + b.wob * 2), clipY = undefined, y = b.y;   // (var: reset for each runner)
     if (age < b.intro && b.hole) { clipY = b.y; y = b.y + g.fh * (1 - age / b.intro); }   // popping up out of the hole
-    else if (age < b.intro && !b.ladder) alpha = Math.min(alpha, Math.max(0.2, age / b.intro));   // out of the door
     crowdRunner(s, b.i, b.x, y, 1, frame, alpha, clipY);
   }
   c.globalAlpha = 1;
+  c.restore();
 }
 function crowdStill(s) {
   var g = s.g, n = s.crowd.prs.length, avail = g.w - g.fw * 0.6, L = crowdStillLayout(n, avail, g);
